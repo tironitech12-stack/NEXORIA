@@ -188,19 +188,19 @@ func block(caption,w=580,h=339,y=347):
 	return panel
 
 const GUIDE="""[color=#ffcf79]O que é o jogo[/color]
-NEXORIA (Terra Viva) é uma simulação de vida. Você cria um habitante e o deixa num vale selvagem. Ele vive sozinho: sente fome, sede, cansaço e medo, e decide o que fazer. Você não controla o personagem. Seu papel é observar, entender e orientar.
+NEXORIA (Terra Viva) é uma simulação de vida. Você cria um personagem jogável e entra num vale com habitantes de IA. Eles sentem fome, sede, cansaço e medo, e decidem o próprio trabalho. Você anda, chama a atenção deles, conversa, influencia e, se ganharem confiança, pode liderá-los.
 
 [color=#ffcf79]Como começar[/color]
-1. Toque em Jogar e crie seu habitante.
-2. Digite o nome e escolha a aparência e o perfil: Inventivo, Cauteloso ou Coletor.
+1. Toque em Jogar e crie seu personagem.
+2. Digite o nome, escolha sexo, aparência e o perfil: Inventivo, Cauteloso ou Coletor.
 3. Em Atributos e objetivos, distribua até 30 pontos (no máximo 5 por atributo), escolha um valor e um objetivo. Se quiser, escreva uma crença e a personalidade. Os atributos não mudam durante a vida.
-4. Confirme e acompanhe o vale.
+4. Confirme, ande pelo vale e chame alguém para conversar.
 
 [color=#ffcf79]O que você vê na tela[/color]
 Cartão do habitante: vida, fome, sede e energia. Balão sobre o personagem: o que ele faz agora e o progresso. Barra de recursos: o que ele carrega. Relógio: dia, hora e clima.
 
-[color=#ffcf79]Como orientar[/color]
-Abra a Conversa (C) e escreva dicas ou perguntas: "E a água?", "Está com fome?", "Como vai o abrigo?", "Explore o vale". O habitante responde e pode mudar a prioridade por um tempo, mas ninguém recebe itens nem técnicas por mensagem. Na aba Pessoa você edita a personalidade: palavras como explorar, cauteloso, mineração, vegetariano ou não caçar influenciam as escolhas dele.
+[color=#ffcf79]Como andar e conversar[/color]
+Clique no chão para caminhar, ou use as setas. Clique num habitante para ir até ele e chamar a atenção. Abra a Conversa (C) e fale: "Onde tem água?", "Como vai o abrigo?", "Explore o vale". A resposta e o conselho valem para quem está perto e prestando atenção. Ninguém recebe itens nem técnicas por mensagem. Se a confiança subir, peça "Siga-me". "Espere aqui" encerra a liderança.
 
 [color=#ffcf79]O que ele faz sozinho[/color]
 Primeiro sobrevive: bebe água, come frutas e descansa. Depois testa amarras, ergue um abrigo e fabrica faca e machado. Trabalha a madeira, faz picareta, lança e arco, caça, explora a caverna, planta e evolui com projetos: fogueira, casa de madeira, bancada, depósito, serraria e loja. Também troca recursos com outros habitantes.
@@ -209,7 +209,7 @@ Primeiro sobrevive: bebe água, come frutas e descansa. Depois testa amarras, er
 Um dia dura cerca de 9 min 36 s. Às vezes chove, e à noite esfria. Lobos ferem, e feridas podem infeccionar. A morte é permanente: depois dela você começa uma Nova vida.
 
 [color=#ffcf79]Abas e atalhos[/color]
-C Conversa · D Diário · P Pessoa · S Ciência · R Relações · Esc Menu · H esconde ou mostra o painel · M silencia música e efeitos · F11 tela cheia. Arraste o mapa com o botão esquerdo e use a roda do mouse ou + e − para aproximar.
+C Conversa · D Diário · P Pessoa · S Ciência · R Relações · Esc Menu · H esconde ou mostra o painel · M silencia música e efeitos · F11 tela cheia. Setas ou clique no chão para andar. Arraste o mapa com o botão esquerdo e use a roda do mouse ou + e − para aproximar.
 
 [color=#ffcf79]Salas e salvamento[/color]
 Crie uma sala com amigos e compartilhe o código (até 16 pessoas por sala). O jogo grava sozinho, e o mundo só avança enquanto o servidor está ligado."""

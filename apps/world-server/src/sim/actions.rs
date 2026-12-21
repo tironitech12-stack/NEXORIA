@@ -247,7 +247,7 @@ impl Person {
                 self.business.reprice = true;
                 "Abasteci a loja com tábuas."
             }
-            "Definindo preço" if self.stage() == 5 => {
+            "Definindo preço" if self.has_shop() => {
                 let (price, why) = economy::quote_board(self);
                 self.business.price = price;
                 self.business.price_why = why.clone();
@@ -431,6 +431,10 @@ impl Person {
                 m[p] = 0;
                 self.bag[j] += 1;
                 ["Colhi uma fruta.", "Recolhi uma tora.", "Coletei fibras."][j]
+            }
+            _ if self.action.starts_with("Construindo · ") && self.business.idea.is_some() => {
+                self.finish_creation(t, m);
+                return;
             }
             _ if self.action.starts_with("Construindo · ") => {
                 let done = self.finish_site(m);

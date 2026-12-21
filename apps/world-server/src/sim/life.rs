@@ -61,6 +61,7 @@ pub struct Life {
     pub cultivated: bool,
     pub wound: usize,
     pub last_contact: usize,
+    pub last_talk: BTreeMap<String, usize>,
     pub specialty: String,
 }
 impl Life {
@@ -90,6 +91,8 @@ impl Life {
             "Ensinei",
             "Colheita",
             "Cheguei",
+            "Conversei",
+            "Falei",
             "falhou",
             "Troquei",
             "Registrei",
@@ -106,6 +109,11 @@ impl Life {
             "Costurei",
             "Fundi",
             "Forjei",
+            "Nasci",
+            "Cresci",
+            "Gostei",
+            "Família",
+            "Adulto",
         ]
         .iter()
         .any(|k| msg.contains(k))

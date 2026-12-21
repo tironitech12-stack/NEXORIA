@@ -232,6 +232,62 @@ pub fn motive(a: &Person) -> String {
         _ => "Mantém as reservas e registra o vale".into(),
     }
 }
+pub fn decide(a: &mut Person, t: usize) {
+    if a.hp <= 0 || t < a.until {
+        return;
+    }
+    let mine = a.goods.get("Minério").copied().unwrap_or(0);
+    let metal = a.goods.get("Metal").copied().unwrap_or(0);
+    let food = a.goods.get("Carne").copied().unwrap_or(0) + a.bag[0] as u32;
+    let river = a.life.observed.values().any(|&tile| tile == 1)
+        || a.atlas.iter().any(|cell| cell.water > 0);
+    let (focus, reason) = if a.business.idea.is_some()
+        || a.business.wish.is_some()
+        || a.business.goal > a.business.sites.len()
+    {
+        (
+            "construir",
+            a.business
+                .idea
+                .as_ref()
+                .map(|idea| format!("quero terminar {}", idea.name))
+                .or_else(|| {
+                    a.business
+                        .wish
+                        .as_ref()
+                        .map(|name| format!("quero construir {name}"))
+                })
+                .unwrap_or_else(|| "quero avançar o projeto de vida".into()),
+        )
+    } else if a.has_shop() && river && !a.sails() {
+        (
+            "construir",
+            "quero uma travessia para conhecer o outro lado do rio".into(),
+        )
+    } else if a.has_shop() {
+        ("construir", "quero uma obra nova depois da loja".into())
+    } else if a.furnace.is_some() && metal < 2 && mine < 2 && a.has("Picareta") {
+        (
+            "minerar",
+            "preciso de minério para metal e ferramentas".into(),
+        )
+    } else if food < 2 && a.has("Lança") && !a.avoids_hunt() {
+        ("caçar", "preciso repor comida e materiais de caça".into())
+    } else if a.life.identity.goal == 2 && a.has("Picareta") {
+        ("minerar", "meu objetivo pede mineração".into())
+    } else if a.life.identity.goal == 3 && a.has("Lança") && !a.avoids_hunt() {
+        ("caçar", "meu objetivo pede caça".into())
+    } else {
+        (
+            "explorar",
+            "quero registrar o que ainda não vi no vale".into(),
+        )
+    };
+    a.focus = focus.into();
+    a.until = t + 140;
+    a.note(t, &format!("Decidi {focus} · {reason}"));
+}
+
 pub fn priority(a: &Person, t: usize) -> &str {
     if t < a.until {
         return &a.focus;
@@ -299,6 +355,111 @@ pub fn contact(a: &mut Person, b: &mut Person, t: usize) {
         b.note(t, &format!("Recebi fruta de {}.", a.name))
     }
 }
+pub fn greet(a: &mut Person, b: &mut Person, t: usize) {
+    if a.hp <= 0 || b.hp <= 0 || a.action.starts_with("Fugindo") || b.action.starts_with("Fugindo")
+    {
+        return;
+    }
+    if a.hail == b.name && b.hail == a.name && a.focus == "conversa" && t < a.until {
+        a.action = format!("Conversando com {}", b.name);
+        b.action = format!("Conversando com {}", a.name);
+        return;
+    }
+    let recent = a
+        .life
+        .last_talk
+        .get(&b.name)
+        .copied()
+        .into_iter()
+        .chain(b.life.last_talk.get(&a.name).copied())
+        .max()
+        .unwrap_or(0);
+    if recent > 0 && t < recent + 50 {
+        return;
+    }
+    let open_a = opening(a, b);
+    let open_b = answer(b, a);
+    let need_a = remark(a, b);
+    let need_b = remark(b, a);
+    let stamp = format!("{:02}:{:02}", t / 60 % 24, t % 60);
+    let talk = format!(
+        "{stamp}  {}  ·  {open_a}\n{}  ·  {open_b}\n{}  ·  {need_a}\n{}  ·  {need_b}",
+        a.name, b.name, a.name, b.name
+    );
+    a.hear(talk.clone());
+    b.hear(talk);
+    a.note(
+        t,
+        &format!("Conversei com {}. Eu: {open_a} {need_a}", b.name),
+    );
+    b.note(
+        t,
+        &format!("Conversei com {}. Eu: {open_b} {need_b}", a.name),
+    );
+    a.note(t, &format!("{} disse: {open_b}", b.name));
+    b.note(t, &format!("{} disse: {open_a}", a.name));
+    share_if_hungry(a, b, t);
+    share_if_hungry(b, a, t);
+    *a.ties.entry(b.name.clone()).or_insert(1) += 1;
+    *b.ties.entry(a.name.clone()).or_insert(1) += 1;
+    a.life.last_talk.insert(b.name.clone(), t);
+    b.life.last_talk.insert(a.name.clone(), t);
+    hold(a, &b.name, t);
+    hold(b, &a.name, t);
+}
+fn hold(person: &mut Person, other: &str, t: usize) {
+    person.hail = other.into();
+    person.focus = "conversa".into();
+    person.until = t + 28;
+    person.wait = 0;
+    person.walk = None;
+    person.seek.clear();
+    person.action = format!("Conversando com {other}");
+}
+fn opening(a: &Person, b: &Person) -> String {
+    let meetings = a.ties.get(&b.name).copied().unwrap_or(0);
+    if meetings <= 1 {
+        format!("Oi, {}. Sou {}.", b.name, a.name)
+    } else if a.life.partners.iter().any(|name| name == &b.name) {
+        format!("Oi, {}. Que bom te ver de novo.", b.name)
+    } else {
+        format!("Oi de novo, {}.", b.name)
+    }
+}
+fn answer(a: &Person, b: &Person) -> String {
+    if a.life.identity.points[4] >= 3 || a.traits[4] >= 2 {
+        format!("Oi, {}. Ainda estou te observando.", b.name)
+    } else if a.hunger > 55 {
+        format!("Oi, {}. Estou com fome.", b.name)
+    } else if a.thirst > 50 {
+        format!("Oi, {}. Preciso beber água.", b.name)
+    } else {
+        format!("Oi, {}. Pode falar.", b.name)
+    }
+}
+fn remark(a: &Person, b: &Person) -> String {
+    if a.hunger > 50 && a.bag[0] == 0 && b.bag[0] > 0 {
+        format!("{}, você pode me passar uma fruta?", b.name)
+    } else if b.hunger > 50 && b.bag[0] == 0 && a.bag[0] > 1 {
+        format!("Você parece com fome, {}. Toma uma fruta.", b.name)
+    } else if a.life.partners.iter().any(|name| name == &b.name) {
+        format!("Podemos seguir juntos, {}.", b.name)
+    } else if a.skill && !b.skill {
+        format!("Se quiser, {0}, eu te mostro as amarras.", b.name)
+    } else if a.home.is_none() {
+        format!("Ainda procuro um lugar seguro neste vale, {}.", b.name)
+    } else {
+        format!("Estou {}. E você?", a.action)
+    }
+}
+fn share_if_hungry(a: &mut Person, b: &mut Person, t: usize) {
+    if a.hunger > 50 && a.bag[0] == 0 && b.bag[0] > 1 {
+        b.bag[0] -= 1;
+        a.bag[0] += 1;
+        b.note(t, &format!("Partilhei fruta com {}.", a.name));
+        a.note(t, &format!("Recebi fruta de {}.", b.name));
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -360,5 +521,27 @@ mod tests {
         a.business.sites = vec![1, 2, 3];
         a.business.goal = 4;
         assert_eq!(motive(&a), "Fome");
+    }
+    #[test]
+    fn shop_and_river_choose_building() {
+        let mut a = Person {
+            hp: 100,
+            home: Some(10),
+            axe: true,
+            floor: true,
+            tools: vec!["Picareta".into(), "Lança".into(), "Arco".into()],
+            ..Default::default()
+        };
+        a.business.sites = vec![10, 20, 30, 40, 50];
+        a.business.goal = 5;
+        a.life.observed.insert(11, 1);
+        decide(&mut a, 8);
+        assert_eq!(a.focus, "construir");
+        assert!(a.until > 8);
+        assert!(
+            a.log.iter().any(|line| line.contains("travessia")),
+            "{:?}",
+            a.log
+        );
     }
 }

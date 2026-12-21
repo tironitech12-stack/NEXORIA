@@ -17,6 +17,8 @@ func run():
 		var pick=[3,2,2,3,2,1][i]
 		choices[i].select(pick)
 		choices[i].item_selected.emit(pick)
+	choices[6].select(1)
+	choices[6].item_selected.emit(1)
 	var life=game.Life.new()
 	life.open(game)
 	life.adjust(0,2)
@@ -58,6 +60,7 @@ func run():
 	assert(game.screen=="world" and game.data.me.name=="Tainá")
 	assert(game.reason.text.contains("Fazendo") and game.reason.text.contains("Objetivo") and game.reason.text.contains("Por quê"))
 	assert(game.data.me.traits[0]==3 and game.data.me.look==1)
+	assert(int(game.data.me.sex)==1 and game.data.me.player)
 	assert(game.data.me.prompt==game.personality)
 	assert(game.data.me.life.identity.points[0]==4 and game.data.me.life.identity.goal==2)
 	var edit=preload("res://mind.gd").new()
@@ -69,13 +72,26 @@ func run():
 		if game.data.me.prompt=="Prefiro não caçar.":
 			break
 	assert(game.data.me.prompt=="Prefiro não caçar.")
-	game.show_tab("Conversa")
+	var who=-1
+	for i in game.data.people.size():
+		if i!=int(game.data.id) and game.data.people[i][2] and (game.data.people[i].size()<7 or not game.data.people[i][6]):
+			who=i
+			break
+	assert(who>=0)
+	game.hail(who)
+	for i in 24:
+		await create_timer(0.25).timeout
+		if str(game.data.me.get("hail",""))!="":
+			break
+	if game.tab!="Conversa":
+		game.show_tab("Conversa")
 	game.talk("Onde tem água?")
 	for i in 16:
 		await create_timer(0.25).timeout
-		if game.body.text.contains("rio"):
+		var chat="\n".join(game.data.me.chat)
+		if chat.contains("rio"):
 			break
-	assert(game.body.text.contains("rio"))
+	assert("\n".join(game.data.me.chat).contains("rio"))
 	for tab in ["Pessoa","Ciência","Relações","Diário","Memórias"]:
 		game.show_tab(tab)
 		await process_frame
@@ -86,9 +102,9 @@ func run():
 	game.back()
 	for i in 24:
 		await create_timer(0.25).timeout
-		if game.data.get("me")!=null and game.data.me.chat.size()==1 and game.data.me.prompt=="Prefiro não caçar.":
+		if game.data.get("me")!=null and game.data.me.chat.size()>=1 and game.data.me.prompt=="Prefiro não caçar.":
 			break
-	assert(game.data.me.chat.size()==1 and game.data.me.prompt=="Prefiro não caçar.")
+	assert(game.data.me.chat.size()>=1 and game.data.me.prompt=="Prefiro não caçar.")
 	print("FLOW OK")
 	quit()
 

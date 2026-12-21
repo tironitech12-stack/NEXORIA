@@ -1,8 +1,8 @@
 extends RefCounted
 const FIELDS=["Pele","Cabelo","Penteado","Curiosidade","Cautela","Estoque"]
 const LEVELS=[["Mel","Cobre","Areia","Ébano"],["Castanho","Preto","Ruivo","Loiro"],["Curto","Longo","Coque","Crista"],["Baixa","Média","Alta","Muito alta"],["Baixa","Média","Alta","Muito alta"],["Mínimo","Moderado","Alto","Máximo"]]
-static func avatar(c,look,traits):
-	var tag="%d_%d_%d_%d"%[look,traits[0],traits[1],traits[2]]
+static func avatar(c,look,traits,sex=0):
+	var tag="%d_%d_%d_%d_%d"%[look,traits[0],traits[1],traits[2],int(sex)]
 	if c.art.has(tag):return c.art[tag]
 	var img=c.art["person"+str(int(look))].get_image()
 	var skin=Color(["ecab70","b76d46","ffd09a","814335"][int(traits[0])])
@@ -24,6 +24,11 @@ static func avatar(c,look,traits):
 			img.fill_rect(Rect2i(7,1,4,1),hair.lightened(0.3))
 		3:
 			for x in range(5,15,2):img.fill_rect(Rect2i(x,1+x%3,2,4),hair)
+	if int(sex)==1:
+		for x in [2,16]:
+			img.fill_rect(Rect2i(x,8,2,12),hair)
+			img.fill_rect(Rect2i(x,9,1,8),hair.lightened(0.18))
+		img.fill_rect(Rect2i(5,6,10,2),hair)
 	var texture=ImageTexture.create_from_image(img)
 	c.art[tag]=texture
 	return texture
@@ -47,7 +52,7 @@ static func models(c,x,y,w,playing):
 
 static func create(c):
 	c.panel(136,55,1008,610)
-	c.label("Crie seu habitante",174,81,32)
+	c.label("Crie seu personagem",174,81,32)
 	c.label("APARÊNCIA",175,152,15,c.GOLD)
 	c.portrait=TextureRect.new()
 	c.portrait.position=Vector2(248,197)
@@ -57,7 +62,8 @@ static func create(c):
 	c.button("‹",177,266,48,c.cycle.bind(-1))
 	c.button("›",396,266,48,c.cycle.bind(1))
 	c.label("Cor da túnica",249,379,16,c.PALE)
-	c.entry=c.field(175,423,270,"Nome do habitante")
+	c.label("Sexo",351,396,14,c.PALE)
+	c.entry=c.field(175,412,168,"Nome")
 	c.entry.max_length=18
 	c.entry.text=c.draft
 	c.entry.text_changed.connect(func(s):c.draft=s)
@@ -68,6 +74,9 @@ static func create(c):
 		picker(c,x,y+26,282,LEVELS[i],c.features[i],func(j):
 			c.features[i]=j
 			c.cycle(0))
+	picker(c,351,414,94,["Homem","Mulher"],c.sex,func(i):
+		c.sex=i
+		c.cycle(0))
 	c.label("Perfil",485,402,16,c.PALE)
 	picker(c,485,428,282,c.PROFILES,c.profile,func(i):c.profile=i)
 	c.label("Decisões",805,402,16,c.PALE)
@@ -76,11 +85,11 @@ static func create(c):
 	var prompt=TextEdit.new()
 	prompt.position=Vector2(175,503)
 	prompt.size=Vector2(912,71)
-	prompt.placeholder_text="Ex.: Sou cauteloso, gosto de explorar e prefiro não caçar."
+	prompt.placeholder_text="Ex.: Sou cautelosa, gosto de explorar e prefiro não caçar."
 	prompt.wrap_mode=TextEdit.LINE_WRAPPING_BOUNDARY
 	prompt.text=c.personality
 	prompt.text_changed.connect(func():c.personality=prompt.text)
 	c.ui.add_child(prompt)
 	c.button("Atributos e objetivos   ›",383,588,355,func():c.Life.new().open(c))
 	c.button("Voltar",175,588,162,c.back)
-	c.button("Começar uma vida",804,588,283,func():c.send({"op":"Create","name":c.draft,"profile":c.profile,"look":c.look,"identity":c.identity,"traits":c.features,"model":c.model,"prompt":c.personality}),true)
+	c.button("Começar uma vida",804,588,283,func():c.send({"op":"Create","name":c.draft,"profile":c.profile,"look":c.look,"identity":c.identity,"traits":c.features,"model":c.model,"prompt":c.personality,"sex":c.sex}),true)

@@ -150,10 +150,11 @@ func refresh_card():
 	var a=game.data.me
 	var plan=game.FX.outlook(a,game.data.tiles)
 	var person=game.data.people[int(game.data.id)]
-	var key=str([person[1],person[4]])
+	var sex=int(person[5]) if person.size()>5 else int(a.get("sex",0))
+	var key=str([person[1],person[4],sex])
 	if portrait_key!=key:
 		portrait_key=key
-		portrait.texture=game.Custom.avatar(game,person[1],person[4])
+		portrait.texture=game.Custom.avatar(game,person[1],person[4],sex)
 	identity.text=a.name
 	details.text="%d anos  ·  Setor %s"%[a.life.age,game.data.get("sector",game.cell_name(a.pos))]
 	values[0].text="%d moedas"%a.get("coins",0)

@@ -63,7 +63,7 @@ func setup(c):
 		signature=T.label(self,"",12,size.y-96,240,30,T.GOLD)
 		if not c.demo and c.data.me.hp>0:
 			c.entry=T.put(self,LineEdit.new(),11,size.y-60,183,46)
-			c.entry.placeholder_text="Escreva uma dica…"
+			c.entry.placeholder_text="Fale com quem você chamou…"
 			c.entry.max_length=220
 			c.entry.text_submitted.connect(c.talk)
 			var seal=T.button(self,"",199,size.y-61,53,48,send_letter,"Enviar")

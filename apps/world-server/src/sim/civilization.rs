@@ -101,6 +101,8 @@ pub struct Village {
     learned: BTreeSet<String>,
     built: BTreeSet<String>,
     job: Option<Job>,
+    #[serde(skip)]
+    interrupted: bool,
     pub harvests: u32,
     crops: u32,
     deliveries: u32,
@@ -196,13 +198,25 @@ impl Village {
         if self.era == 0 && self.crops < 3 && self.qty("Rebanho") > 0 {
             return Some("Trigo");
         }
-        MILESTONES
+        let remaining: Vec<&str> = MILESTONES
             .get(self.era)?
             .iter()
             .copied()
-            .find(|k| !self.built.contains(*k))
+            .filter(|k| !self.built.contains(*k))
+            .collect();
+        remaining
+            .iter()
+            .copied()
+            .find(|k| {
+                recipe(k).is_some_and(|r| {
+                    (r.station.is_empty() || self.qty(r.station) > 0)
+                        && r.inputs.iter().all(|&(item, n)| self.qty(item) >= n)
+                })
+            })
+            .or_else(|| remaining.first().copied())
     }
     fn finish(&mut self, t: usize, people: &mut [Person]) {
+        self.interrupted = false;
         let Some(j) = self.job.take() else { return };
         let Some(r) = recipe(&j.item) else { return };
         if people.get(j.worker).is_none_or(|a| a.hp <= 0) {
@@ -210,6 +224,7 @@ impl Village {
                 self.put(k, n)
             }
             self.status = "Trabalho interrompido · materiais devolvidos".into();
+            self.interrupted = true;
             return;
         }
         if t < j.due {
@@ -340,6 +355,9 @@ impl Land {
             return;
         }
         self.village.finish(t, &mut self.people);
+        if self.village.interrupted {
+            return;
+        }
         let members: Vec<usize> = self
             .people
             .iter()
@@ -479,9 +497,9 @@ impl Land {
         }
         if v.qty("Ponte") > 0 && v.bridge.is_none() {
             let row = 32 * 64;
-            for p in row..row + 64 {
-                if self.tiles[p] == 1 {
-                    self.tiles[p] = 0;
+            for (p, tile) in self.tiles.iter_mut().enumerate().skip(row).take(64) {
+                if *tile == 1 {
+                    *tile = 22;
                     v.bridge = Some(p)
                 }
             }

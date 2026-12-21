@@ -47,6 +47,7 @@ fn private_state() {
         prompt: "Explorador".into(),
         profile: 0,
         identity: Default::default(),
+        sex: 0,
     };
     reply(&mut w, &mut ids, id.clone(), create(), "LOCAL");
     reply(&mut w, &mut ids, id.clone(), create(), "LOCAL");
@@ -133,6 +134,7 @@ fn no_overbudget_creation() {
         },
         model: String::new(),
         prompt: String::new(),
+        sex: 1,
     };
     let answer = reply(
         &mut w,
@@ -174,6 +176,7 @@ fn create_named(name: &str) -> Request {
         prompt: String::new(),
         profile: 0,
         identity: Default::default(),
+        sex: 0,
     }
 }
 fn session(key: &str) -> Session {
@@ -201,7 +204,13 @@ fn two_players_share_the_vale() {
         create_named("Noa"),
         "LOCAL",
     );
-    assert_eq!(w.people.len(), 2);
+    assert!(
+        w.people
+            .iter()
+            .any(|p| p.name == "Lia" && p.player && p.sex == 0)
+    );
+    assert!(w.people.iter().any(|p| p.name == "Noa" && p.player));
+    assert!(w.people.iter().filter(|p| !p.player).count() >= 8);
     let packet = reply(&mut w, &mut ids, session("aa"), Request::Poll {}, "LOCAL");
     let view: serde_json::Value = serde_json::from_str(&packet).unwrap();
     let names: Vec<_> = view["people"]
@@ -211,7 +220,7 @@ fn two_players_share_the_vale() {
         .map(|p| p[3].as_str().unwrap())
         .collect();
     assert!(names.contains(&"Lia") && names.contains(&"Noa"));
-    assert_eq!(view["folk"].as_array().unwrap().len(), 2);
+    assert!(view["folk"].as_array().unwrap().len() >= 10);
     assert!(view["sector"].as_str().unwrap().len() == 2);
     let denied = reply(
         &mut w,
@@ -306,4 +315,128 @@ fn advise_goes_to_friend_sector() {
             || w.people[0].action.contains("encontrar")
             || w.people[0].action.contains("Perto de")
     );
+}
+#[test]
+fn playable_character_talks_and_leads() {
+    let mut w = Land::new(518, false);
+    let mut ids = BTreeMap::new();
+    let created = reply(
+        &mut w,
+        &mut ids,
+        session("cc"),
+        Request::Create {
+            name: "Otto".into(),
+            look: 1,
+            traits: [1; 6],
+            model: String::new(),
+            prompt: String::new(),
+            profile: 0,
+            identity: Default::default(),
+            sex: 1,
+        },
+        "LOCAL",
+    );
+    let view: serde_json::Value = serde_json::from_str(&created).unwrap();
+    assert_eq!(view["error"], "");
+    let me = view["id"].as_u64().unwrap() as usize;
+    assert_eq!(w.people[me].sex, 1);
+    assert!(w.people[me].player);
+    assert!(w.people.iter().filter(|p| !p.player).count() >= 8);
+    let npc = w.people.iter().position(|p| !p.player && p.hp > 0).unwrap();
+    w.people[me].pos = w.people[npc].pos;
+    let hailed = reply(
+        &mut w,
+        &mut ids,
+        session("cc"),
+        Request::Hail { who: npc },
+        "LOCAL",
+    );
+    assert!(hailed.contains("Pode falar") || hailed.contains(&w.people[npc].name));
+    let talked = reply(
+        &mut w,
+        &mut ids,
+        session("cc"),
+        Request::Talk {
+            text: "Onde tem água?".into(),
+        },
+        "LOCAL",
+    );
+    assert!(
+        talked.to_lowercase().contains("rio") || talked.contains("água") || talked.contains("agua")
+    );
+    w.people[npc].trust.insert("Otto".into(), 10);
+    let led = reply(
+        &mut w,
+        &mut ids,
+        session("cc"),
+        Request::Talk {
+            text: "Siga-me".into(),
+        },
+        "LOCAL",
+    );
+    assert!(led.contains("Vou com você") || w.people[npc].lead == "Otto");
+    let dest = open_spot(&w, 3);
+    reply(
+        &mut w,
+        &mut ids,
+        session("cc"),
+        Request::Walk { pos: dest },
+        "LOCAL",
+    );
+    assert_eq!(w.people[me].walk, Some(dest));
+}
+#[test]
+fn opposite_partners_raise_a_child() {
+    let mut w = Land::new(518, false);
+    w.add("Luan", 0, 1);
+    w.add("Iara", 1, 0);
+    w.people[0].sex = 0;
+    w.people[1].sex = 1;
+    w.people[0].adult = true;
+    w.people[1].adult = true;
+    w.people[0].pos = w.people[1].pos;
+    w.people[0].life.partners.push("Iara".into());
+    w.people[1].life.partners.push("Luan".into());
+    w.people[1].romance.insert("Luan".into(), 6);
+    w.tick = 14;
+    w.step();
+    assert!(w.people[1].due.is_some(), "Iara deveria esperar um bebê");
+    for _ in 0..180 {
+        w.people[0].pos = w.people[1].pos;
+        w.people[0].hunger = 10;
+        w.people[1].hunger = 10;
+        w.people[0].thirst = 10;
+        w.people[1].thirst = 10;
+        w.step();
+        if w.people.iter().any(|p| !p.adult) {
+            break;
+        }
+    }
+    let child = w.people.iter().find(|p| !p.adult).expect("bebê");
+    assert_eq!(child.parents, vec!["Iara".to_string(), "Luan".to_string()]);
+    assert!(child.log.iter().any(|line| line.contains("Nasci")));
+    let child_name = child.name.clone();
+    for _ in 0..420 {
+        if let Some(mother) = w.people.iter().find(|p| p.name == "Iara") {
+            let pos = mother.pos;
+            if let Some(baby) = w.people.iter_mut().find(|p| p.name == child_name) {
+                baby.hunger = 10;
+                baby.thirst = 10;
+                baby.pos = pos;
+            }
+        }
+        w.people[0].hunger = 10;
+        w.people[1].hunger = 10;
+        w.step();
+        if w.people.iter().any(|p| p.name == child_name && p.adult) {
+            break;
+        }
+    }
+    let grown = w.people.iter().find(|p| p.name == child_name).unwrap();
+    assert!(grown.adult, "a criança deveria chegar à vida adulta");
+    assert_eq!(grown.life.age, 18);
+    assert!(!grown.tastes.is_empty());
+    assert!(grown.prompt.contains("Iara") && grown.prompt.contains("Luan"));
+    assert!(grown.life.identity.belief.contains("Cresci"));
+    assert!(grown.log.iter().any(|line| line.contains("Cresci")));
 }

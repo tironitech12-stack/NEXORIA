@@ -1,4 +1,5 @@
 pub(crate) mod atlas;
+mod catalog;
 mod cave;
 mod civilization;
 mod economy;
@@ -7,9 +8,11 @@ mod actions;
 mod cognition;
 mod conversation;
 mod creations;
+mod kin;
 pub mod life;
 mod memory;
 mod navigation;
+mod player;
 mod projects;
 use bevy_ecs::prelude::*;
 use creations::{Creation, Design};
@@ -118,6 +121,41 @@ pub struct Person {
     pub claims: Vec<(usize, u8)>,
     #[serde(skip, default)]
     pub company: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub sex: u8,
+    #[serde(default)]
+    pub player: bool,
+    #[serde(default)]
+    pub walk: Option<usize>,
+    #[serde(default)]
+    pub hail: String,
+    #[serde(default)]
+    pub hail_who: Option<usize>,
+    #[serde(default)]
+    pub trust: BTreeMap<String, u8>,
+    #[serde(default)]
+    pub lead: String,
+    #[serde(default)]
+    pub lead_at: Option<usize>,
+    #[serde(default = "grown")]
+    pub adult: bool,
+    #[serde(default)]
+    pub stage: u8,
+    #[serde(default)]
+    pub parents: Vec<String>,
+    #[serde(default)]
+    pub tastes: Vec<String>,
+    #[serde(default)]
+    pub due: Option<usize>,
+    #[serde(default)]
+    pub other_parent: String,
+    #[serde(default)]
+    pub next_child: usize,
+    #[serde(default)]
+    pub romance: BTreeMap<String, u16>,
+}
+fn grown() -> bool {
+    true
 }
 #[derive(Resource, Serialize, Deserialize)]
 pub struct Land {
@@ -199,6 +237,9 @@ impl Land {
             ..Default::default()
         };
         a.life.born(name, self.tick);
+        a.adult = true;
+        a.stage = 4;
+        a.sex = player::sex_from_name(name);
         economy::settle_purse(&mut a);
         a.note(self.tick, "Cheguei ao vale.");
         self.people.push(a)
@@ -239,9 +280,10 @@ impl Land {
             self.animal_kinds[i] = cave::species(i, t, self.seed);
         }
         self.guide_seeks();
+        self.sync_social();
         economy::notice_shops(self);
         for i in 0..self.people.len() {
-            let shop = self.people[i].business.sites.get(4).copied();
+            let shop = self.people[i].shop_pos();
             self.people[i].customer = shop.is_some_and(|pos| {
                 self.people.iter().enumerate().any(|(j, b)| {
                     i != j && b.hp > 0 && b.business.order == Some(pos) && distance(b.pos, pos) <= 1
@@ -272,7 +314,26 @@ impl Land {
             }
             a.burn_fuel(t);
             a.claims = claims;
-            a.think(t, &mut self.tiles, &mut self.animals);
+            let mother_pos = if a.adult {
+                None
+            } else {
+                a.parents.first().and_then(|name| {
+                    before
+                        .iter()
+                        .chain(rest.iter().skip(1))
+                        .find(|p| p.name == *name && p.hp > 0)
+                        .map(|p| p.pos)
+                })
+            };
+            let _sail = navigation::sailing(a.sails());
+            if !a.adult {
+                a.act_child(t, &mut self.tiles, mother_pos);
+            } else if a.player {
+                a.act_player(t, &mut self.tiles, &mut self.animals);
+            } else {
+                a.think(t, &mut self.tiles, &mut self.animals);
+            }
+            drop(_sail);
             a.life.cause = cognition::motive(a);
             if a.hp <= 0 {
                 continue;
@@ -293,6 +354,7 @@ impl Land {
                 }
                 cognition::contact(a, b, t);
                 cognition::contact(b, a, t);
+                cognition::greet(a, b, t);
                 if t.is_multiple_of(3) {
                     trade(a, b, t);
                     trade(b, a, t);
@@ -301,6 +363,8 @@ impl Land {
                 projects::sale(b, a, t);
             }
         }
+        self.finish_hails();
+        self.family_life();
         self.settlement();
         self.sync_buildings();
     }
@@ -424,8 +488,7 @@ impl Land {
                 .then(|| others[0].clone())
             });
         let person = &mut self.people[i];
-        if let Some(name) = named
-        {
+        if let Some(name) = named {
             person.seek = name;
             person.seek_cell = None;
             person.focus = "encontrar".into();
@@ -460,6 +523,15 @@ impl Land {
                     "cell": atlas::pos_name(a.pos),
                     "alive": a.hp > 0,
                     "action": a.action,
+                    "sex": a.sex,
+                    "player": a.player,
+                    "lead": a.lead,
+                    "age": a.life.age,
+                    "adult": a.adult,
+                    "stage": a.stage,
+                    "parents": a.parents,
+                    "tastes": a.tastes,
+                    "expecting": a.due.is_some(),
                 })
             })
             .collect()
@@ -486,6 +558,9 @@ impl Land {
                     "parceiro": me.life.partners.iter().any(|n| n == &other.name),
                     "atividade": other.action,
                     "abrigo": other.home.is_some(),
+                    "sexo": other.sex,
+                    "confianca": other.trust.get(&me.name).copied().unwrap_or(0),
+                    "seguindo": other.lead == me.name,
                 })
             })
             .collect()
@@ -520,6 +595,15 @@ impl Person {
             t % 60
         ));
         self.log.truncate(150)
+    }
+    pub(crate) fn hear(&mut self, line: String) {
+        self.chat.push_front(line);
+        if self.chat.len() > 24
+            && let Some(old) = self.chat.pop_back()
+        {
+            self.life.archive.push_front(old);
+            self.life.archive.truncate(200);
+        }
     }
     #[cfg(test)]
     fn live(&mut self, t: usize, m: &mut [u8], wolf: usize) {
@@ -626,6 +710,10 @@ impl Person {
                     },
                 )
             }
+        } else if !self.hail.is_empty() && self.focus == "conversa" && t < self.until {
+            self.action = format!("Conversando com {}", self.hail);
+        } else if !self.lead.is_empty() && self.guide_ready() {
+            self.follow_lead(t, m);
         } else if t < self.until && self.focus == "encontrar" {
             self.seek_friend(t, m)
         } else if self.hunger >= 50 || (self.profile == 1 && self.bag[0] == 0) {
@@ -709,8 +797,7 @@ impl Person {
                 .any(|(&q, &v)| v == 4 && m.get(q) == Some(&4) && distance(p, q) <= 12)
         {
             self.seek(t, m, 4, "Buscando pedras", "Coletando", 8)
-        } else if self.creation_work(t, m) {
-            return;
+        } else if self.business.idea.is_some() && self.creation_work(t, m) {
         } else if t < self.until && self.focus == "madeira" && self.bag[1] < 7 {
             self.seek(t, m, 3, "Buscando madeira", "Coletando", 4)
         } else if self.has("Picareta")
@@ -751,7 +838,13 @@ impl Person {
         } else if self.bag[0] == 0 {
             self.seek(t, m, 2, "Procurando frutos", "Coletando", 5)
         } else {
+            if t >= self.until {
+                cognition::decide(self, t);
+            }
             self.grow(t);
+            if self.creation_work(t, m) {
+                return;
+            }
             if self.craft_work(t, m) || self.plan_work(t, m) || self.buy(t, m) {
                 return;
             }
@@ -849,7 +942,7 @@ impl Person {
             }
         }
     }
-    fn has(&self, name: &str) -> bool {
+    pub(super) fn has(&self, name: &str) -> bool {
         self.tools.iter().any(|s| s == name)
     }
     fn touch_visit(&mut self) {
@@ -1011,6 +1104,12 @@ impl Person {
             self.action = "Avaliando terreno".into()
         }
     }
+    pub fn sails(&self) -> bool {
+        self.business.creations.iter().any(|c| {
+            c.effect.as_deref() == Some("barco")
+                || catalog::find(&c.design.name).is_some_and(|work| work.effect == "barco")
+        })
+    }
     fn work_dismantle(&mut self, t: usize, m: &[u8]) {
         let Some(site) = self.dismantle.filter(|&p| p < m.len()) else {
             self.dismantle = None;
@@ -1145,7 +1244,12 @@ mod checks {
         }
         let a = &w.people[0];
         assert!(a.atlas.iter().any(|c| c.seen && c.visits > 0));
-        assert!(a.fire || a.business.goal >= 1);
+        assert!(
+            a.fire
+                || a.business.goal >= 1
+                || a.business.wish.is_some()
+                || !a.business.creations.is_empty()
+        );
     }
     #[test]
     fn exploring_far_from_home() {
@@ -1397,9 +1501,78 @@ mod checks {
         assert_eq!(company[0]["nome"], "ze");
         assert_eq!(company[0]["conhecido"], true);
         w.converse(0, "pq nao chama ele pra te ajudar?");
-        assert!(w.people[0].chat[0].contains("ze"), "{}", w.people[0].chat[0]);
+        assert!(
+            w.people[0].chat[0].contains("ze"),
+            "{}",
+            w.people[0].chat[0]
+        );
         w.advise_seek(0, "pq nao chama ele pra te ajudar?");
         assert_eq!(w.people[0].seek, "ze");
         assert_eq!(w.people[0].focus, "encontrar");
+    }
+    #[test]
+    fn neighbors_stop_and_talk() {
+        let mut w = Land::new(518, false);
+        w.add("Tironi", 0, 0);
+        w.add("ze", 1, 1);
+        w.tiles.fill(0);
+        let spot = 20 * 64 + 20;
+        w.people[0].pos = spot;
+        w.people[1].pos = spot + 1;
+        for person in &mut w.people {
+            person.thirst = 10;
+            person.hunger = 10;
+            person.energy = 90;
+            person.wait = 4;
+        }
+        if !w.animals.is_empty() {
+            w.animals[0] = 4000;
+        }
+        let mut talked = false;
+        for _ in 0..12 {
+            for person in &mut w.people {
+                person.thirst = 10;
+                person.hunger = 10;
+                person.energy = 90;
+                person.pos = if person.name == "Tironi" {
+                    spot
+                } else {
+                    spot + 1
+                };
+                if person.focus != "conversa" {
+                    person.wait = 4;
+                }
+            }
+            if !w.animals.is_empty() {
+                w.animals[0] = 4000;
+            }
+            w.step();
+            if w.people[0]
+                .log
+                .iter()
+                .any(|line| line.contains("Conversei com ze"))
+                && w.people[1]
+                    .log
+                    .iter()
+                    .any(|line| line.contains("Conversei com Tironi"))
+            {
+                talked = true;
+                break;
+            }
+        }
+        assert!(talked, "{:?} {:?}", w.people[0].log, w.people[1].log);
+        assert!(
+            w.people[0].action.contains("Conversando")
+                || w.people[1].action.contains("Conversando"),
+            "{} / {}",
+            w.people[0].action,
+            w.people[1].action
+        );
+        assert!(
+            w.people[0].chat.iter().any(|line| line.contains("Oi")),
+            "{:?}",
+            w.people[0].chat
+        );
+        assert!(w.people[0].ties.get("ze").copied().unwrap_or(0) >= 2);
     }
 }

@@ -87,6 +87,20 @@ static func outlook(a,tiles):
 	var why=str(a.get("life",{}).get("cause",""))
 	if a.hp<=0:
 		return {"doing":doing,"goal":"Legado","why":"Vida encerrada","progress":""}
+	if a.get("player",false):
+		var hail=str(a.get("hail",""))
+		goal="Explorar e conversar"
+		progress="Clique no mapa para andar"
+		why="Você controla este personagem."
+		if hail!="":
+			goal="Conversar com "+hail
+			progress="Escreva na aba Conversa"
+			why=hail+" está prestando atenção."
+		elif str(a.action).begins_with("Indo até") or a.action=="Caminhando":
+			goal="Chegar ao destino"
+			progress="Em movimento"
+			why="Você escolheu o caminho."
+		return {"doing":doing,"goal":goal,"why":why,"progress":progress}
 	if spec!=null:
 		goal=spec.title if dest=="" or dest==spec.title else spec.title+" → "+dest
 		progress=build_stock(a,spec)
@@ -147,7 +161,9 @@ static func busy(a):
 	return act=="Coletando" or act.begins_with("Construindo") or act.begins_with("Fabricando") or act.begins_with("Forjando") or act.begins_with("Montando") or act.begins_with("Acendendo") or act.begins_with("Caçando") or act in ["Desdobrando tora","Talhando cabos","Instalando assoalho","Erguendo abrigo","Desmontando cabana","Extraindo minério","Lascando pedras","Encaixando lâmina","Testando amarras","Plantando sementes","Preparando caça","Costurando couro","Fundindo minério","Fazendo agulha de osso","Definindo preço","Abastecendo loja","Atendendo na loja","Negociando tábuas","Cunhando moedas"]
 
 static func person(c,p,i,moving):
-	var tex=c.Custom.avatar(c,c.data.people[i][1],c.data.people[i][4])
+	var look=c.data.people[i]
+	var sex=int(look[5]) if look.size()>5 else 0
+	var tex=c.Custom.avatar(c,look[1],look[4],sex)
 	var a=c.data.subjects[i] if c.demo else (c.data.me if c.data.id==i else null)
 	var t=c.elapsed
 	var phase=t*15+i

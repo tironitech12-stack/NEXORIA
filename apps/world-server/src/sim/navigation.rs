@@ -1,4 +1,31 @@
 use super::*;
+use std::cell::Cell;
+
+thread_local! {
+    static WATER: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(super) fn allow_water(open: bool) {
+    WATER.set(open);
+}
+
+pub(super) fn passable(tile: u8) -> bool {
+    tile == 22 || (tile == 1 && WATER.get()) || !super::cave::blocked(tile)
+}
+
+pub(super) struct SailGuard;
+
+impl Drop for SailGuard {
+    fn drop(&mut self) {
+        allow_water(false);
+    }
+}
+
+pub(super) fn sailing(open: bool) -> SailGuard {
+    allow_water(open);
+    SailGuard
+}
+
 pub(super) fn adjacent(p: usize) -> impl Iterator<Item = usize> {
     [p.wrapping_sub(64), p + 64, p.wrapping_sub(1), p + 1]
         .into_iter()
@@ -16,7 +43,7 @@ pub(super) fn route(start: usize, map: &[u8], goal: impl Fn(usize) -> bool) -> O
             return Some(step);
         }
         for q in adjacent(p) {
-            if !seen[q] && !super::cave::blocked(map[q]) {
+            if !seen[q] && passable(map[q]) {
                 seen[q] = true;
                 queue.push_back((q, if p == start { q } else { step }));
             }
@@ -30,7 +57,7 @@ pub(super) fn walk_steps(start: usize, map: &[u8]) -> Vec<u16> {
     dist[start] = 0;
     while let Some(p) = queue.pop_front() {
         for q in adjacent(p) {
-            if dist[q] == u16::MAX && !super::cave::blocked(map[q]) {
+            if dist[q] == u16::MAX && passable(map[q]) {
                 dist[q] = dist[p] + 1;
                 queue.push_back(q);
             }

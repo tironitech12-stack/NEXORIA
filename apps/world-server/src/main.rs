@@ -38,6 +38,8 @@ enum Request {
         model: String,
         #[serde(default)]
         prompt: String,
+        #[serde(default)]
+        sex: u8,
     },
     CreateRoom {},
     Unlock {
@@ -54,6 +56,12 @@ enum Request {
     },
     Talk {
         text: String,
+    },
+    Walk {
+        pos: usize,
+    },
+    Hail {
+        who: usize,
     },
     Poll {},
 }
@@ -228,6 +236,9 @@ fn reply(
     room: &str,
 ) -> String {
     let Session { key, demo, .. } = session;
+    if !demo {
+        w.prepare_play(accounts);
+    }
     let mut me = if demo {
         Some(0)
     } else {
@@ -243,6 +254,7 @@ fn reply(
             traits,
             model,
             prompt,
+            sex,
         } => {
             let name = name.trim();
             if !identity.valid() {
@@ -255,6 +267,7 @@ fn reply(
                 error = "O vale já está cheio."
             } else if profile > 2
                 || look > 3
+                || sex > 1
                 || traits.iter().any(|&v| v > 3)
                 || !(2..=18).contains(&name.chars().count())
                 || !name.chars().all(|c| c.is_alphabetic() || c == ' ')
@@ -271,6 +284,8 @@ fn reply(
                 a.life.identity = identity;
                 a.model = model;
                 a.prompt = prompt;
+                a.sex = sex;
+                a.player = true;
             }
         }
         Request::Personality { prompt } => {
@@ -296,11 +311,31 @@ fn reply(
                 && w.people[i].hp > 0
                 && (1..=220).contains(&text.trim().chars().count())
             {
-                w.converse(i, text.trim());
-                w.advise_seek(i, text.trim());
-                w.advise_dismantle(i, text.trim());
+                if let Err(msg) = w.speak(i, text.trim()) {
+                    error = msg;
+                }
             } else {
                 error = "Conversa indisponível."
+            }
+        }
+        Request::Walk { pos } => {
+            if let Some(i) = me
+                && !demo
+                && let Err(msg) = w.walk_to(i, pos)
+            {
+                error = msg;
+            } else if me.is_none() || demo {
+                error = "Caminhada indisponível.";
+            }
+        }
+        Request::Hail { who } => {
+            if let Some(i) = me
+                && !demo
+                && let Err(msg) = w.hail(i, who)
+            {
+                error = msg;
+            } else if me.is_none() || demo {
+                error = "Chamado indisponível.";
             }
         }
         Request::CreateRoom {} => {
@@ -312,7 +347,17 @@ fn reply(
     let public: Vec<_> = w
         .people
         .iter()
-        .map(|a| json!([a.pos, a.look, a.hp > 0, &a.name, &a.traits[..3]]))
+        .map(|a| {
+            json!([
+                a.pos,
+                a.look,
+                a.hp > 0,
+                &a.name,
+                &a.traits[..3],
+                a.sex,
+                a.player
+            ])
+        })
         .collect();
     let creations: Vec<_> = w
         .people
@@ -575,8 +620,8 @@ fn main() {
             dirty = true;
         }
         if !blocked && let Some(local) = rooms.get_mut(LOCAL_ROOM) {
-            for (advisor, seen) in &mut advisors {
-                if seen.is_some_and(|time| time.elapsed() < Duration::from_secs(2)) {
+            for (i, (advisor, seen)) in advisors.iter_mut().enumerate() {
+                if i == 0 || seen.is_some_and(|time| time.elapsed() < Duration::from_secs(2)) {
                     advisor.update(&mut local.world.resource_mut::<Land>(), &local.accounts);
                 }
             }
@@ -586,7 +631,11 @@ fn main() {
             demo_on |= session.demo;
             dirty |= matches!(
                 req,
-                Request::Talk { .. } | Request::Create { .. } | Request::Personality { .. }
+                Request::Talk { .. }
+                    | Request::Create { .. }
+                    | Request::Personality { .. }
+                    | Request::Walk { .. }
+                    | Request::Hail { .. }
             );
             let mut session = session;
             session.room = LOCAL_ROOM.into();
@@ -646,6 +695,16 @@ fn main() {
                     ));
                 }
             }
+            if slot.is_none()
+                && host == "127.0.0.1"
+                && !env_flag("NEXORIA_PUBLIC")
+                && room_code == LOCAL_ROOM
+                && advisors[0].0.local_ready()
+                && advisors[0].0.can_connect(&session.key)
+            {
+                advisors[0].0.adopt(session.key.clone());
+                slot = Some(0);
+            }
             let (advisor, last_client) = &mut advisors[slot.unwrap_or(0)];
             let allowed = slot.is_some() && advisor.allowed(&session.key);
             if allowed {
@@ -677,7 +736,8 @@ fn main() {
                 && let Some(text) = chat
                 && let Some(i) = owner_index
             {
-                advisor.chat(&land, i, &text);
+                let target = land.partner(i).unwrap_or(i);
+                advisor.chat(&land, target, &text);
             }
             packet["ai_unlock"] = json!(access.is_some());
             if connecting && !allowed {
@@ -685,7 +745,7 @@ fn main() {
                 packet["error"] =
                     json!("OpenAI indisponível. Confira o código e as sessões disponíveis.");
             }
-            if allowed {
+            if allowed || advisor.local_ready() {
                 packet["chat_pending"] = json!(advisor.pending());
                 packet["models"] = json!(advisor.models);
                 packet["ai_status"] = json!(advisor.status);

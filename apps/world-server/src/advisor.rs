@@ -23,6 +23,14 @@ impl Advisor {
     pub fn can_connect(&self, key: &str) -> bool {
         self.owner.as_deref().is_none_or(|v| v == key)
     }
+    pub fn adopt(&mut self, key: String) {
+        if self.owner.is_none() {
+            self.owner = Some(key);
+        }
+    }
+    pub fn local_ready(&self) -> bool {
+        !self.models.is_empty()
+    }
     pub fn hosted(owner: String) -> Self {
         Self::worker(Some(owner), None)
     }
@@ -33,7 +41,7 @@ impl Advisor {
         let (tx, jobs) = mpsc::sync_channel::<Value>(1);
         let (out, rx) = mpsc::channel();
         let mut status = "IA local".to_string();
-        if owner.is_some() {
+        if owner.is_some() || ollama_up() {
             status = "Consultando modelos…".into();
             thread::spawn(move || {
                 while let Ok(task) = jobs.recv() {
@@ -86,9 +94,35 @@ impl Advisor {
         }
     }
     pub fn update(&mut self, w: &mut Land, accounts: &BTreeMap<String, usize>) {
-        let Some(key) = &self.owner else { return };
-        let id = accounts.get(key).copied();
+        let id = self
+            .owner
+            .as_ref()
+            .and_then(|key| accounts.get(key).copied());
         while let Ok((task, result)) = self.rx.try_recv() {
+            if task.get("model").is_none() && task.get("chat").is_none() {
+                if !result.is_array() {
+                    self.status = if ollama_up() {
+                        "IA do computador indisponível · IA local"
+                    } else {
+                        failure(&result)
+                    }
+                    .into();
+                    continue;
+                }
+                self.models = serde_json::from_value(result).unwrap_or_default();
+                self.status = if self.models.is_empty() {
+                    "Sem modelos disponíveis · IA local"
+                } else if self.owner.is_some() {
+                    "Modelos disponíveis"
+                } else {
+                    "IA do computador disponível"
+                }
+                .into();
+                continue;
+            }
+            if self.owner.is_none() {
+                continue;
+            }
             if task.get("chat").is_some() {
                 let Some((entry, born)) = self.chat_pending.take() else {
                     continue;
@@ -148,27 +182,39 @@ impl Advisor {
                     .and_then(Value::as_str)
                     .map(str::to_string);
                 let target_ok = target.as_ref().is_some_and(|name| {
-                    w.people.iter().enumerate().any(|(j, p)| {
-                        j != i && p.hp > 0 && p.name.eq_ignore_ascii_case(name)
-                    })
+                    w.people
+                        .iter()
+                        .enumerate()
+                        .any(|(j, p)| j != i && p.hp > 0 && p.name.eq_ignore_ascii_case(name))
                 });
                 let tick = w.tick;
                 let a = &mut w.people[i];
                 if let Some(goal) = goal.as_deref().filter(|goal| {
                     matches!(
                         *goal,
-                        "explorar" | "minerar" | "caçar" | "madeira" | "caverna" | "construir"
+                        "explorar"
+                            | "minerar"
+                            | "caçar"
+                            | "madeira"
+                            | "caverna"
+                            | "construir"
                             | "encontrar"
                     )
                 }) {
                     if a.hp > 0 && tick >= a.until {
-                        if goal == "construir"
-                            && let Some(design) = result.get("projeto")
-                        {
-                            a.propose_creation(
-                                design["nome"].as_str().unwrap_or_default(),
-                                design["descricao"].as_str().unwrap_or_default(),
-                            );
+                        if goal == "construir" {
+                            if let Some(design) = result.get("projeto") {
+                                a.propose_creation(
+                                    design["nome"].as_str().unwrap_or_default(),
+                                    design["descricao"].as_str().unwrap_or_default(),
+                                );
+                            }
+                            if a.business.idea.is_none() {
+                                a.grow(tick);
+                                if let Some(name) = a.business.wish.clone() {
+                                    a.propose_creation(&name, &format!("Construir {name}"));
+                                }
+                            }
                         }
                         if goal == "encontrar" {
                             if target_ok && let Some(name) = target {
@@ -214,6 +260,13 @@ impl Advisor {
 }
 fn atlas_name(pos: usize) -> String {
     crate::sim::atlas::pos_name(pos)
+}
+fn ollama_up() -> bool {
+    std::net::TcpStream::connect_timeout(
+        &std::net::SocketAddr::from(([127, 0, 0, 1], 11434)),
+        std::time::Duration::from_millis(200),
+    )
+    .is_ok()
 }
 fn call(task: &Value, token: Option<&str>) -> Option<Value> {
     let mut cmd = Command::new(if cfg!(windows) { "python" } else { "python3" });

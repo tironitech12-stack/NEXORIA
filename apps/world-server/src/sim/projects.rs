@@ -275,6 +275,10 @@ impl Land {
 pub struct Enterprise {
     pub idea: Option<Design>,
     pub creations: Vec<Creation>,
+    #[serde(default)]
+    pub wish: Option<String>,
+    #[serde(default)]
+    pub shop: Option<usize>,
     pub goal: usize,
     pub sites: Vec<usize>,
     pub source: String,
@@ -404,18 +408,57 @@ impl Person {
         );
         true
     }
+    pub fn has_shop(&self) -> bool {
+        self.business.shop.is_some()
+            || self.stage() >= 5
+            || self.business.creations.iter().any(|c| {
+                conversation::fold(&c.design.name).contains("loja")
+                    || c.effect.as_deref() == Some("comercio")
+                        && conversation::fold(&c.design.name).contains("loja")
+            })
+    }
+    pub fn shop_pos(&self) -> Option<usize> {
+        self.business.shop.or_else(|| {
+            if self.stage() >= 5 {
+                self.business.sites.get(4).copied()
+            } else {
+                self.business.sites.iter().copied().find(|&p| {
+                    self.business
+                        .creations
+                        .iter()
+                        .any(|c| c.pos == p && conversation::fold(&c.design.name).contains("loja"))
+                })
+            }
+        })
+    }
     pub fn grow(&mut self, t: usize) {
         if self.hp <= 0
-            || !self.floor
+            || self.home.is_none()
+            || !self.axe
             || !self.has("Picareta")
             || !self.has("Lança")
             || !self.has("Arco")
+            || self.business.idea.is_some()
+            || self.business.wish.is_some()
+            || self.business.goal > self.stage()
         {
             return;
         }
-        let next = self.stage() + 1;
-        if next <= 5 && self.business.goal < next {
-            self.propose(next, "Evolução", t);
+        let river = self.life.observed.values().any(|&tile| tile == 1)
+            || self.atlas.iter().any(|cell| cell.water > 0);
+        let urge = self.has_shop()
+            || (river && !self.sails())
+            || self.hunger >= 40
+            || self.thirst >= 40
+            || self.focus == "construir"
+            || t.is_multiple_of(120 + self.name.len() % 19);
+        if !urge {
+            return;
+        }
+        if let Some(name) = catalog::choose(self, t) {
+            self.business.wish = Some(name.clone());
+            self.business.intention = format!("Construir {name}");
+            self.note(t, &format!("Quero construir {name}."));
         }
     }
     pub fn project_chat(&mut self, s: &str, t: usize) -> Option<String> {
@@ -464,7 +507,10 @@ impl Person {
         .iter()
         .any(|v| s.contains(v));
         if !inquiry {
-            self.propose(goal, "Conversa", t);
+            let name = ["Casa", "Bancada", "Depósito", "Serraria", "Loja"][goal - 1];
+            if !self.propose_creation(name, recipe.title) {
+                self.propose(goal, "Conversa", t);
+            }
         }
         let intent = if self.business.goal >= goal {
             format!("A {} está nos meus planos.", recipe.title)
@@ -486,7 +532,7 @@ impl Person {
             self.stage()
         ))
     }
-    fn load_wood(&mut self, t: usize, m: &[u8], boards: u32, logs: u8) -> bool {
+    pub(super) fn load_wood(&mut self, t: usize, m: &[u8], boards: u32, logs: u8) -> bool {
         if self.boards() < boards && self.bag[1] > 0 {
             self.start("Desdobrando tora", if self.stage() >= 4 { 5 } else { 12 });
             true
@@ -755,8 +801,7 @@ impl Person {
         let Some(home) = self.home else {
             return false;
         };
-        if stage == 5 {
-            let store = self.business.sites[4];
+        if let Some(store) = self.shop_pos() {
             if self.business.price == 0 || self.business.reprice {
                 if let Some(q) = route(self.pos, m, |q| q == store) {
                     if q == self.pos {
@@ -885,6 +930,7 @@ impl Person {
         self.business.sites.push(self.pos);
         self.business.plot = None;
         if self.stage() == 5 {
+            self.business.shop = self.business.sites.get(4).copied();
             self.business.reprice = true;
         }
         self.life.practice("Instalando assoalho", true);
@@ -894,7 +940,7 @@ impl Person {
         )
     }
     pub(super) fn buy(&mut self, t: usize, m: &[u8]) -> bool {
-        if self.stage() == 5
+        if self.has_shop()
             || self.boards() >= 4
             || self.hunger >= 40
             || t < self.business.last_deal + 90
@@ -937,7 +983,7 @@ pub(super) fn sale(seller: &mut Person, buyer: &mut Person, t: usize) {
         || price == 0
         || seller.hp <= 0
         || buyer.hp <= 0
-        || seller.business.sites.get(4) != Some(&seller.pos)
+        || seller.shop_pos() != Some(seller.pos)
         || buyer.business.order != Some(seller.pos)
         || distance(seller.pos, buyer.pos) > 1
         || buyer.action != "Negociando tábuas"
@@ -991,9 +1037,32 @@ mod tests {
             tools: vec!["Picareta".into(), "Lança".into(), "Arco".into()],
             ..Default::default()
         };
+        a.focus = "construir".into();
         a.grow(20);
-        assert_eq!(a.business.goal, 1);
-        assert!(a.log.iter().any(|s| s.contains("Casa de madeira")));
+        assert!(a.business.wish.is_some());
+        assert!(a.log.iter().any(|s| s.contains("Quero construir")));
+    }
+    #[test]
+    fn shop_keeps_choosing_new_work() {
+        let mut a = Person {
+            hp: 100,
+            floor: true,
+            axe: true,
+            knife: true,
+            skill: true,
+            home: Some(10),
+            hearth: true,
+            furnace: Some(18),
+            tools: vec!["Picareta".into(), "Lança".into(), "Arco".into()],
+            ..Default::default()
+        };
+        a.business.sites = vec![10, 20, 30, 40, 50];
+        a.business.goal = 5;
+        a.life.observed.insert(11, 1);
+        a.grow(20);
+        let wish = a.business.wish.clone().expect("próxima obra");
+        let work = catalog::find(&wish).expect("catálogo");
+        assert!(matches!(work.effect, "barco" | "travessia"), "{wish}");
     }
     #[test]
     fn house_consumes_boards() {

@@ -61,6 +61,7 @@ var entry: LineEdit
 var portrait: TextureRect
 var profile := 0
 var look := 0
+var sex := 0
 var draft := ""
 var timer := 0.0
 var retry := 0.0
@@ -271,6 +272,11 @@ func _draw():
 			var deco=["flower","fern","bush","mushroom"][(i*5)%4]
 			objects.append([p.y-2,p+Vector2((i%5)-2,2),deco,0.7])
 			continue
+		if k==22:
+			draw_rect(Rect2(p-Vector2(12,12),Vector2(24,24)),Color("8a5a32"))
+			draw_rect(Rect2(p-Vector2(10,8),Vector2(20,4)),Color("c48a4a"))
+			draw_rect(Rect2(p-Vector2(10,0),Vector2(20,4)),Color("a56d38"))
+			continue
 		if k<2:continue
 		var n="fruit"
 		var s=0.88
@@ -449,7 +455,7 @@ func flip(n):
 
 func cycle(n):
 	look=posmod(look+n,4)
-	portrait.texture=Custom.avatar(self,look,features)
+	portrait.texture=Custom.avatar(self,look,features,sex)
 
 func talk(s):
 	if ready_ws and not data.get("chat_pending",false) and not data.get("paused",false) and not s.strip_edges().is_empty():
@@ -468,17 +474,29 @@ func refresh():
 			var messages=a.chat.duplicate()
 			if data.get("chat_pending",false) and not messages.is_empty():
 				messages[0]=messages[0].get_slice("\n",0)+"\nAguardando resposta de "+a.model+"…"
-			text="A demo é apenas para observação." if demo else "\n\n".join(messages)
+			if demo:
+				text="A demo é apenas para observação."
+			elif messages.is_empty():
+				text="Clique num habitante para chamar a atenção. Depois escreva aqui."
+			else:
+				text="\n\n".join(messages)
 		"Memórias":text=Life.memories(a)
 		"Diário":text="\n\n".join(a.log.slice(page*12,page*12+12))
 		"Pessoa":
-			text="Nome   ·   "+a.name+"\nIdade   ·   %d anos\nPerfil   ·   "%a.life.age+PROFILES[int(a.profile)]+"\n\nFazendo · "+plan.doing+"\nObjetivo · "+plan.goal+"\nPor quê · "+plan.why
+			text="Nome   ·   "+a.name+"\nSexo   ·   "+("Mulher" if int(a.get("sex",0))==1 else "Homem")+"\nIdade   ·   %d anos\nPerfil   ·   "%a.life.age+PROFILES[int(a.profile)]+"\n\nFazendo · "+plan.doing+"\nObjetivo · "+plan.goal+"\nPor quê · "+plan.why
 			if plan.progress!="":text+="\nEstoque · "+plan.progress
+			if a.get("parents",[]).size()>=2:text+="\nFamília   ·   filho de "+a.parents[0]+" e "+a.parents[1]
+			if a.get("due",null)!=null:text+="\nFamília   ·   esperando um bebê com "+str(a.get("other_parent",""))
+			if a.get("tastes",[]).size():text+="\nGostos   ·   "+", ".join(a.tastes)
 			text+="\n\n"+Life.describe(a)+"\n"
 			for i in 6:text+="\n"+Custom.FIELDS[i]+"   ·   "+Custom.LEVELS[i][int(a.traits[i])]
 			text+="\n\n"+(data.get("ai_status","IA local") if a.model!="" else "IA local")
 			if a.model!="":text+="\nModelo escolhido · "+a.model
 			if a.get("prompt","")!="":text+="\n\nPersonalidade\n"+a.prompt
+			if a.get("parents",[]).size()>=2:
+				text+="\n\nHistória"
+				for line in a.log:
+					if "Nasci" in line or "Cresci" in line or "Adulto" in line or "Gostei" in line:text+="\n"+line
 		"Ciência":
 			text=civilization_text(data.get("civilization",{}))+"Amarração de galhos\n\nTentativas   ·   %d\n\n"%a.tries+("Técnica aprendida por experimentação com madeira e fibra." if a.skill else "Ainda não descobriu como fixar os galhos.")
 			text+="\n\nFaca de pedra\n"+("Aprendida por lascamento. Fibras em 3 ciclos." if a.knife else "Ainda sem técnica de corte.")
@@ -533,7 +551,17 @@ func relations_text(a):
 	for person in folk:
 		if not person.get("alive",true):continue
 		var mine=person.name==a.name
-		lines.append("%s  ·  setor %s%s"%[person.name,person.get("cell","?"),"  ·  você" if mine else ""])
+		var extra=""
+		if mine:extra="  ·  você"
+		elif person.get("player",false):extra="  ·  jogador"
+		else:
+			extra="  ·  IA"
+			if str(person.get("lead",""))==a.name:extra+="  ·  seguindo você"
+		if not person.get("adult",true):extra+="  ·  %d anos"%int(person.get("age",0))
+		if person.get("expecting",false):extra+="  ·  esperando bebê"
+		lines.append("%s  ·  setor %s%s"%[person.name,person.get("cell","?"),extra])
+	lines.append("")
+	lines.append("Clique no mapa para andar. Clique numa pessoa para chamar e conversar. Se ela confiar, peça: Siga-me.")
 	return "\n".join(lines)
 
 func underground(i):
@@ -766,7 +794,7 @@ func fill_inspect():
 	for c in data.get("creations",[]):
 		if int(c.pos)!=inspect_pos:continue
 		inspect_title.text=str(c.design.name)
-		inspect_body.text="Obra livre  ·  %s  ·  Dia %d\nPor %s  ·  %d toras\n\nIdeia de quem construiu\n%s\n\nEfeito atual  ·  %s"%[cell_name(inspect_pos),int(c.tick)/1440+1,c.builder,int(c.logs),c.design.description,"Apenas visual" if c.get("effect")==null else str(c.effect)]
+		inspect_body.text="Obra  ·  %s  ·  Dia %d\nPor %s  ·  %d toras\n\nIdeia de quem construiu\n%s\n\nEfeito atual  ·  %s"%[cell_name(inspect_pos),int(c.tick)/1440+1,c.builder,int(c.logs),c.design.description,"em uso" if c.get("effect")==null else str(c.effect)]
 		return
 	var found=null
 	for b in world_buildings():
@@ -791,11 +819,53 @@ func close_inspect():
 	inspect_pos=-1
 	if screen=="world":hud.open_panel()
 
+func tile_at(world):
+	var x=clampi(int(floor(world.x/24.0)),0,63)
+	var y=clampi(int(floor(world.y/24.0)),0,63)
+	return y*64+x
+
+func pick_person(world):
+	if data.get("people",[]).is_empty():return -1
+	var best=-1
+	var best_y=-INF
+	for i in data.people.size():
+		if not data.people[i][2]:continue
+		var p=positions.get(i,point(int(data.people[i][0])))
+		if Rect2(p-Vector2(12,32),Vector2(24,36)).has_point(world) and p.y>=best_y:
+			best=i
+			best_y=p.y
+	return best
+
+func walk_to(pos):
+	if demo or data.get("me")==null or data.me.hp<=0:return
+	send({"op":"Walk","pos":int(pos)})
+
+func hail(who):
+	if demo or data.get("me")==null or data.me.hp<=0:return
+	send({"op":"Hail","who":int(who)})
+	show_tab("Conversa")
+
+func step_dir(dx,dy):
+	if demo or data.get("me")==null or data.me.hp<=0:return
+	if get_viewport().gui_get_focus_owner() is LineEdit:return
+	var pos=int(data.me.pos)
+	var x=clampi(pos%64+dx,0,63)
+	var y=clampi(int(pos/64)+dy,0,63)
+	walk_to(y*64+x)
+	follow=true
+
 func inspect_click(screen):
 	if inside_view() or not hud.visible:return
-	var hit=pick_building(world_from_screen(screen))
+	var world=world_from_screen(screen)
+	var who=pick_person(world)
+	if who>=0 and data.get("id")!=null and who!=int(data.id):
+		hail(who)
+		return
+	var hit=pick_building(world)
 	if hit==null:
 		if inspect_pos>=0:close_inspect()
+		walk_to(tile_at(world))
+		follow=true
 		return
 	inspect_pos=int(hit.pos)
 	tab=""
@@ -903,6 +973,12 @@ func _unhandled_input(e):
 		if e.keycode==KEY_F11:toggle_window()
 		if e.keycode==KEY_ESCAPE and screen=="create":back()
 	if screen!="world":return
+	if e is InputEventKey and e.pressed and not e.echo:
+		match e.keycode:
+			KEY_UP:step_dir(0,-1)
+			KEY_DOWN:step_dir(0,1)
+			KEY_LEFT:step_dir(-1,0)
+			KEY_RIGHT:step_dir(1,0)
 	if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
 		if e.pressed:
 			press_at=e.position

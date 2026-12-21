@@ -54,15 +54,15 @@ func open(c,in_world):
 		text_label("Modelos do servidor",24,16)
 		text_label("O acesso ao GPT requer HTTPS e configuração da OpenAI no servidor.",24,52)
 	else:
-		text_label("OpenAI · Use o código privado do servidor. Nunca digite sua chave API." if hosted else "OpenAI   ·   A chave fica apenas nesta sessão.",24,16)
+		text_label("OpenAI · Use o código privado do servidor. Nunca digite sua chave API." if hosted else "IA do computador ou OpenAI   ·   a chave paga fica só nesta sessão.",24,16)
 		secret.secret=true
 		secret.max_length=512
-		secret.placeholder_text="Código privado do servidor" if hosted else "Chave da API OpenAI"
+		secret.placeholder_text="Código privado do servidor" if hosted else "Chave da API OpenAI, se for usar GPT"
 		add(secret,24,48,507,40)
 		button("Consultar modelos",542,48,175,connect_key)
 		secret.text_submitted.connect(func(_s):connect_key())
 	add(note,24,93,691,27)
-	search.placeholder_text="Buscar por nome, por exemplo GPT"
+	search.placeholder_text="Buscar por nome, por exemplo llama ou GPT"
 	search.text_changed.connect(func(_s):fill())
 	add(search,24,126,692,38)
 	add(items,24,170,692,144)
@@ -72,8 +72,8 @@ func open(c,in_world):
 	editor.placeholder_text="Ex.: Sou cauteloso, gosto de explorar e prefiro não caçar."
 	editor.text=c.data.me.get("prompt","") if playing else c.personality
 	add(editor,24,353,692,107)
-	text_label("Online, a conversa, o prompt e o estado vão à OpenAI e podem gerar custos.",24,468)
-	text_label("Modelos sem suporte a texto acionam a IA local.",24,495)
+	text_label("Ollama no computador não gera cobrança. GPT online pode gerar custos.",24,468)
+	text_label("Sem modelo local ou pago, a IA local continua decidindo e evoluindo.",24,495)
 	button("Cancelar",24,547,130,queue_free)
 	button("Aplicar",542,547,175,apply_selection)
 	selected=c.data.me.model if playing else c.model
@@ -114,7 +114,7 @@ func refresh():
 	if not local_connection() and not hosted and catalog.is_empty():
 		note.text="IA local disponível nesta sessão."
 	else:
-		note.text=("%d modelos na conta   ·   "%catalog.size()+previous_status) if catalog.size() else (previous_status if previous_status!="" else "Use IA local ou conecte sua conta para listar modelos.")
+		note.text=("%d modelos   ·   "%catalog.size()+previous_status) if catalog.size() else (previous_status if previous_status!="" else "Instale o Ollama para IA grátis no computador, ou conecte uma conta paga.")
 	fill()
 
 func _process(_delta):

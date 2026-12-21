@@ -1,21 +1,59 @@
+use super::catalog::{self, Work};
 use super::*;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Design {
-    name: String,
-    description: String,
-    shape: String,
+    pub name: String,
+    pub description: String,
+    pub shape: String,
+    #[serde(default)]
+    pub boards: u32,
+    #[serde(default)]
+    pub logs: u8,
+    #[serde(default)]
+    pub fiber: u8,
+    #[serde(default)]
+    pub stone: u8,
+    #[serde(default)]
+    pub handles: u32,
+    #[serde(default)]
+    pub metal: u32,
+    #[serde(default)]
+    pub place: String,
+    #[serde(default)]
+    pub effect: String,
+    #[serde(default)]
+    pub time: u8,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Creation {
     pub pos: usize,
     builder: String,
-    design: Design,
+    pub design: Design,
     tick: usize,
     logs: u8,
     #[serde(default)]
-    effect: Option<String>,
+    pub effect: Option<String>,
+}
+
+impl Design {
+    fn from_work(name: &str, detail: &str, work: Work) -> Self {
+        Self {
+            name: name.into(),
+            description: detail.into(),
+            shape: work.shape.into(),
+            boards: work.boards,
+            logs: work.logs.max(1),
+            fiber: work.fiber,
+            stone: work.stone,
+            handles: work.handles,
+            metal: work.metal,
+            place: work.place.into(),
+            effect: work.effect.into(),
+            time: work.time.max(8),
+        }
+    }
 }
 
 impl Person {
@@ -40,156 +78,283 @@ impl Person {
         {
             return false;
         }
-        let shape = if ["cerca", "muralha", "muro", "paliçada"]
-            .iter()
-            .any(|s| key.contains(&conversation::fold(s)))
-        {
-            "fence"
-        } else if key.contains("torre") {
-            "tower"
-        } else {
-            "blocks"
-        };
-        self.business.idea = Some(Design {
-            name,
-            description: clean(description, 140),
-            shape: shape.into(),
-        });
+        let work = catalog::find(&name)
+            .or_else(|| catalog::find(description))
+            .copied()
+            .unwrap_or_else(|| catalog::infer(&name, description));
+        self.business.wish = Some(name.clone());
+        self.business.idea = Some(Design::from_work(&name, &clean(description, 140), work));
         true
     }
 
     pub(super) fn creation_request(&mut self, msg: &str) -> Option<String> {
         let lower = msg.to_lowercase();
-        let (name, detail) = if let Some(rest) = lower
-            .strip_prefix("construa ")
-            .or_else(|| lower.strip_prefix("construir "))
-        {
-            let original = msg.split_once(' ')?.1;
-            if let Some(pair) = original.split_once('|') {
-                pair
-            } else {
-                let name = original.trim_end_matches(['.', '!', '?']);
-                if [
-                    "casa",
-                    "cabana",
-                    "abrigo",
-                    "loja",
-                    "serraria",
-                    "bancada",
-                    "depósito",
-                    "fornalha",
-                    "assoalho",
-                    "oficina",
-                ]
-                .iter()
-                .any(|w| {
-                    rest.trim_start_matches("uma ")
-                        .trim_start_matches("um ")
-                        .starts_with(w)
-                }) {
-                    return None;
-                }
-                if let Some((title, purpose)) = name.split_once(" para ") {
-                    return self.creation_request(&format!("construa {title} | Para {purpose}"));
-                }
-                (name, "Estrutura experimental de madeira.")
-            }
-        } else if [
+        let folded = conversation::fold(msg);
+        let asked = [
             "construa",
             "construi",
-            "constrói",
             "constroi",
             "construir",
-            "construísse",
             "construisse",
+            "faz um",
+            "faz uma",
+            "faca um",
+            "faca uma",
+            "quero um",
+            "quero uma",
+            "preciso de um",
+            "preciso de uma",
         ]
         .iter()
-        .any(|w| lower.split_whitespace().any(|word| word == *w))
-            && (lower.contains("uma cerca") || lower.contains("uma muralha"))
-            && (!lower.contains("não ") && !lower.contains("nao ")
-                || lower.starts_with("pq ")
-                || lower.starts_with("por que "))
-        {
-            (
-                if lower.contains("uma cerca") {
-                    "Cerca"
-                } else {
-                    "Muralha"
-                },
-                "Trecho de madeira para delimitar o acampamento e proteger a casa.",
-            )
-        } else {
+        .any(|word| folded.contains(word));
+        let named = catalog::find(msg);
+        let river_need =
+            (folded.contains("barco") || folded.contains("ponte") || folded.contains("atravess"))
+                && (asked
+                    || folded.contains("rio")
+                    || folded.starts_with("pq ")
+                    || folded.starts_with("por que "));
+        if !asked && !river_need {
             return None;
+        }
+        let (name, detail) = if let Some((_, original)) = msg
+            .split_once(' ')
+            .filter(|_| lower.starts_with("construa ") || lower.starts_with("construir "))
+        {
+            if let Some((title, purpose)) = original.split_once('|') {
+                (title.trim().to_string(), purpose.trim().to_string())
+            } else if let Some((title, purpose)) = original.split_once(" para ") {
+                (title.trim().to_string(), format!("Para {purpose}"))
+            } else {
+                let title = original.trim_end_matches(['.', '!', '?']).trim();
+                let title = title
+                    .trim_start_matches("um ")
+                    .trim_start_matches("uma ")
+                    .trim_start_matches("o ")
+                    .trim_start_matches("a ");
+                (
+                    title.to_string(),
+                    named
+                        .map(|work| work.effect.to_string())
+                        .unwrap_or_else(|| "Obra pedida no vale.".into()),
+                )
+            }
+        } else if lower.contains("cerca") || lower.contains("muralha") {
+            (
+                if lower.contains("cerca") {
+                    "Cerca".into()
+                } else {
+                    "Muralha".into()
+                },
+                "Delimitar o acampamento e proteger a casa.".into(),
+            )
+        } else if river_need && (folded.contains("barco") || folded.contains("atravess")) {
+            ("Barco".into(), "atravessar o rio".into())
+        } else if river_need {
+            ("Ponte".into(), "atravessar o rio".into())
+        } else {
+            let work = named?;
+            (work.name.to_string(), work.effect.to_string())
         };
-        let status = if self.propose_creation(name, detail) {
+        if name.is_empty() {
+            return None;
+        }
+        let status = if self.propose_creation(&name, &detail) {
+            let idea = self.business.idea.as_ref()?;
             format!(
-                "planejei {}. Vou usar 3 toras perto do abrigo. Por enquanto será só visual.",
-                self.business.idea.as_ref()?.name
+                "Vou construir {}. Preciso de {}. O efeito será {}.",
+                idea.name,
+                catalog::cost_line(&catalog::infer(&idea.name, &idea.description)),
+                idea.effect
             )
         } else if let Some(idea) = &self.business.idea {
             format!("já tenho {} em andamento.", idea.name)
         } else {
-            "use um nome novo em construa Nome | descrição.".into()
+            format!("já construí {name}. Posso fazer outra obra com outro nome.")
         };
-        Some(format!("Projeto livre · {status}"))
+        Some(status)
+    }
+
+    fn missing_build(&self, idea: &Design) -> bool {
+        self.boards() < idea.boards
+            || self.bag[1] < idea.logs
+            || self.bag[2] < idea.fiber
+            || self.stone < idea.stone
+            || self.goods.get("Cabo").copied().unwrap_or(0) < idea.handles
+            || self.goods.get("Metal").copied().unwrap_or(0) < idea.metal
+    }
+
+    fn site_for(&self, m: &[u8], place: &str) -> Option<usize> {
+        let home = self.home.unwrap_or(self.pos);
+        let occupied = projects::spots(m, &self.claims);
+        let steps = navigation::walk_steps(self.pos, m);
+        (0..4096)
+            .filter(|&q| {
+                let tile_ok = match place {
+                    "rio" => m[q] == 1 || adjacent(q).any(|r| m[r] == 1),
+                    "margem" => m[q] == 0 && adjacent(q).any(|r| m[r] == 1),
+                    _ => m[q] == 0,
+                };
+                tile_ok
+                    && (steps[q] != u16::MAX || place == "rio")
+                    && distance(home, q) <= 18
+                    && occupied
+                        .iter()
+                        .all(|&(p, k)| p == q || !projects::sprites_overlap(q, 21, p, k))
+            })
+            .min_by_key(|&q| (distance(self.pos, q), q))
     }
 
     pub(super) fn creation_work(&mut self, t: usize, m: &[u8]) -> bool {
-        let Some(home) = self.home else { return false };
-        if self.business.idea.is_none() || !self.axe {
+        if self.business.idea.is_none() {
+            if let Some(name) = self.business.wish.clone() {
+                let detail = self.business.intention.clone();
+                if !self.propose_creation(&name, &detail) {
+                    self.business.wish = None;
+                    return false;
+                }
+            } else {
+                return false;
+            }
+        }
+        if !self.axe || self.home.is_none() {
             return false;
         }
-        if self.bag[1] < 3 {
+        let Some(idea) = self.business.idea.clone() else {
+            return false;
+        };
+        if self.boards() < idea.boards {
+            return self.load_wood(t, m, idea.boards, idea.logs);
+        }
+        if self.bag[1] < idea.logs {
             self.seek(t, m, 3, "Buscando madeira", "Coletando", 4);
             return true;
         }
-        let occupied = projects::spots(m, &self.claims);
-        let steps = navigation::walk_steps(self.pos, m);
-        let Some(q) = (0..4096)
-            .filter(|&q| {
-                m[q] == 0
-                    && steps[q] != u16::MAX
-                    && distance(home, q) <= 10
-                    && occupied
-                        .iter()
-                        .all(|&(p, k)| !projects::sprites_overlap(q, 21, p, k))
-            })
-            .min_by_key(|&q| (distance(home, q), q))
-        else {
+        if self.bag[2] < idea.fiber {
+            self.seek(t, m, 5, "Buscando fibras", "Coletando", 3);
+            return true;
+        }
+        if self.stone < idea.stone {
+            self.seek(t, m, 4, "Buscando pedras", "Coletando", 8);
+            return true;
+        }
+        if self.goods.get("Cabo").copied().unwrap_or(0) < idea.handles && self.boards() > 0 {
+            self.start("Talhando cabos", 8);
+            return true;
+        }
+        if self.goods.get("Metal").copied().unwrap_or(0) < idea.metal {
+            self.seek(t, m, 4, "Buscando minério", "Extraindo minério", 10);
+            return true;
+        }
+        let Some(q) = self.site_for(m, &idea.place) else {
             return false;
         };
-        if self.pos == q {
-            self.start("Construindo em blocos", 18);
+        if self.pos == q || (idea.place == "rio" && distance(self.pos, q) <= 1) {
+            self.start(&format!("Construindo · {}", idea.name), idea.time);
             true
         } else {
-            self.go_to(m, q, "Levando toras para a obra")
+            self.go_to(m, q, &format!("Levando materiais · {}", idea.name))
         }
     }
 
-    pub(super) fn finish_creation(&mut self, t: usize, m: &[u8]) {
-        if self.bag[1] < 3
-            || m[self.pos] != 0
+    pub(super) fn finish_creation(&mut self, t: usize, m: &mut [u8]) {
+        let Some(idea) = self.business.idea.clone() else {
+            return;
+        };
+        if self.missing_build(&idea)
+            || !matches!(m.get(self.pos), Some(0 | 1 | 6 | 22))
             || self.business.creations.iter().any(|c| c.pos == self.pos)
         {
             return;
         }
-        if let Some(design) = self.business.idea.take() {
-            self.bag[1] -= 3;
-            self.note(
-                t,
-                &format!(
-                    "Construí {} em blocos. Ainda sem efeito funcional.",
-                    design.name
-                ),
-            );
-            self.business.creations.push(Creation {
-                pos: self.pos,
-                builder: self.name.clone(),
-                design,
-                tick: t,
-                logs: 3,
-                effect: None,
-            });
+        if idea.boards > 0 {
+            *self.goods.entry("Tábua".into()).or_default() -= idea.boards;
+        }
+        if idea.handles > 0 {
+            *self.goods.entry("Cabo".into()).or_default() -= idea.handles;
+        }
+        if idea.metal > 0 {
+            *self.goods.entry("Metal".into()).or_default() -= idea.metal;
+        }
+        self.bag[1] -= idea.logs;
+        self.bag[2] = self.bag[2].saturating_sub(idea.fiber);
+        self.stone = self.stone.saturating_sub(idea.stone);
+        if idea.effect == "travessia" || idea.place == "rio" {
+            self.open_crossing(m);
+        }
+        self.settle_landmark(m, &idea);
+        let effect = idea.effect.clone();
+        self.note(t, &format!("Construí {}. Efeito · {}.", idea.name, effect));
+        self.business.creations.push(Creation {
+            pos: self.pos,
+            builder: self.name.clone(),
+            logs: idea.logs,
+            design: idea,
+            tick: t,
+            effect: Some(effect),
+        });
+        self.business.idea = None;
+        self.business.wish = None;
+    }
+
+    fn settle_landmark(&mut self, m: &mut [u8], idea: &Design) {
+        let key = conversation::fold(&idea.name);
+        let house = ["casa", "cabana", "chalé", "chale", "sobrado"]
+            .iter()
+            .any(|name| key.contains(name));
+        if house && self.home == Some(self.pos) && m.get(self.pos) == Some(&6) {
+            m[self.pos] = 9;
+            if !self.business.sites.contains(&self.pos) {
+                self.business.sites.push(self.pos);
+            }
+            return;
+        }
+        let kind = if key.contains("bancada") {
+            Some(10)
+        } else if key.contains("deposito") || key.contains("depósito") {
+            Some(11)
+        } else if key.contains("serraria") {
+            Some(12)
+        } else if key.contains("loja") {
+            Some(13)
+        } else {
+            None
+        };
+        if let Some(kind) = kind
+            && m.get(self.pos) == Some(&0)
+        {
+            m[self.pos] = kind;
+            if !self.business.sites.contains(&self.pos) {
+                self.business.sites.push(self.pos);
+            }
+            if kind == 13 {
+                self.business.shop = Some(self.pos);
+                self.business.reprice = true;
+            }
+        }
+    }
+
+    fn open_crossing(&mut self, m: &mut [u8]) {
+        let Some(start) = (0..m.len().min(4096))
+            .filter(|&q| m[q] == 1)
+            .min_by_key(|&q| distance(q, self.pos))
+        else {
+            return;
+        };
+        let mut stack = vec![start];
+        let mut seen = vec![false; 4096];
+        let mut opened = 0;
+        while let Some(p) = stack.pop() {
+            if p >= 4096 || seen[p] || m[p] != 1 || distance(p, start) > 6 {
+                continue;
+            }
+            seen[p] = true;
+            m[p] = 22;
+            opened += 1;
+            if opened >= 18 {
+                break;
+            }
+            stack.extend(adjacent(p));
         }
     }
 }
@@ -201,30 +366,106 @@ fn free_build_roundtrip() {
         pos: 130,
         axe: true,
         hp: 100,
+        energy: 80,
+        hunger: 10,
+        thirst: 10,
         ..Default::default()
     };
     let mut m = vec![0; 4096];
     m[130] = 9;
     a.bag[1] = 3;
+    a.bag[2] = 2;
     a.talk(
         "pq nao construi uma cerca em volta do seu acampamento, tipo uma muralha?",
         1,
     );
-    for t in 2..50 {
+    for t in 2..80 {
         if a.wait > 0 {
             a.progress(t, &mut m, &mut []);
         } else if a.business.idea.is_some() {
             assert!(a.creation_work(t, &m));
         }
     }
-    assert_eq!(a.bag[1], 0);
+    assert!(!a.business.creations.is_empty());
     let b: projects::Enterprise =
         serde_json::from_str(&serde_json::to_string(&a.business).unwrap()).unwrap();
     assert_eq!(b.creations[0].design.shape, "fence");
-    assert!(b.creations[0].effect.is_none());
+    assert_eq!(b.creations[0].effect.as_deref(), Some("cerca"));
     assert!(
         a.creation_request("construa Observatório | Para ver estrelas")
             .is_some()
     );
     assert_eq!(a.business.idea.unwrap().description, "Para ver estrelas");
+}
+
+#[test]
+fn any_named_work_can_be_requested() {
+    let mut a = Person {
+        name: "Tironi".into(),
+        home: Some(10),
+        axe: true,
+        hp: 100,
+        ..Default::default()
+    };
+    let reply = a
+        .creation_request("construa um telescópio de madeira")
+        .unwrap();
+    assert!(
+        reply.contains("Telescópio") || reply.contains("telescópio") || reply.contains("construir")
+    );
+    assert!(a.business.idea.is_some());
+}
+
+#[test]
+fn boat_opens_river_crossing() {
+    let mut a = Person {
+        home: Some(64),
+        pos: 64,
+        axe: true,
+        hp: 100,
+        bag: [0, 8, 4],
+        ..Default::default()
+    };
+    a.goods.insert("Tábua".into(), 8);
+    let mut m = vec![0; 4096];
+    for y in 0..64 {
+        m[y * 64 + 1] = 1;
+    }
+    {
+        let _sail = navigation::sailing(false);
+        assert!(route(64, &m, |q| q == 67).is_none());
+    }
+    assert!(a.propose_creation("Barco", "atravessar o rio"));
+    a.pos = 64;
+    a.finish_creation(3, &mut m);
+    assert!(a.sails());
+    let _sail = navigation::sailing(true);
+    assert!(route(64, &m, |q| q == 67).is_some());
+}
+
+#[test]
+fn bridge_opens_river_for_everyone() {
+    let mut a = Person {
+        home: Some(64),
+        pos: 64,
+        axe: true,
+        hp: 100,
+        bag: [0, 8, 4],
+        stone: 4,
+        ..Default::default()
+    };
+    a.goods.insert("Tábua".into(), 10);
+    let mut m = vec![0; 4096];
+    for y in 0..64 {
+        m[y * 64 + 1] = 1;
+    }
+    {
+        let _sail = navigation::sailing(false);
+        assert!(route(64, &m, |q| q == 67).is_none());
+    }
+    assert!(a.propose_creation("Ponte", "atravessar o rio"));
+    a.finish_creation(4, &mut m);
+    assert!(m.contains(&22));
+    let _sail = navigation::sailing(false);
+    assert!(route(64, &m, |q| q == 67).is_some());
 }

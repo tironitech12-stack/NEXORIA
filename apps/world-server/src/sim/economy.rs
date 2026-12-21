@@ -95,12 +95,9 @@ pub(super) fn notice_shops(w: &mut Land) {
     let shops: Vec<(usize, String, u8, u8)> = w
         .people
         .iter()
-        .filter(|p| p.hp > 0 && p.stage() == 5 && p.business.price > 0)
+        .filter(|p| p.hp > 0 && p.has_shop() && p.business.price > 0)
         .filter_map(|p| {
-            p.business
-                .sites
-                .get(4)
-                .copied()
+            p.shop_pos()
                 .map(|pos| (pos, p.name.clone(), p.business.price, p.business.offers))
         })
         .collect();
@@ -108,7 +105,7 @@ pub(super) fn notice_shops(w: &mut Land) {
         return;
     }
     for a in &mut w.people {
-        if a.hp <= 0 || a.stage() == 5 {
+        if a.hp <= 0 || a.has_shop() {
             continue;
         }
         if a.boards() >= 4 {
@@ -149,7 +146,7 @@ impl Person {
     }
 
     pub fn reply_price(&self) -> String {
-        if self.stage() < 5 {
+        if !self.has_shop() {
             return format!(
                 "Ainda não coloquei tábua à venda. Preciso da loja para pensar num preço. {}",
                 self.reply_money()

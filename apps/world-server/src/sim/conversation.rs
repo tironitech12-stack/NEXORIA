@@ -4,6 +4,17 @@ use super::*;
 
 impl Person {
     pub fn talk(&mut self, msg: &str, t: usize) {
+        if !self.adult {
+            let reply = self.child_reply();
+            self.chat.push_front(format!(
+                "{:02}:{:02}  Você  ·  {msg}\n{}  ·  IA local  ·  {reply}",
+                t / 60 % 24,
+                t % 60,
+                self.name
+            ));
+            self.note(t, "Recebi um conselho.");
+            return;
+        }
         let folded = fold(msg);
         let previous = self.last_user_text();
         let reply = self
@@ -53,7 +64,7 @@ impl Person {
             return reply;
         }
         if ask.price {
-            if self.stage() < 5
+            if !self.has_shop()
                 && ask.project
                 && let Some(reply) = self.reply_project(&ask, s, t)
             {
@@ -277,12 +288,41 @@ impl Person {
         )
     }
 
+    fn child_reply(&self) -> String {
+        let kin = if self.parents.len() >= 2 {
+            format!(
+                "Sou {} de {} e {}.",
+                if self.sex == 1 { "filha" } else { "filho" },
+                self.parents[0],
+                self.parents[1]
+            )
+        } else {
+            "Ainda estou crescendo com minha família.".into()
+        };
+        let taste = if self.tastes.is_empty() {
+            "Ainda estou descobrindo do que gosto.".into()
+        } else {
+            format!("Gosto de {}.", self.tastes.join(", "))
+        };
+        format!(
+            "{kin} Tenho {} anos e estou na fase de {}. {taste}",
+            self.life.age,
+            match self.stage {
+                0 => "recém-nascido",
+                1 => "bebê",
+                2 => "criança",
+                _ => "jovem",
+            }
+        )
+    }
+
     fn reply_who(&self) -> String {
         let goal = goal_name(self.life.identity.goal);
         let value = value_name(self.life.identity.value);
+        let sex = if self.sex == 1 { "mulher" } else { "homem" };
         let mut text = format!(
-            "Sou {}, tenho {} anos. Meu objetivo é {} e valorizo {}.",
-            self.name, self.life.age, goal, value
+            "Sou {}, {} de {} anos. Meu objetivo é {} e valorizo {}.",
+            self.name, sex, self.life.age, goal, value
         );
         if !self.life.identity.belief.is_empty() {
             text.push_str(&format!(" Acredito que {}.", self.life.identity.belief));
@@ -537,6 +577,13 @@ impl Person {
                 projects::PLANS[self.business.goal - 1].title
             ));
         }
+        if let Some(idea) = &self.business.idea {
+            text.push_str(&format!(" Agora quero terminar {}.", idea.name));
+        } else if let Some(wish) = &self.business.wish {
+            text.push_str(&format!(" A próxima obra é {wish}."));
+        } else if self.has_shop() && !self.sails() {
+            text.push_str(" Depois da loja, quero uma obra nova e uma travessia do rio.");
+        }
         text
     }
 
@@ -716,7 +763,11 @@ impl Person {
             let known: Vec<String> = self
                 .company
                 .iter()
-                .filter(|p| p.get("conhecido").and_then(|v| v.as_bool()).unwrap_or(false))
+                .filter(|p| {
+                    p.get("conhecido")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false)
+                })
                 .filter_map(|p| {
                     let name = p.get("nome")?.as_str()?;
                     let cell = p.get("setor").and_then(|v| v.as_str()).unwrap_or("?");
@@ -731,10 +782,7 @@ impl Person {
             let caution = self.traits[4];
             let social = self.life.identity.points[8];
             let stance = if !self.life.partners.is_empty() {
-                format!(
-                    "Tenho parceria com {}.",
-                    join_pt(&self.life.partners)
-                )
+                format!("Tenho parceria com {}.", join_pt(&self.life.partners))
             } else if caution >= 2 && social <= 2 {
                 "Ainda meço se vale a pena me aproximar. Uma aliança pode ajudar, mas também pode me distrair ou me colocar em risco.".into()
             } else if social >= 3 {
@@ -743,10 +791,7 @@ impl Person {
                 "Posso ganhar com uma aliança, mas ainda observo o jeito de cada um.".into()
             };
             let seen = if known.is_empty() {
-                format!(
-                    "Há outro habitante no vale: {}.",
-                    join_pt(&names)
-                )
+                format!("Há outro habitante no vale: {}.", join_pt(&names))
             } else {
                 format!("Já cruzei com {}.", join_pt(&known))
             };
@@ -876,7 +921,7 @@ impl Person {
         }
     }
 
-    fn avoids_hunt(&self) -> bool {
+    pub(super) fn avoids_hunt(&self) -> bool {
         let prompt = fold(&self.prompt);
         prompt.contains("vegetarian")
             || prompt.contains("nao cacar")
@@ -1409,7 +1454,10 @@ mod tests {
         a.talk("pq nao chama ele pra te ajudar?", 11);
         assert!(a.chat[0].contains("Zé"), "{}", a.chat[0]);
         assert!(
-            a.chat[0].contains("aliança") || a.chat[0].contains("parceria") || a.chat[0].contains("desconfi") || a.chat[0].contains("aproximar"),
+            a.chat[0].contains("aliança")
+                || a.chat[0].contains("parceria")
+                || a.chat[0].contains("desconfi")
+                || a.chat[0].contains("aproximar"),
             "{}",
             a.chat[0]
         );
