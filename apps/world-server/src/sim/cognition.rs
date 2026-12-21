@@ -285,7 +285,6 @@ pub(super) fn wants_pick(a: &Person) -> bool {
         || skill_of(a, "Mineração") >= 4
         || mentions(&text, &["miner", "picareta"])
         || (a.life.identity.points[5] >= 4 && a.life.identity.value == 2)
-        || (a.axe && a.home.is_some() && a.prompt.is_empty())
 }
 pub(super) fn wants_hunt_gear(a: &Person) -> bool {
     if a.avoids_hunt() {
@@ -300,7 +299,6 @@ pub(super) fn wants_hunt_gear(a: &Person) -> bool {
         || a.life.specialty == "Caça"
         || skill_of(a, "Caça") >= 4
         || mentions(&text, &["cacar", "caca", "lanca", "arco"])
-        || (a.axe && a.home.is_some() && a.prompt.is_empty())
 }
 pub(super) fn wants_recipe(a: &Person, tool: &str) -> bool {
     match tool {
@@ -314,6 +312,53 @@ pub(super) fn wants_garden(a: &Person) -> bool {
     a.life.identity.goal == 0
         || a.hunger >= 45
         || mentions(&text, &["cultiv", "horta", "plantar", "pomar", "fruta"])
+}
+fn theme(text: &str, words: &[&str]) -> i32 {
+    words.iter().filter(|word| text.contains(*word)).count() as i32
+}
+fn stuck_on(a: &Person, focus: &str) -> i32 {
+    let needle = format!("Decidi {focus}");
+    let times = a
+        .log
+        .iter()
+        .take(8)
+        .filter(|line| line.contains(&needle))
+        .count();
+    if times >= 2 {
+        4 + a.life.identity.points[3] as i32
+    } else {
+        0
+    }
+}
+pub fn self_view(a: &Person) -> String {
+    let practice = a
+        .life
+        .skills
+        .iter()
+        .max_by_key(|(_, n)| *n)
+        .map(|(field, n)| format!(" Minha prática maior é {field}, com {n} vezes."));
+    let memory = a
+        .log
+        .iter()
+        .find(|line| line.contains("Decidi"))
+        .map(|line| {
+            let bit = line.split("Decidi").nth(1).unwrap_or(line);
+            format!(" Da última vez pensei: {}.", bit.trim())
+        });
+    let prompt = a.prompt.trim();
+    let who = if prompt.is_empty() {
+        "Penso a partir do que já vivi, dos meus atributos e do vale que conheço.".into()
+    } else {
+        format!(
+            "Penso assim: {}.",
+            prompt.chars().take(110).collect::<String>()
+        )
+    };
+    format!(
+        "{who}{}{}",
+        practice.unwrap_or_default(),
+        memory.unwrap_or_default()
+    )
 }
 fn unfinished_work(a: &Person) -> bool {
     a.business.idea.is_some()
@@ -336,6 +381,7 @@ fn lean_scores(a: &Person, t: usize) -> [(&'static str, i32, String); 9] {
     let aggression = p[9] as i32;
     let curiosity = a.traits[3] as i32;
     let caution = a.traits[4] as i32;
+    let mind = 2 + p[3] as i32 / 2;
     let simple = mentions(
         &text,
         &[
@@ -349,25 +395,60 @@ fn lean_scores(a: &Person, t: usize) -> [(&'static str, i32, String); 9] {
             "nao constru",
         ],
     );
+    let want_build = theme(
+        &text,
+        &[
+            "constru",
+            "obra",
+            "oficina",
+            "forja",
+            "loja",
+            "comerci",
+            "vender",
+            "crescer",
+            "crescimento",
+            "ambic",
+            "foco",
+            "focado",
+            "avanc",
+        ],
+    );
+    let want_explore = theme(&text, &["explor", "conhecer", "viaj", "curios", "mapa"]);
+    let want_mine = theme(
+        &text,
+        &["miner", "minerio", "picareta", "metal", "fornalha"],
+    );
+    let want_hunt = theme(&text, &["cac", "lanca", "arco"]);
+    let want_fish = theme(&text, &["pesca", "pesco", "peixe"]);
+    let want_wood = theme(&text, &["madeira", "lenha", "carpint"]);
+    let want_meet = theme(
+        &text,
+        &["colabor", "amig", "familia", "convers", "persuas", "ensin"],
+    );
     let mut stay = (5 - ambition) * 3
         + caution * 2
         + if id.value == 0 { 5 } else { 0 }
         + if a.home.is_some() { 4 } else { 0 }
         + if a.life.stress > 40 { 4 } else { 0 }
         + if simple { 10 } else { 0 }
+        + theme(&text, &["quiet", "simples", "ficar", "cabana"]) * mind
         - if ambition >= 4 { 8 } else { 0 }
-        - if id.goal == 1 && curiosity >= 2 { 4 } else { 0 };
+        - want_build * mind
+        - if id.goal == 1 && curiosity >= 2 { 4 } else { 0 }
+        - stuck_on(a, "ficar");
     stay += salt(a, t, 1);
     let mut fish = if river {
         2 + skill_of(a, "Pesca")
             + if likes_fish(a) { 12 } else { 0 }
             + if a.avoids_hunt() { 5 } else { 0 }
             + if food < 3 { 4 } else { 0 }
+            + want_fish * mind
             + if mentions(&text, &["pesca", "pesco", "peixe"]) {
                 8
             } else {
                 0
             }
+            - stuck_on(a, "pescar")
             - if ambition >= 4 && !likes_fish(a) {
                 3
             } else {
@@ -382,11 +463,13 @@ fn lean_scores(a: &Person, t: usize) -> [(&'static str, i32, String); 9] {
         + p[3] as i32
         + if id.goal == 1 { 10 } else { 0 }
         + if id.value == 1 { 6 } else { 0 }
+        + want_explore * mind
         + if mentions(&text, &["explor", "conhecer o vale", "viaj"]) {
             8
         } else {
             0
         }
+        - stuck_on(a, "explorar")
         - caution * 2
         - a.life.fear as i32 / 5
         - a.life.stress as i32 / 8;
@@ -399,8 +482,10 @@ fn lean_scores(a: &Person, t: usize) -> [(&'static str, i32, String); 9] {
         + if id.value == 2 { 6 } else { 0 }
         + skill_of(a, "Mineração")
         + if wants_pick(a) { 6 } else { 0 }
+        + want_mine * mind
         + if mentions(&text, &["miner"]) { 8 } else { 0 }
-        - mine.min(12) as i32 * 2;
+        - mine.min(12) as i32 * 2
+        - stuck_on(a, "minerar");
     if !a.has("Picareta") && !wants_pick(a) {
         mine_score -= 16;
     }
@@ -409,7 +494,9 @@ fn lean_scores(a: &Person, t: usize) -> [(&'static str, i32, String); 9] {
         + courage
         + if id.goal == 3 { 14 } else { 0 }
         + skill_of(a, "Caça")
+        + want_hunt * mind
         + if wants_hunt_gear(a) { 5 } else { 0 }
+        - stuck_on(a, "caçar")
         - food.min(10) as i32 * 2
         - a.life.fear as i32 / 4
         - empathy;
@@ -418,11 +505,13 @@ fn lean_scores(a: &Person, t: usize) -> [(&'static str, i32, String); 9] {
     }
     hunt += salt(a, t, 5);
     let mut wood = if a.bag[1] < 3 { 3 } else { 0 }
+        + want_wood * mind
         + if mentions(&text, &["madeira", "lenha"]) {
             6
         } else {
             0
         }
+        - stuck_on(a, "madeira")
         + skill_of(a, "Coleta") / 2
         + if a.traits[5] >= 2 { 3 } else { 0 };
     wood += salt(a, t, 6);
@@ -435,11 +524,13 @@ fn lean_scores(a: &Person, t: usize) -> [(&'static str, i32, String); 9] {
         } else {
             0
         }
+        + want_build * mind
         + if mentions(&text, &["constru", "obra", "loja", "oficina", "ambic"]) {
             10
         } else {
             0
         }
+        - stuck_on(a, "construir")
         + if unfinished_work(a) { 8 } else { 0 }
         + if a
             .life
@@ -451,13 +542,12 @@ fn lean_scores(a: &Person, t: usize) -> [(&'static str, i32, String); 9] {
         } else {
             0
         }
-        - if ambition <= 2 && !unfinished_work(a) { 4 } else { 0 }
-        - if simple { 12 } else { 0 }
-        + if a.home.is_some() && a.axe && a.floor && !simple && !unfinished_work(a) {
-            12
+        - if ambition <= 2 && want_build == 0 && !unfinished_work(a) {
+            4
         } else {
             0
-        };
+        }
+        - if simple { 12 } else { 0 };
     if a.home.is_none() {
         build -= 20;
     }
@@ -469,11 +559,13 @@ fn lean_scores(a: &Person, t: usize) -> [(&'static str, i32, String); 9] {
         + empathy
         + if id.value == 3 { 6 } else { 0 }
         + if !a.life.partners.is_empty() { 3 } else { 0 }
+        + want_meet * mind
         + if mentions(&text, &["amig", "familia", "convers"]) {
             6
         } else {
             0
         }
+        - stuck_on(a, "encontrar")
         - if social <= 1 { 6 } else { 0 };
     meet += salt(a, t, 8);
     let mut rest = if a.energy < 45 { 12 } else { 0 }
@@ -550,9 +642,16 @@ pub fn decide(a: &mut Person, t: usize) {
     if a.hp <= 0 || t < a.until {
         return;
     }
-    let (focus, reason) = chosen(a, t);
+    let (focus, mut reason) = chosen(a, t);
     a.focus = focus.into();
-    a.until = t + 90 + a.name.len() % 40 + a.traits[4] as usize * 8;
+    if focus == "construir"
+        && a.business.idea.is_none()
+        && a.business.wish.is_none()
+        && let Some(name) = catalog::choose(a, t)
+    {
+        reason = format!("quero erguer {name}. {reason}");
+    }
+    a.until = t + 70 + a.life.identity.points[3] as usize * 12 + a.traits[4] as usize * 8;
     a.note(t, &format!("Decidi {focus} · {reason}"));
 }
 
@@ -792,13 +891,42 @@ fn propose(a: &Person, b: &Person) -> Plan {
             build: None,
         };
     }
-    if a.axe && b.axe {
+    let lean_a = chosen(a, 1).0;
+    let lean_b = chosen(b, 1).0;
+    if lean_a == "ficar" && lean_b == "ficar" {
         return Plan {
-            task: "escolher a próxima obra e construir juntos".into(),
-            goal_a: "construir",
-            goal_b: "construir",
+            task: "cada um seguir o próprio ritmo".into(),
+            goal_a: "ficar",
+            goal_b: "ficar",
             build: None,
         };
+    }
+    if lean_a == "pescar" || lean_b == "pescar" {
+        return Plan {
+            task: "pescar juntos e repartir o que sair".into(),
+            goal_a: if lean_a == "pescar" { "pescar" } else { lean_a },
+            goal_b: if lean_b == "pescar" { "pescar" } else { lean_b },
+            build: None,
+        };
+    }
+    if lean_a == "construir" || lean_b == "construir" {
+        let name = catalog::choose(if lean_a == "construir" { a } else { b }, 1);
+        if let Some(name) = name {
+            return Plan {
+                task: format!("construir {name} juntos"),
+                goal_a: if lean_a == "construir" {
+                    "construir"
+                } else {
+                    "madeira"
+                },
+                goal_b: if lean_b == "construir" {
+                    "construir"
+                } else {
+                    "madeira"
+                },
+                build: Some(name),
+            };
+        }
     }
     if (a.has("Picareta") || b.has("Picareta"))
         && a.goods.get("Minério").copied().unwrap_or(0)
@@ -889,16 +1017,16 @@ fn remark(a: &Person, b: &Person) -> String {
         format!("Se quiser, {0}, eu te mostro as amarras.", b.name)
     } else if a.home.is_none() {
         format!("Ainda procuro um lugar seguro neste vale, {}.", b.name)
-    } else if let Some(name) = a.business.wish.clone().or_else(|| {
-        a.business
-            .idea
-            .as_ref()
-            .map(|idea| idea.name.clone())
-    }) {
+    } else if let Some(name) = a
+        .business
+        .wish
+        .clone()
+        .or_else(|| a.business.idea.as_ref().map(|idea| idea.name.clone()))
+    {
         format!("Estou na obra {name}. E você, {}?", b.name)
     } else if a.action.contains("Colet") || a.action.contains("Buscando") {
         format!(
-            "Cansei de só juntar coisa, {}. Quero decidir a próxima obra.",
+            "Estou juntando o que preciso, {}. Depois eu decido pelo meu jeito.",
             b.name
         )
     } else {
@@ -959,6 +1087,32 @@ mod tests {
         );
         assert!(!a.log.iter().any(|line| line.contains("travessia")));
         assert!(!a.log.iter().any(|line| line.contains("obra nova")));
+    }
+    #[test]
+    fn repeated_choice_gives_way_to_another_life() {
+        let mut a = Person {
+            name: "Nilo".into(),
+            hp: 100,
+            home: Some(10),
+            axe: true,
+            floor: true,
+            energy: 90,
+            prompt: "Quero explorar o vale.".into(),
+            ..Default::default()
+        };
+        a.life.identity.points[3] = 4;
+        a.life.identity.goal = 1;
+        a.log
+            .push_front("Decidi ficar · quero seguir o meu ritmo".into());
+        a.log
+            .push_front("Decidi ficar · quero seguir o meu ritmo".into());
+        decide(&mut a, 20);
+        assert_ne!(a.focus, "ficar");
+        assert!(
+            a.log.front().is_some_and(|line| line.contains("explorar")),
+            "{:?}",
+            a.log.front()
+        );
     }
     #[test]
     fn ambitious_builder_may_choose_to_build() {

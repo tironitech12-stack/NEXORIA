@@ -6904,6 +6904,25 @@ pub fn choose(person: &super::Person, t: usize) -> Option<String> {
         if person.life.specialty == "Construção" {
             score += 3;
         }
+        let effect = work.effect;
+        if (voice.contains("comerci") || voice.contains("vender") || voice.contains("persuas"))
+            && (effect == "comercio" || work_name.contains("loja"))
+        {
+            score += 10;
+        }
+        if (voice.contains("oficina") || voice.contains("forja") || voice.contains("artesan"))
+            && (effect == "oficina" || work_name.contains("oficina") || work_name.contains("forja"))
+        {
+            score += 8;
+        }
+        if (voice.contains("horta") || voice.contains("cultiv") || voice.contains("fruta"))
+            && matches!(effect, "comida" | "cultivo")
+        {
+            score += 6;
+        }
+        if (voice.contains("ensin") || voice.contains("colabor")) && effect == "ensino" {
+            score += 6;
+        }
         if person.life.identity.points[4] >= 4 {
             score += 2;
         }

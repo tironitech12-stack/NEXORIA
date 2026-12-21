@@ -377,7 +377,7 @@ impl Person {
                 "Estou {} porque {}. {}",
                 self.action.to_lowercase(),
                 self.life.cause.to_lowercase(),
-                self.need_clause()
+                self.need_clause(),
             )
         }
     }
@@ -890,10 +890,11 @@ impl Person {
 
     fn reply_unknown_question(&self) -> String {
         format!(
-            "Pelo que sei agora, estou {} porque {}. {} Se quiser, pergunte de fome, água, abrigo, mapa, dinheiro ou do próximo passo.",
+            "Pelo que sei agora, estou {} porque {}. {} {}",
             self.action.to_lowercase(),
             self.life.cause.to_lowercase(),
-            self.need_clause()
+            self.need_clause(),
+            cognition::self_view(self)
         )
     }
 
