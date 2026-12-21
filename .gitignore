@@ -11,4 +11,5 @@ __pycache__/
 
 save-path.local
 web/*
-!web/index.html
+!web/index.*
+!web/config.js

@@ -68,9 +68,10 @@ static func project(a):
 	var sites=a.get("business",{}).get("sites",[])
 	if sites.size()>=1 and not a.get("clothes",false):return ["Roupa de couro","agulha + 3 couro"]
 	if sites.size()>=2 and a.get("furnace")==null:return ["Fornalha","6 pedras + 2 lenha"]
-	if a.get("furnace")!=null and int(a.get("furnace_fuel",0))<=0:return ["Acender a fornalha","2 lenha"]
-	if a.get("furnace")!=null and int(a.goods.get("Minério",0))>=2:return ["Fundição","fornalha acesa · 2 minério + 1 lenha"]
 	if not a.tools.has("Martelo") and int(a.goods.get("Metal",0))>=1:return ["Martelo","1 metal + 1 cabo"]
+	if a.get("furnace")!=null and int(a.goods.get("Metal",0))==0 and int(a.goods.get("Minério",0))<2 and not a.tools.has("Picareta de metal"):return ["Buscar minério","2 minério para fundir metal"]
+	if a.get("furnace")!=null and int(a.get("furnace_fuel",0))<=0 and (int(a.goods.get("Minério",0))>=2 and int(a.goods.get("Metal",0))<4 or a.tools.has("Martelo") and a.tools.has("Picareta") and not a.tools.has("Picareta de metal")):return ["Acender a fornalha","2 lenha"]
+	if a.get("furnace")!=null and int(a.goods.get("Minério",0))>=2 and int(a.goods.get("Metal",0))<4:return ["Fundição","fornalha acesa · 2 minério + 1 lenha"]
 	if a.tools.has("Martelo") and a.tools.has("Picareta") and not a.tools.has("Picareta de metal") and int(a.goods.get("Metal",0))>=1:
 		return ["Picareta de metal","martelo + 1 metal"]
 	if a.action=="Cunhando moedas":return ["Cunhagem","1 metal → 4 moedas"]

@@ -255,7 +255,7 @@ impl Person {
                 );
                 return;
             }
-            "Atendendo na loja" | "Negociando tábuas" => "Negociei na madeireira.",
+            "Atendendo na loja" | "Negociando tábuas" => return,
             action if action.starts_with("Fabricando ") => {
                 let name = action.trim_start_matches("Fabricando ");
                 if let Some(&(tool, w, f, k)) = RECIPES.iter().find(|r| r.0 == name)

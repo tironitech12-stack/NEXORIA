@@ -9,6 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /app
 COPY --from=build /src/target/release/world-server /app/world-server
 COPY web /app/web
+RUN test -s web/index.wasm && test -s web/index.pck && test -s web/index.js && test -s web/config.js
 ENV PORT=8080
 ENV NEXORIA_BIND=0.0.0.0
 ENV NEXORIA_PUBLIC=1

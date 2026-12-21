@@ -40,13 +40,17 @@ func open(c,in_world):
 	var bg=ColorRect.new()
 	bg.color=Color("102622")
 	add(bg,0,0,740,610)
-	text_label("OpenAI   ·   A chave fica apenas nesta sessão.",24,16)
-	secret.secret=true
-	secret.max_length=512
-	secret.placeholder_text="Chave da API OpenAI"
-	add(secret,24,48,507,40)
-	button("Consultar modelos",542,48,175,connect_key)
-	secret.text_submitted.connect(func(_s):connect_key())
+	if OS.has_feature("web"):
+		text_label("IA local no navegador",24,16)
+		text_label("Para conectar a OpenAI, abra a versão para computador.",24,52)
+	else:
+		text_label("OpenAI   ·   A chave fica apenas nesta sessão.",24,16)
+		secret.secret=true
+		secret.max_length=512
+		secret.placeholder_text="Chave da API OpenAI"
+		add(secret,24,48,507,40)
+		button("Consultar modelos",542,48,175,connect_key)
+		secret.text_submitted.connect(func(_s):connect_key())
 	add(note,24,93,691,27)
 	search.placeholder_text="Buscar por nome, por exemplo GPT"
 	search.text_changed.connect(func(_s):fill())
@@ -92,7 +96,10 @@ func fill():
 func refresh():
 	catalog=game.data.get("models",[])
 	previous_status=game.data.get("ai_status","")
-	note.text=("%d modelos na conta   ·   "%catalog.size()+previous_status) if catalog.size() else (previous_status if previous_status!="" else "Use IA local ou conecte sua conta para listar modelos.")
+	if OS.has_feature("web"):
+		note.text="Descreva a personalidade abaixo."
+	else:
+		note.text=("%d modelos na conta   ·   "%catalog.size()+previous_status) if catalog.size() else (previous_status if previous_status!="" else "Use IA local ou conecte sua conta para listar modelos.")
 	fill()
 
 func _process(_delta):

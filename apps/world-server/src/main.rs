@@ -391,7 +391,12 @@ fn safe_file(root: &Path, url_path: &str) -> Option<PathBuf> {
     } else {
         trimmed.trim_start_matches('/')
     };
-    if relative.contains("..") {
+    if !(relative == "config.js" || relative.starts_with("index."))
+        || relative.contains("..")
+        || !relative
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b))
+    {
         return None;
     }
     let path = root.join(relative);
@@ -435,24 +440,45 @@ fn serve_http(mut stream: TcpStream, web: Option<&Path>) {
         write_http(&mut stream, "404 Not Found", "text/plain", b"missing");
         return;
     };
-    let Ok(body) = fs::read(&file) else {
+    let Ok(mut input) = fs::File::open(&file) else {
         write_http(&mut stream, "404 Not Found", "text/plain", b"missing");
         return;
     };
-    if method == "HEAD" {
-        write_http(&mut stream, "200 OK", mime(&file), b"");
-    } else {
-        write_http(&mut stream, "200 OK", mime(&file), &body);
+    let Ok(meta) = input.metadata() else { return };
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
+    let header = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+        mime(&file),
+        meta.len()
+    );
+    if stream.write_all(header.as_bytes()).is_ok() && method == "GET" {
+        let _ = std::io::copy(&mut input, &mut stream);
     }
 }
 fn is_websocket(stream: &TcpStream) -> bool {
-    let mut buf = [0; 1024];
-    let Ok(n) = stream.peek(&mut buf) else {
-        return false;
-    };
-    String::from_utf8_lossy(&buf[..n])
-        .to_ascii_lowercase()
-        .contains("upgrade: websocket")
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let start = Instant::now();
+    let mut buf = [0; 16384];
+    while start.elapsed() < Duration::from_secs(5) {
+        let Ok(n) = stream.peek(&mut buf) else {
+            return false;
+        };
+        if n == 0 {
+            return false;
+        }
+        if let Some(end) = buf[..n].windows(4).position(|v| v == b"\r\n\r\n") {
+            return String::from_utf8_lossy(&buf[..end]).lines().any(|line| {
+                line.split_once(':').is_some_and(|(k, v)| {
+                    k.eq_ignore_ascii_case("upgrade") && v.trim().eq_ignore_ascii_case("websocket")
+                })
+            });
+        }
+        if n == buf.len() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    false
 }
 fn main() {
     if std::env::args().any(|a| a == "--bench") {
@@ -563,6 +589,8 @@ fn main() {
             let room_code = LOCAL_ROOM.to_string();
             let live = rooms.get_mut(&room_code).unwrap();
             if let Request::Connect { token } = &req
+                && host == "127.0.0.1"
+                && !env_flag("NEXORIA_PUBLIC")
                 && room_code == LOCAL_ROOM
                 && (12..=512).contains(&token.len())
                 && token.is_ascii()

@@ -10,6 +10,10 @@ if (!$godot) {
 }
 if (!$godot) { throw 'Defina GODOT com o caminho do Godot 4.8.' }
 $exe = Join-Path $PWD 'terra-viva-server.exe'
+$pending = Join-Path $PWD 'terra-next.exe'
+if ((Test-Path $pending) -and !(Get-Process terra-viva-server -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })) {
+    Move-Item -LiteralPath $pending -Destination $exe -Force
+}
 if ($Build -or !(Test-Path $exe)) {
     if (Test-Path D:/NexoriaBuild/cargo/bin/cargo.exe) {
         $env:Path="D:\NexoriaBuild\cargo\bin;D:\NexoriaBuild\mingw64\bin;$env:Path"
@@ -61,6 +65,7 @@ if (Test-TerraListener) {
     $game=Start-Process $godot -ArgumentList $argsGame -Wait -PassThru
     exit $game.ExitCode
 }
+if (!$Smoke -and !$Verify -and (Test-Path "$env:LOCALAPPDATA/NEXORIA/openai.dpapi") -and (Test-Path "$env:APPDATA/Godot/app_userdata/Terra Viva/local.key")) { $Online=$true }
 if ($Online -and !$Smoke) {
     $identity=Join-Path $env:APPDATA 'Godot\app_userdata\Terra Viva\local.key'
     if (!(Test-Path $identity)) {throw 'Abra Jogar.cmd uma vez para criar a identidade local.'}

@@ -101,8 +101,8 @@ func _ready():
 
 func server_url():
 	if OS.has_feature("web"):
-		var override=str(JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('server')||''"))
-		if override!="":
+		var override=str(JavaScriptBridge.eval("window.NEXORIA_WS || ''"))
+		if override.begins_with("wss://"):
 			return override
 		var host=str(JavaScriptBridge.eval("window.location.host"))
 		var https=str(JavaScriptBridge.eval("window.location.protocol"))=="https:"

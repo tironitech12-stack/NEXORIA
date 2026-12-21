@@ -124,36 +124,35 @@ def trunk():
 
 def pine_canopy(pal):
     trunk()
-    for j in range(6):
-        y = 62 - j * 8
-        w = 27 - j * 3
+    for tier in range(5):
+        base = 59 - tier * 10
+        width = 26 - tier * 4
+        top = max(2, base - 24)
         for side in (1, -1):
-            for b in range(6):
-                x = 29 + side * int(w * (1 - b * 0.16))
-                v = y + int(b * 1.6) + r.randint(-1, 1)
-                for k in range(5):
-                    u = 29 + int((x - 29) * (1 - k * 0.08))
-                    poly(
-                        [
-                            (29, y - 22),
-                            (u - side * 5, v - 8 - k * 2),
-                            (u + side * 2, v - 2 - k * 2),
-                            (u - side * 2, v - 3 - k * 2),
-                            (u, v - k * 2),
-                            (29, y - 5 - k * 2),
-                        ],
-                        pal[min(k + (side < 0), len(pal) - 1)],
-                    )
-        line(28, y - 16, 22, y - 8, pal[-1])
+            for branch in range(5):
+                span = width * (5 - branch) // 5
+                tip = 29 + side * span
+                y = base + branch * 2 + r.randint(-2, 1)
+                for layer in range(4):
+                    height = y - layer * 2
+                    edge = tip - side * layer
+                    shade = min(5, layer + int(side < 0) + int(tier == 4))
+                    poly([(29, top), (edge - side * 4, height - 6),
+                          (edge + side, height - 2), (edge - side * 3, height - 3),
+                          (edge, height), (edge - side * 5, height - 2),
+                          (29, height - 7)], pal[shade])
+                for t in range(2, 6):
+                    x = 29 + side * span * t // 7
+                    v = top + (y - 6 - top) * t // 7
+                    line(x, v, x + side * 2, v + 3, pal[r.choice([3, 4, 5])])
+    for x, y in [(18, 44), (41, 51), (33, 30)]:
+        oval(x, y, 1, 2, "643b2c")
+        line(x - 1, y - 1, x, y, "dc9151")
 
 
 def round_canopy(pal):
     trunk()
-    for j in range(48):
-        x = r.randint(10, 48)
-        y = r.randint(18, 50) - int(8 - abs(x - 29) * 0.55)
-        for k, c in enumerate(pal):
-            oval(x - k // 2, y - k * 2, max(2, 11 - k), max(2, 9 - k), c)
+    round_canopy_only(pal)
 
 
 def birch():
@@ -168,11 +167,20 @@ def birch():
 
 
 def round_canopy_only(pal):
-    for j in range(42):
-        x = r.randint(12, 46)
-        y = r.randint(16, 46) - int(7 - abs(x - 29) * 0.5)
-        for k, c in enumerate(pal):
-            oval(x - k // 2, y - k * 2, max(2, 10 - k), max(2, 8 - k), c)
+    # Clusters overlap from the shaded lower boughs toward the sunlit crown.
+    for x, y, radius in [(29, 48, 13), (42, 42, 12), (15, 41, 12),
+                         (30, 34, 15), (44, 27, 11), (14, 26, 11),
+                         (33, 19, 14), (23, 16, 11)]:
+        lobes = [(r.randint(-6, 6), r.randint(-5, 5)) for _ in range(10)]
+        for k, color in enumerate(pal):
+            size = radius - k - 3
+            for dx, dy in lobes:
+                oval(x + dx - k // 2, y + dy - k, size, size - 1, color)
+        for _ in range(35):
+            u, v = x + r.randint(-9, 8), y + r.randint(-9, 4)
+            shade = r.choice([2, 3, 4]) if v > y - 4 else r.choice([4, 5])
+            line(u, v, u + 2, v - 1, pal[shade])
+            d.point((u, v + 1), "#" + pal[shade - 1])
 
 
 def willow():
@@ -201,6 +209,7 @@ def fruit_tree():
         d.point((x, y - 2), "#3d7a34")
 
 
+r = Random(519)
 canvas(58, 82)
 pine_canopy(["102e30", "124132", "19553a", "277046", "3e9251", "69b55e"])
 save("tree0")

@@ -67,7 +67,7 @@ impl Advisor {
             return;
         }
         let Some(entry) = a.chat.front() else { return };
-        let task = json!({"chat":text,"model":a.model,"personalidade":a.prompt,"nome":a.name,"atividade":a.action,"motivo":a.life.cause,"saúde":a.hp,"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"saldo":a.coins,"preço":a.business.price,"frutas":a.bag[0],"madeira":a.bag[1],"fibras":a.bag[2],"pedras":a.stone,"itens":a.goods,"faca":a.knife,"machado":a.axe,"ferramentas":a.tools,"cabana":a.home.is_some(),"assoalho":a.floor,"memórias":a.log.iter().take(4).collect::<Vec<_>>(),"histórico":a.chat.iter().skip(1).take(2).collect::<Vec<_>>()});
+        let task = json!({"clientes_presentes":a.customer,"chat":text,"model":a.model,"personalidade":a.prompt,"nome":a.name,"atividade":a.action,"motivo":a.life.cause,"saúde":a.hp,"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"saldo":a.coins,"preço":a.business.price,"frutas":a.bag[0],"madeira":a.bag[1],"fibras":a.bag[2],"pedras":a.stone,"itens":a.goods,"faca":a.knife,"machado":a.axe,"ferramentas":a.tools,"cabana":a.home.is_some(),"assoalho":a.floor,"memórias":a.log.iter().take(4).collect::<Vec<_>>(),"histórico":a.chat.iter().skip(1).take(2).collect::<Vec<_>>()});
         if self.tx.try_send(task).is_ok() {
             self.chat_pending = Some((entry.clone(), a.born));
             self.status = format!("{} respondendo…", a.model);
@@ -93,7 +93,12 @@ impl Advisor {
                     self.status = "Resposta descartada · perfil alterado".into();
                     continue;
                 }
-                if let Some(answer) = result.as_str().filter(|v| !v.trim().is_empty()) {
+                if let Some(answer) = result
+                    .get("acao")
+                    .unwrap_or(&result)
+                    .as_str()
+                    .filter(|v| !v.trim().is_empty())
+                {
                     if let Some(line) = a.chat.iter_mut().find(|l| **l == entry) {
                         let question = entry.split_once('\n').map(|v| v.0).unwrap_or("");
                         *line = format!(
@@ -126,13 +131,27 @@ impl Advisor {
                 && task["personalidade"] == w.people[i].prompt
             {
                 let a = &mut w.people[i];
-                if let Some(goal @ ("explorar" | "minerar" | "caçar" | "madeira")) = result.as_str()
+                let goal = result
+                    .as_str()
+                    .or_else(|| result.get("acao").and_then(Value::as_str));
+                if let Some(
+                    goal @ ("explorar" | "minerar" | "caçar" | "madeira" | "caverna" | "construir"),
+                ) = goal
                 {
                     if a.hp > 0 && w.tick >= a.until {
                         a.focus = goal.into();
-                        a.until = w.tick + 90;
+                        a.until = w.tick + 180;
+                        if let Some(reason) = result.get("motivo").and_then(Value::as_str) {
+                            a.note(
+                                w.tick,
+                                &format!(
+                                    "Decidi {goal} · {}",
+                                    reason.chars().take(140).collect::<String>()
+                                ),
+                            );
+                        }
                     }
-                    self.status = format!("Sugestão · {goal}");
+                    self.status = format!("Decisão GPT · {goal}");
                 } else {
                     self.status = format!("{} · IA local", failure(&result))
                 }
@@ -144,9 +163,9 @@ impl Advisor {
         {
             let a = &w.people[i];
             if a.hp > 0 && self.models.contains(&a.model) && a.until <= w.tick {
-                let task = json!({"model":a.model,"personalidade":a.prompt,"perfil":a.profile,"curiosidade":a.traits[3],"cautela":a.traits[4],"estoque":a.traits[5],"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"madeira":a.bag[1],"itens":a.goods,"ferramentas":a.tools});
+                let task = json!({"model":a.model,"personalidade":a.prompt,"nome":a.name,"dia":w.tick/1440+1,"hora":w.tick%1440/60,"saúde":a.hp,"atividade":a.action,"última_prioridade":a.focus,"memórias":a.log.iter().take(8).collect::<Vec<_>>(),"abrigo":a.home.is_some(),"fornalha":a.furnace.is_some(),"combustível":a.furnace_fuel,"obras":a.business.sites.len(),"pedras":a.stone,"frutas":a.bag[0],"clientes_presentes":a.customer,"perfil":a.profile,"curiosidade":a.traits[3],"cautela":a.traits[4],"estoque":a.traits[5],"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"madeira":a.bag[1],"itens":a.goods,"ferramentas":a.tools});
                 let _ = self.tx.try_send(task);
-                self.next = Instant::now() + Duration::from_secs(120);
+                self.next = Instant::now() + Duration::from_secs(60);
             }
         }
     }
@@ -223,5 +242,41 @@ mod tests {
             assert!(!advisor.pending());
         }
         assert!(advisor.status.contains("429"));
+    }
+
+    #[test]
+    fn json_decision_sets_focus_and_reason() {
+        let mut world = Land::new(518, false);
+        world.add("Ana", 0, 0);
+        world.people[0].model = "gpt-4.1".into();
+        let accounts = BTreeMap::from([("owner".into(), 0)]);
+        let (tx, jobs) = mpsc::sync_channel(1);
+        let (out, rx) = mpsc::channel();
+        let mut advisor = Advisor {
+            models: vec!["gpt-4.1".into()],
+            status: String::new(),
+            owner: Some("owner".into()),
+            tx,
+            rx,
+            next: Instant::now(),
+            chat_pending: None,
+        };
+        advisor.update(&mut world, &accounts);
+        let task = jobs.try_recv().unwrap();
+        out.send((
+            task,
+            json!({"acao":"construir","motivo":"quero terminar a bancada"}),
+        ))
+        .unwrap();
+        advisor.update(&mut world, &accounts);
+        assert_eq!(world.people[0].focus, "construir");
+        assert!(
+            world.people[0]
+                .log
+                .iter()
+                .any(|line| line.contains("quero terminar a bancada")),
+            "{:?}",
+            world.people[0].log
+        );
     }
 }

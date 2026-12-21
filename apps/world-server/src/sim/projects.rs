@@ -673,12 +673,24 @@ impl Person {
                 return true;
             }
         }
-        if self.stock("Metal") >= 1
-            && self.goods.get("Cabo").copied().unwrap_or(0) >= 1
-            && !self.has("Martelo")
-        {
-            self.start("Forjando martelo", 12);
-            return true;
+        if !self.has("Martelo") && self.stock("Metal") >= 1 {
+            if self.handles() == 0 {
+                if self.boards() > 0 {
+                    self.start("Talhando cabos", 6);
+                    return true;
+                }
+                if self.bag[1] > 0 {
+                    self.start("Desdobrando tora", 8);
+                    return true;
+                }
+                if settled {
+                    self.seek(t, m, 3, "Buscando madeira", "Coletando", 4);
+                    return true;
+                }
+            } else {
+                self.start("Forjando martelo", 12);
+                return true;
+            }
         }
         if self.has("Martelo")
             && self.stock("Metal") >= 1
@@ -751,6 +763,9 @@ impl Person {
                 }
                 return false;
             }
+            if !self.customer {
+                return false;
+            }
             if self.business.offers < 3 {
                 if self.load_wood(t, m, 4, 0) {
                     return true;
@@ -759,7 +774,21 @@ impl Person {
                     self.start("Abastecendo loja", 7);
                     return true;
                 }
-            } else if t % 120 >= 80 {
+                if let Some(q) = route(self.pos, m, |q| q == store) {
+                    if q != self.pos {
+                        self.pos = q;
+                        self.action = "Indo à loja".into();
+                    }
+                    return true;
+                }
+                return false;
+            }
+            let guided = t < self.until
+                && matches!(
+                    self.focus.as_str(),
+                    "explorar" | "minerar" | "caçar" | "madeira" | "caverna" | "encontrar"
+                );
+            if guided {
                 return false;
             }
             if let Some(q) = route(self.pos, m, |q| q == store) {
@@ -1071,6 +1100,43 @@ mod tests {
         assert!(fits(&m, &[], plot, 10, None));
         assert!(!sprites_overlap(plot, 10, 12, 9));
         assert!(!sprites_overlap(plot, 10, 13, 10));
+    }
+    #[test]
+    fn stocked_shop_leaves_time_to_advance() {
+        let mut a = Person {
+            hp: 100,
+            floor: true,
+            axe: true,
+            knife: true,
+            skill: true,
+            home: Some(12),
+            pos: 12,
+            hearth: true,
+            fire: true,
+            fire_fuel: 200,
+            furnace: Some(48),
+            tools: vec![
+                "Picareta".into(),
+                "Lança".into(),
+                "Arco".into(),
+                "Picareta de metal".into(),
+            ],
+            ..Default::default()
+        };
+        a.business.sites = vec![12, 20, 28, 36, 44];
+        a.business.goal = 5;
+        a.business.price = 3;
+        a.business.offers = 3;
+        a.goods.insert("Metal".into(), 4);
+        a.bag = [1, 3, 2];
+        let m = [0; 4096];
+        assert!(!a.plan_work(10, &m));
+        assert!(!a.plan_work(100, &m));
+        a.focus = "caçar".into();
+        a.until = 200;
+        assert!(!a.plan_work(40, &m));
+        assert!(a.craft_work(100, &m));
+        assert_eq!(a.action, "Desdobrando tora");
     }
     #[test]
     fn shop_sale_moves_coins_and_board() {

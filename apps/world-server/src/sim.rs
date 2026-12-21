@@ -85,6 +85,8 @@ pub struct Person {
     cell_at: Option<usize>,
     #[serde(default)]
     pub business: projects::Enterprise,
+    #[serde(skip)]
+    pub customer: bool,
     #[serde(default)]
     pub coins: u32,
     #[serde(default)]
@@ -226,6 +228,12 @@ impl Land {
         self.guide_seeks();
         economy::notice_shops(self);
         for i in 0..self.people.len() {
+            let shop = self.people[i].business.sites.get(4).copied();
+            self.people[i].customer = shop.is_some_and(|pos| {
+                self.people.iter().enumerate().any(|(j, b)| {
+                    i != j && b.hp > 0 && b.business.order == Some(pos) && distance(b.pos, pos) <= 1
+                })
+            });
             let claims = self.holds();
             let (before, rest) = self.people.split_at_mut(i);
             let a = &mut rest[0];
@@ -392,7 +400,7 @@ impl Land {
 const RECIPES: [(&str, u8, u8, u8); 3] =
     [("Picareta", 0, 1, 2), ("Lança", 0, 1, 1), ("Arco", 2, 2, 0)];
 impl Person {
-    fn note(&mut self, t: usize, msg: &str) {
+    pub(crate) fn note(&mut self, t: usize, msg: &str) {
         self.life.record(t, self.pos, msg);
         self.log.push_front(format!(
             "D{} · {:02}:{:02}   {msg}",
@@ -558,6 +566,15 @@ impl Person {
             }
         } else if t < self.until && self.focus == "madeira" && self.bag[1] < 7 {
             self.seek(t, m, 3, "Buscando madeira", "Coletando", 4)
+        } else if self.has("Picareta")
+            && self.goods.get("Minério").copied().unwrap_or(0) < 2
+            && ((t < self.until && self.focus == "minerar")
+                || (t >= self.until
+                    && self.furnace.is_some()
+                    && self.goods.get("Metal").copied().unwrap_or(0) == 0
+                    && !self.has("Picareta de metal")))
+        {
+            self.seek(t, m, 4, "Buscando minério", "Extraindo minério", 10)
         } else if (self.focus != "caverna" || t >= self.until)
             && self.floor
             && self.home.is_some()
