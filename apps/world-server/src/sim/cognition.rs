@@ -89,6 +89,11 @@ pub fn motive(a: &Person) -> String {
     match s {
         "Fugindo do lobo" => "Perigo próximo".into(),
         "Bebendo água" | "Indo ao rio" => "Precisa se hidratar".into(),
+        "Rachando lenha" => "Transforma toras em combustível sem derrubar outra árvore".into(),
+        "Indo colher no pomar" => "Vai repor a reserva de frutas".into(),
+        "Descansando" | "Voltando ao abrigo" if a.hp < 40 => {
+            "Precisa recuperar a saúde no abrigo".into()
+        }
         "Descansando" | "Voltando ao abrigo" => "Sono ou cansaço".into(),
         "Preparando caça" | "Comendo fruta" | "Procurando frutos" => "Fome".into(),
         "Lavando-se" | "Indo se lavar" => "Higiene baixa ou ferimento".into(),

@@ -305,10 +305,28 @@ impl Person {
                 self.life.digestion = 35;
                 "Comi uma fruta."
             }
+            "Rachando lenha" if self.axe && self.bag[1] > 0 => {
+                self.bag[1] -= 1;
+                *self.goods.entry("Lenha".into()).or_default() += 4;
+                "Rachei uma tora com o machado · −1 tora, +4 lenhas."
+            }
             "Descansando" => {
                 self.energy = 100;
                 self.life.sleep = 0;
-                "Recuperei energia."
+                if self.hp > 0
+                    && self.hp < 100
+                    && !self.sick
+                    && self.home == Some(p)
+                    && self.hunger < 50
+                    && self.thirst < 55
+                    && self.life.hygiene >= 25
+                    && self.life.wound == 0
+                {
+                    self.hp = (self.hp + if self.fire { 12 } else { 8 }).min(100);
+                    "Descansei no abrigo e recuperei saúde e energia."
+                } else {
+                    "Recuperei energia."
+                }
             }
             "Testando amarras" if self.bag[1] > 0 && self.bag[2] > 0 => {
                 self.bag[1] -= 1;
@@ -355,13 +373,23 @@ impl Person {
                 "Descobri o machado · −1 pedra, −1 madeira, −1 fibra. Corte mais rápido."
             }
             "Coletando" if m[p] == 4 && self.stone < if self.has("Picareta") { 12 } else { 2 } => {
-                self.stone += 1;
                 m[p] = 0;
-                "Recolhi uma pedra."
+                if self.has("Picareta") {
+                    self.stone = (self.stone + 3).min(12);
+                    "Quebrei a rocha com a picareta e guardei as pedras."
+                } else {
+                    self.stone += 1;
+                    "Recolhi uma pedra."
+                }
             }
             "Coletando" if m[p] == 8 => {
-                self.bag[0] += 3;
-                m[p] = 0;
+                self.bag[0] = self.bag[0].saturating_add(3);
+                if self.life.plot == Some(p) {
+                    m[p] = 7;
+                    self.life.garden = Some(t + 1440);
+                } else {
+                    m[p] = 0;
+                }
                 "Colheita · +3 frutas."
             }
             "Coletando" if m[p] == cave::SHROOM => {
@@ -408,6 +436,30 @@ impl Person {
 mod tests {
     use super::*;
     #[test]
+    fn reserves_and_recovery() {
+        let mut w = Land::new(518, false);
+        w.add("Ana", 0, 0);
+        let a = &mut w.people[0];
+        let p = a.pos;
+        a.home = Some(p);
+        a.hp = 18;
+        a.hunger = 10;
+        a.thirst = 10;
+        a.life.hygiene = 80;
+        a.axe = true;
+        a.bag = [0, 5, 0];
+        for (work, t) in [("Rachando lenha", 1), ("Descansando", 2)] {
+            a.start(work, 1);
+            a.progress(t, &mut w.tiles, &mut w.animals);
+        }
+        assert_eq!((a.bag[1], a.goods["Lenha"], a.hp), (4, 4, 26));
+        a.tools.push("Picareta".into());
+        w.tiles[p] = 4;
+        a.start("Coletando", 1);
+        a.progress(3, &mut w.tiles, &mut w.animals);
+        assert_eq!(a.stone, 3);
+    }
+    #[test]
     fn crop_cycle() {
         let mut w = Land::new(518, false);
         w.add("Ana", 0, 0);
@@ -430,6 +482,14 @@ mod tests {
         w.step();
         assert_eq!(w.tiles[plot], 8);
         assert!(w.people[0].life.cultivated);
+        let a = &mut w.people[0];
+        a.pos = plot;
+        a.start("Coletando", 1);
+        a.progress(263, &mut w.tiles, &mut w.animals);
+        assert_eq!((a.bag[0], w.tiles[plot], a.life.garden), (3, 7, Some(1703)));
+        w.tick = 1702;
+        w.step();
+        assert_eq!(w.tiles[plot], 8);
     }
     #[test]
     fn advanced_work_needs_artifacts() {

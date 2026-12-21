@@ -486,6 +486,12 @@ impl Person {
         } else if self.life.hygiene < 25 || (self.life.wound > 0 && self.life.hygiene < 50) {
             self.seek(t, m, 1, "Indo se lavar", "Lavando-se", 8)
         } else if self.energy < 18
+            || (self.hp < 40
+                && self.energy < 80
+                && self.hunger < 50
+                && self.thirst < 55
+                && !self.sick
+                && self.home.is_some())
             || self.life.sleep > 85
             || (self.life.temperature < 362 && self.energy < 55)
         {
@@ -564,6 +570,32 @@ impl Person {
                 self.action = "Levando tábuas ao abrigo".into();
                 self.pos = q
             }
+        } else if self.axe
+            && self.bag[1] >= 3
+            && self.goods.get("Lenha").copied().unwrap_or(0) < 3
+            && !self.in_cave(m)
+        {
+            self.start("Rachando lenha", 7)
+        } else if self.bag[0] < 2
+            && self.life.plot.is_some_and(|q| m.get(q) == Some(&8))
+            && let Some(q) = route(p, m, |q| Some(q) == self.life.plot)
+        {
+            if p == q {
+                self.start("Coletando", 5)
+            } else {
+                self.pos = q;
+                self.action = "Indo colher no pomar".into()
+            }
+        } else if self.has("Picareta")
+            && self.stone < 3
+            && !self.in_cave(m)
+            && self
+                .life
+                .observed
+                .iter()
+                .any(|(&q, &v)| v == 4 && m.get(q) == Some(&4) && distance(p, q) <= 12)
+        {
+            self.seek(t, m, 4, "Buscando pedras", "Coletando", 8)
         } else if t < self.until && self.focus == "madeira" && self.bag[1] < 7 {
             self.seek(t, m, 3, "Buscando madeira", "Coletando", 4)
         } else if self.has("Picareta")
@@ -617,7 +649,7 @@ impl Person {
                     adjacent(h).any(|q| m[q] == 0 && !projects::tile_taken(m, &self.claims, q))
                         || projects::open_near(m, &self.claims, h).is_some()
                 })
-                && (!self.life.cultivated || self.life.identity.goal == 0)
+                && (!self.life.cultivated || self.bag[0] >= 2 || self.life.identity.goal == 0)
                 && self.bag[0] > 0
                 && let Some(q) = route(p, m, |q| Some(q) == self.home)
             {
@@ -885,6 +917,9 @@ impl Person {
         if kind != 0 {
             let mut found = false;
             for (&q, &v) in &self.life.observed {
+                if m.get(q) != Some(&v) {
+                    continue;
+                }
                 if v == kind
                     || (kind == 2 && (v == 8 || (self.in_cave(m) && v == cave::SHROOM)))
                     || (kind == 1 && self.in_cave(m) && v == cave::POOL)
@@ -961,7 +996,8 @@ mod checks {
             w.step()
         }
         let a = &w.people[0];
-        assert_eq!(a.stone, 0);
+        // A pick yields three stones, so replenishing below three leaves 3–5.
+        assert!((3..=5).contains(&a.stone));
         assert!(a.has("Picareta") && a.has("Lança") && a.has("Arco"));
         for _ in 0..400 {
             w.step()

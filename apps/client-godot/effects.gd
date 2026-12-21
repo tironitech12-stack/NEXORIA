@@ -109,6 +109,15 @@ static func outlook(a,tiles):
 			why="O próximo passo é "+aim+"."
 	elif why=="":
 		why=plan[1]
+	if a.action=="Rachando lenha":
+		goal="Preparar combustível"
+		progress="1 tora → 4 lenhas"
+	elif a.action=="Indo colher no pomar" or doing=="Colhendo a plantação":
+		goal="Repor frutas"
+		progress="Colheita de 3 frutas"
+	elif a.hp<40 and a.action in ["Descansando","Voltando ao abrigo"]:
+		goal="Recuperar a saúde"
+		progress="Saúde %d%%"%a.hp
 	return {"doing":doing,"goal":goal,"why":why,"progress":progress}
 
 static func describe(a,tiles):
@@ -206,8 +215,13 @@ static func perform(c,a,base,act,lift,t):
 	var hot=act.begins_with("Forjando") or act in ["Cunhando moedas","Fundindo minério"]
 	var wood=act.begins_with("Construindo") or act.begins_with("Montando") or act in ["Erguendo abrigo","Instalando assoalho","Encaixando lâmina"]
 	var pick=kind in [4,17] or act in ["Extraindo minério","Lascando pedras"]
-	if kind==3 or pick or hot or wood:
-		var axe=kind==3
+	if kind==3 or pick or hot or wood or act=="Rachando lenha":
+		var axe=kind==3 or act=="Rachando lenha"
+		if act=="Rachando lenha":
+			for side in [-1,1]:
+				var log_pos=base+Vector2(24+side*(2+maxf(0,age)*5),-5)
+				c.draw_rect(Rect2(log_pos-Vector2(2,5),Vector2(5,10)),Color("854320"))
+				c.draw_line(log_pos-Vector2(2,5),log_pos+Vector2(2,-5),GOLD,2)
 		var angle=lerpf(-2.35,-0.23 if axe else 0.34,lift)
 		var d=Vector2.from_angle(angle)
 		var n=d.orthogonal()*-1
