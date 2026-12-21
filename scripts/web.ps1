@@ -2,8 +2,29 @@ param([switch]$Build, [switch]$Export, [switch]$NoBrowser, [switch]$Lan)
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot)
 $env:PORT = '17342'
-if (Get-NetTCPConnection -LocalPort 17342 -State Listen -ErrorAction SilentlyContinue) {
-    throw 'Porta 17342 em uso. Feche o servidor atual antes de iniciar o modo web.'
+$url = 'http://127.0.0.1:17342'
+$listener = Get-NetTCPConnection -LocalPort 17342 -State Listen -ErrorAction SilentlyContinue |
+    Select-Object -First 1
+if ($listener) {
+    $owner = Get-Process -Id $listener.OwningProcess -ErrorAction SilentlyContinue
+    if ($owner.Path -ne (Join-Path $PWD 'terra-viva-server.exe')) {
+        throw "Porta 17342 ocupada por outro processo (PID $($listener.OwningProcess))."
+    }
+    if ($Lan -and $listener.LocalAddress -eq '127.0.0.1') {
+        throw 'Servidor em modo local. Reinicie com -Lan para compartilhar na rede.'
+    }
+    try {
+        $page = Invoke-WebRequest "$url/" -UseBasicParsing -TimeoutSec 5
+        $pack = Invoke-WebRequest "$url/index.pck" -Method Head -UseBasicParsing -TimeoutSec 5
+        if ($page.Content -notmatch 'GODOT_CONFIG' -or $pack.StatusCode -ne 200) {
+            throw 'Cliente web ausente.'
+        }
+    } catch {
+        throw 'O servidor do jogo esta ativo, mas o cliente web nao respondeu. Reinicie o servidor para atualizar.'
+    }
+    Write-Host "Servidor NEXORIA ja ativo. Reutilizando $url sem recompilar."
+    if (!$NoBrowser) { Start-Process $url }
+    return
 }
 $godot = $env:GODOT
 if (!$godot) {
@@ -40,7 +61,6 @@ if ($Export -or !(Test-Path (Join-Path $web 'index.pck')) -or !(Test-Path (Join-
 $env:NEXORIA_PUBLIC = '1'
 $env:NEXORIA_BIND = if ($Lan) { '0.0.0.0' } else { '127.0.0.1' }
 $env:NEXORIA_WEB = $web
-$url = 'http://127.0.0.1:17342'
 $server = Start-Process -FilePath $exe -WindowStyle Hidden -PassThru -RedirectStandardError 'terra-web-error.log'
 try {
     $ready = $false
