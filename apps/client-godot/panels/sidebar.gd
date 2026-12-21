@@ -34,6 +34,7 @@ func setup(c):
 	if person:
 		var pic=T.picture(stack,c.hud.portrait.texture,0,0,52,66)
 		pic.custom_minimum_size.y=66
+		stack.add_child(preload("res://wardrobe.gd").entry(c))
 		T.button(self,"Editar IA e personalidade",10,size.y-46,244,38,edit_ai).disabled=c.demo
 	if tab=="Ciência":
 		book=Book.new()

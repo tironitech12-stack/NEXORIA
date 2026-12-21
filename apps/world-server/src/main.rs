@@ -1,5 +1,6 @@
 mod advisor;
 mod sim;
+mod skin;
 use bevy_ecs::prelude::*;
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -38,6 +39,15 @@ enum Request {
         model: String,
         #[serde(default)]
         prompt: String,
+        #[serde(default)]
+        style: skin::Style,
+    },
+    Appearance {
+        traits: [u8; 3],
+        style: skin::Style,
+    },
+    Sprites {
+        ids: Vec<usize>,
     },
     CreateRoom {},
     Connect {
@@ -231,6 +241,7 @@ fn reply(
         accounts.get(&key).copied()
     };
     let mut error = "";
+    let mut sprites = None;
     match req {
         Request::Create {
             name,
@@ -240,12 +251,15 @@ fn reply(
             traits,
             model,
             prompt,
+            style,
         } => {
             let name = name.trim();
             if !identity.valid() {
                 error = "Ajuste os atributos ao limite de 30 pontos."
             } else if prompt.chars().count() > 1500 {
                 error = "Limite de 1500 caracteres."
+            } else if let Err(e) = style.check() {
+                error = e
             } else if demo || me.is_some_and(|i| w.people[i].hp > 0) {
                 error = "Já existe uma vida ativa."
             } else if w.people.len() >= MAX_PEOPLE {
@@ -268,7 +282,29 @@ fn reply(
                 a.life.identity = identity;
                 a.model = model;
                 a.prompt = prompt;
+                a.style = style;
             }
+        }
+        Request::Appearance { traits, style } => {
+            if let Some(i) = me
+                && !demo
+                && traits.iter().all(|&v| v <= 3)
+            {
+                match w.people[i].style.replace(style) {
+                    Ok(()) => w.people[i].traits[..3].copy_from_slice(&traits),
+                    Err(e) => error = e,
+                }
+            } else {
+                error = "Aparência inválida."
+            }
+        }
+        Request::Sprites { ids } => {
+            let found: BTreeMap<_, _> = ids
+                .iter()
+                .take(MAX_PEOPLE)
+                .filter_map(|&i| w.people.get(i).map(|a| (i, &a.style.sprite)))
+                .collect();
+            sprites = Some(json!(found));
         }
         Request::Personality { prompt } => {
             if let Some(i) = me
@@ -308,7 +344,19 @@ fn reply(
     let public: Vec<_> = w
         .people
         .iter()
-        .map(|a| json!([a.pos, a.look, a.hp > 0, &a.name, &a.traits[..3]]))
+        .map(|a| {
+            let (t, s) = (&a.traits, &a.style);
+            let looks = json!([
+                t[0],
+                t[1],
+                t[2],
+                s.gender,
+                s.wear[0],
+                s.wear[1],
+                s.revision(),
+            ]);
+            json!([a.pos, a.look, a.hp > 0, &a.name, looks])
+        })
         .collect();
     let mut view = json!({"v":1,"weather":life::weather(w.tick),"subjects":demo.then_some(&w.people),"error":error,"tick":w.tick,"tiles":w.tiles,"animals":w.animals,"animal_kinds":w.animal_kinds,"people":public,"buildings":w.buildings,"folk":w.folk(),"me":me.map(|i|&w.people[i]),"id":me,"demo":demo,"seed":w.seed,"room":room,"sector":me.map(|i| atlas::pos_name(w.people[i].pos))});
     if let Some(l) = view
@@ -322,6 +370,7 @@ fn reply(
     if let Some(me) = view.get_mut("me").and_then(|a| a.as_object_mut()) {
         me.remove("visits");
         me.remove("cell_at");
+        me.remove("style");
     }
     if let Some(people) = view["subjects"].as_array_mut() {
         for a in people {
@@ -331,8 +380,12 @@ fn reply(
             if let Some(person) = a.as_object_mut() {
                 person.remove("visits");
                 person.remove("cell_at");
+                person.remove("style");
             }
         }
+    }
+    if let Some(sprites) = sprites {
+        view["sprites"] = sprites;
     }
     view.to_string()
 }
@@ -569,7 +622,10 @@ fn main() {
             demo_on |= session.demo;
             dirty |= matches!(
                 req,
-                Request::Talk { .. } | Request::Create { .. } | Request::Personality { .. }
+                Request::Talk { .. }
+                    | Request::Create { .. }
+                    | Request::Personality { .. }
+                    | Request::Appearance { .. }
             );
             let mut session = session;
             session.room = LOCAL_ROOM.into();
@@ -673,5 +729,7 @@ fn main() {
     }
 }
 
+#[cfg(test)]
+mod skin_tests;
 #[cfg(test)]
 mod tests;

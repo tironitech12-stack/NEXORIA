@@ -4,6 +4,10 @@ var identity={"points":[2,2,2,2,2,2,2,2,2,2,2,2],"goal":0,"value":0,"belief":""}
 
 const Custom=preload("res://custom.gd")
 var features=[0,0,0,1,1,1]
+var gender=0
+var wear=[0,0]
+var sprite_code=""
+var drawings={} # desenhos próprios já recebidos, por número
 var model=""
 var personality=""
 
@@ -151,6 +155,7 @@ func _process(dt):
 				track(packet)
 				watch_world(packet)
 				data=packet
+				Custom.sync(self,packet)
 				if packet.error!="":
 					status.text=packet.error
 				elif screen=="create" and data.me!=null and data.me.hp>0 or demo and screen=="menu":
@@ -449,7 +454,7 @@ func flip(n):
 
 func cycle(n):
 	look=posmod(look+n,4)
-	portrait.texture=Custom.avatar(self,look,features)
+	portrait.texture=Custom.preview(self,look,Custom.looks(self),sprite_code)
 
 func talk(s):
 	if ready_ws and not data.get("chat_pending",false) and not data.get("paused",false) and not s.strip_edges().is_empty():
