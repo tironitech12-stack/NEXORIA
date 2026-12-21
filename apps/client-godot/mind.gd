@@ -9,7 +9,16 @@ var editor:=TextEdit.new()
 var selected:=""
 var catalog=[]
 var previous_status:=""
-var used_online=false
+var hosted=false
+var request_deadline:=0
+
+func local_connection():
+	if not OS.has_feature("web"):
+		return true
+	var host=str(JavaScriptBridge.eval("window.location.hostname"))
+	var origin=str(JavaScriptBridge.eval("window.location.origin"))
+	var url=game.server_url()
+	return host in ["127.0.0.1","localhost"] and origin.begins_with("http://"+host+":") and url.begins_with("ws://")
 
 func add(control,x,y,w,h):
 	control.position=Vector2(x,y)
@@ -40,14 +49,15 @@ func open(c,in_world):
 	var bg=ColorRect.new()
 	bg.color=Color("102622")
 	add(bg,0,0,740,610)
-	if OS.has_feature("web"):
-		text_label("IA local no navegador",24,16)
-		text_label("Para conectar a OpenAI, abra a versão para computador.",24,52)
+	hosted=game.data.get("ai_unlock",false) and game.server_url().begins_with("wss://")
+	if not local_connection() and not hosted:
+		text_label("Modelos do servidor",24,16)
+		text_label("O acesso ao GPT requer HTTPS e configuração da OpenAI no servidor.",24,52)
 	else:
-		text_label("OpenAI   ·   A chave fica apenas nesta sessão.",24,16)
+		text_label("OpenAI · Use o código privado do servidor. Nunca digite sua chave API." if hosted else "OpenAI   ·   A chave fica apenas nesta sessão.",24,16)
 		secret.secret=true
 		secret.max_length=512
-		secret.placeholder_text="Chave da API OpenAI"
+		secret.placeholder_text="Código privado do servidor" if hosted else "Chave da API OpenAI"
 		add(secret,24,48,507,40)
 		button("Consultar modelos",542,48,175,connect_key)
 		secret.text_submitted.connect(func(_s):connect_key())
@@ -71,6 +81,8 @@ func open(c,in_world):
 	popup_centered()
 
 func connect_key():
+	if not local_connection() and not hosted:
+		return
 	var value=secret.text.strip_edges()
 	secret.clear()
 	if value.length()<12 or " " in value:
@@ -79,8 +91,11 @@ func connect_key():
 	if not game.ready_ws:
 		note.text="Aguarde a conexão com o servidor do jogo."
 		return
-	used_online=true
-	game.send({"op":"Connect","token":value})
+	if hosted and (value.begins_with("sk-") or value.length()<24):
+		note.text="Use o código privado do servidor."
+		return
+	request_deadline=Time.get_ticks_msec()+20000
+	game.send({"op":"Unlock" if hosted else "Connect","token":value})
 	note.text="Consultando modelos…"
 
 func fill():
@@ -96,13 +111,20 @@ func fill():
 func refresh():
 	catalog=game.data.get("models",[])
 	previous_status=game.data.get("ai_status","")
-	if OS.has_feature("web"):
-		note.text="Descreva a personalidade abaixo."
+	if not local_connection() and not hosted and catalog.is_empty():
+		note.text="IA local disponível nesta sessão."
 	else:
 		note.text=("%d modelos na conta   ·   "%catalog.size()+previous_status) if catalog.size() else (previous_status if previous_status!="" else "Use IA local ou conecte sua conta para listar modelos.")
 	fill()
 
 func _process(_delta):
+	if request_deadline>0 and game.data.get("ai_denied",false):
+		request_deadline=0
+		note.text="Acesso negado. Confira o código e as sessões disponíveis."
+	if request_deadline>0 and Time.get_ticks_msec()>request_deadline:
+		request_deadline=0
+		if catalog.is_empty() and game.data.get("ai_status","")=="":
+			note.text="Servidor ocupado. Tente novamente."
 	if game!=null and (previous_status!=game.data.get("ai_status","") or catalog!=game.data.get("models",[])):
 		refresh()
 

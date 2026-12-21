@@ -75,6 +75,7 @@ static func project(a):
 	if a.tools.has("Martelo") and a.tools.has("Picareta") and not a.tools.has("Picareta de metal") and int(a.goods.get("Metal",0))>=1:
 		return ["Picareta de metal","martelo + 1 metal"]
 	if a.action=="Cunhando moedas":return ["Cunhagem","1 metal → 4 moedas"]
+	if a.action=="Desmontando cabana" or a.action=="Indo desmontar a cabana":return ["Desmontar cabana","2 toras + 1 fibra"]
 	return ["Atividade",a.action]
 static func outlook(a,tiles):
 	var doing=describe(a,tiles) if a.hp>0 else "Fim da vida"
@@ -143,7 +144,7 @@ static func busy(a):
 	if int(a.get("wait",0))>0:return true
 	for prefix in ["Buscando","Indo","Levando","Explorando","Voltando","Fugindo","Rastreando","Visitando","Procurando","Avaliando","Observando","Saindo"]:
 		if act.begins_with(prefix):return false
-	return act=="Coletando" or act.begins_with("Construindo") or act.begins_with("Fabricando") or act.begins_with("Forjando") or act.begins_with("Montando") or act.begins_with("Acendendo") or act.begins_with("Caçando") or act in ["Desdobrando tora","Talhando cabos","Instalando assoalho","Erguendo abrigo","Extraindo minério","Lascando pedras","Encaixando lâmina","Testando amarras","Plantando sementes","Preparando caça","Costurando couro","Fundindo minério","Fazendo agulha de osso","Definindo preço","Abastecendo loja","Atendendo na loja","Negociando tábuas","Cunhando moedas"]
+	return act=="Coletando" or act.begins_with("Construindo") or act.begins_with("Fabricando") or act.begins_with("Forjando") or act.begins_with("Montando") or act.begins_with("Acendendo") or act.begins_with("Caçando") or act in ["Desdobrando tora","Talhando cabos","Instalando assoalho","Erguendo abrigo","Desmontando cabana","Extraindo minério","Lascando pedras","Encaixando lâmina","Testando amarras","Plantando sementes","Preparando caça","Costurando couro","Fundindo minério","Fazendo agulha de osso","Definindo preço","Abastecendo loja","Atendendo na loja","Negociando tábuas","Cunhando moedas"]
 
 static func person(c,p,i,moving):
 	var tex=c.Custom.avatar(c,c.data.people[i][1],c.data.people[i][4])
@@ -216,7 +217,7 @@ static func perform(c,a,base,act,lift,t):
 	var shoulder=base+Vector2(4,-15+3*lift)
 	var hand=base+Vector2(9,-10-6*lift)
 	var hot=act.begins_with("Forjando") or act in ["Cunhando moedas","Fundindo minério"]
-	var wood=act.begins_with("Construindo") or act.begins_with("Montando") or act in ["Erguendo abrigo","Instalando assoalho","Encaixando lâmina"]
+	var wood=act.begins_with("Construindo") or act.begins_with("Montando") or act in ["Erguendo abrigo","Desmontando cabana","Instalando assoalho","Encaixando lâmina"]
 	var pick=kind in [4,17] or act in ["Extraindo minério","Lascando pedras"]
 	if kind==3 or pick or hot or wood or act=="Rachando lenha":
 		var axe=kind==3 or act=="Rachando lenha"

@@ -1,0 +1,649 @@
+use super::*;
+use std::collections::BTreeSet;
+
+const ERAS: [&str; 6] = [
+    "Primitiva",
+    "Agrícola",
+    "Medieval",
+    "Industrial",
+    "Tecnológica",
+    "Espacial",
+];
+const ROLES: [&str; 6] = [
+    "Agricultura",
+    "Carpintaria",
+    "Mineração",
+    "Engenharia",
+    "Pesquisa",
+    "Comércio",
+];
+type Items = &'static [(&'static str, u32)];
+struct Recipe {
+    item: &'static str,
+    amount: u32,
+    inputs: Items,
+    station: &'static str,
+    role: usize,
+    cycles: usize,
+}
+macro_rules! recipe {
+    ($name:literal,$n:literal,$station:literal,$role:literal,$time:literal,$($input:literal:$qty:literal),+) => {
+        Recipe { item:$name, amount:$n, station:$station,role:$role,cycles:$time,inputs:&[$(($input,$qty)),+] }
+    };
+}
+// Stations are retained. Inputs are reserved by the single village queue.
+const BOOK: &[Recipe] = &[
+    recipe!("Tábua",3,"",1,12,"Tora":1),
+    recipe!("Metal",1,"Fornalha",2,40,"Minério":2,"Lenha":1),
+    recipe!("Celeiro",1,"",1,90,"Tábua":6,"Fibra":2),
+    recipe!("Semente",3,"Celeiro",0,30,"Fruta":1),
+    recipe!("Trigo",6,"Celeiro",0,260,"Semente":1,"Água":1),
+    recipe!("Moinho",1,"",1,110,"Pedra":2,"Tábua":4),
+    recipe!("Farinha",4,"Moinho",0,50,"Trigo":2),
+    recipe!("Forno",1,"",1,65,"Argila":3,"Lenha":1),
+    recipe!("Pão",6,"Forno",0,45,"Farinha":2,"Água":1,"Lenha":1),
+    recipe!("Curral",1,"",1,100,"Tábua":6,"Fibra":2),
+    recipe!("Rebanho",1,"Curral",0,180,"Animal":2,"Trigo":2),
+    recipe!("Carvão",3,"Forno",2,80,"Tora":1),
+    recipe!("Ferro",3,"Fornalha",2,90,"Minério":2,"Carvão":1),
+    recipe!("Enxada",1,"Fornalha",2,60,"Ferro":1,"Tábua":1),
+    recipe!("Tijolo",6,"Forno",1,60,"Argila":2,"Carvão":1),
+    recipe!("Mercado",1,"Celeiro",5,150,"Tijolo":4,"Tábua":4),
+    recipe!("Carroça",1,"Mercado",1,110,"Ferro":1,"Tábua":3),
+    recipe!("Conselho",1,"Mercado",5,160,"Tijolo":4,"Pão":2),
+    recipe!("Ponte",1,"Conselho",3,180,"Tábua":6,"Ferro":1),
+    recipe!("Biblioteca",1,"Conselho",4,200,"Tijolo":6,"Tábua":3),
+    recipe!("Aço",4,"Fornalha",2,100,"Ferro":2,"Carvão":1),
+    recipe!("Engrenagem",3,"Fornalha",3,80,"Aço":1),
+    recipe!("Caldeira",1,"Biblioteca",3,130,"Aço":2,"Engrenagem":1),
+    recipe!("Vapor",4,"Caldeira",3,45,"Água":1,"Carvão":1),
+    recipe!("Motor",1,"Caldeira",3,120,"Vapor":1,"Engrenagem":2,"Aço":1),
+    recipe!("Fio",6,"Fornalha",2,65,"Cobre":1),
+    recipe!("Gerador",1,"Motor",3,140,"Fio":2,"Aço":2),
+    recipe!("Energia",16,"Gerador",3,40,"Vapor":1),
+    recipe!("Fábrica",1,"Motor",3,200,"Aço":2,"Energia":2,"Tijolo":5),
+    recipe!("Ferrovia",1,"Fábrica",3,200,"Aço":3,"Energia":2,"Engrenagem":2),
+    recipe!("Vidro",4,"Forno",2,70,"Areia":2,"Carvão":1),
+    recipe!("Laboratório",1,"Fábrica",4,160,"Vidro":2,"Energia":2,"Tijolo":4),
+    recipe!("Silício",4,"Laboratório",4,140,"Quartzo":1,"Energia":3),
+    recipe!("Circuito",4,"Fábrica",3,130,"Silício":2,"Fio":2,"Energia":2),
+    recipe!("Computador",1,"Laboratório",4,180,"Circuito":2,"Vidro":1,"Energia":1),
+    recipe!("Bateria",2,"Fábrica",3,100,"Metal":1,"Fio":1,"Energia":2),
+    recipe!("Sensor",2,"Laboratório",4,75,"Circuito":1,"Vidro":1),
+    recipe!("Irrigação",1,"Computador",3,120,"Sensor":1,"Bateria":1,"Fio":1),
+    recipe!("Medicamento",4,"Laboratório",4,110,"Erva":2,"Energia":1,"Água":1),
+    recipe!("Hospital",1,"Computador",4,150,"Medicamento":1,"Tijolo":6,"Energia":2),
+    recipe!("Alumínio",4,"Fábrica",2,130,"Bauxita":2,"Energia":3),
+    recipe!("Liga",4,"Fábrica",3,140,"Alumínio":2,"Aço":1,"Energia":2),
+    recipe!("Propelente",4,"Laboratório",4,150,"Água":3,"Energia":5),
+    recipe!("Navegação",1,"Computador",4,150,"Circuito":2,"Sensor":1,"Bateria":1),
+    recipe!("Plataforma",1,"Fábrica",3,180,"Tijolo":8,"Liga":2),
+    recipe!("Foguete",1,"Plataforma",3,240,"Liga":3,"Navegação":1,"Propelente":3),
+    recipe!("Módulo",1,"Fábrica",3,190,"Liga":2,"Bateria":2,"Semente":2,"Água":2),
+    recipe!("Em órbita",1,"Plataforma",4,160,"Foguete":1,"Módulo":1,"Pão":4),
+    recipe!("Base lunar",1,"Computador",4,160,"Em órbita":1,"Energia":3),
+];
+const MILESTONES: &[&[&str]] = &[
+    &["Celeiro", "Moinho", "Forno", "Curral", "Rebanho", "Enxada"],
+    &["Mercado", "Carroça", "Conselho", "Ponte", "Biblioteca"],
+    &["Caldeira", "Motor", "Gerador", "Fábrica", "Ferrovia"],
+    &["Laboratório", "Computador", "Irrigação", "Hospital"],
+    &["Plataforma", "Foguete", "Módulo", "Em órbita", "Base lunar"],
+];
+fn recipe(item: &str) -> Option<&'static Recipe> {
+    BOOK.iter().find(|r| r.item == item)
+}
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Village {
+    era: usize,
+    stock: BTreeMap<String, u32>,
+    learned: BTreeSet<String>,
+    built: BTreeSet<String>,
+    job: Option<Job>,
+    pub harvests: u32,
+    crops: u32,
+    deliveries: u32,
+    status: String,
+    history: VecDeque<String>,
+    last: usize,
+    bridge: Option<usize>,
+    colony: Option<Colony>,
+    herd: u32,
+    families: Vec<Family>,
+    trades: u32,
+    tax: u32,
+}
+#[derive(Serialize, Deserialize)]
+struct Family {
+    parents: [usize; 2],
+    born: usize,
+    adult: bool,
+}
+#[derive(Serialize, Deserialize)]
+struct Job {
+    item: String,
+    worker: usize,
+    due: usize,
+}
+#[derive(Serialize, Deserialize)]
+struct Colony {
+    water: u32,
+    air: u32,
+    food: u32,
+    power: u32,
+    days: u32,
+}
+#[derive(Default, Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct Citizen {
+    pub harvests: u32,
+    pub discoveries: BTreeSet<String>,
+    pub parents: Vec<String>,
+    pub work: u32,
+}
+impl Village {
+    fn qty(&self, k: &str) -> u32 {
+        self.stock.get(k).copied().unwrap_or(0)
+    }
+    fn put(&mut self, k: &str, n: u32) {
+        let v = self.stock.entry(k.into()).or_default();
+        *v = v.saturating_add(n)
+    }
+    fn take(&mut self, k: &str, n: u32) -> bool {
+        if self.qty(k) < n {
+            return false;
+        }
+        if n > 0 {
+            *self.stock.get_mut(k).unwrap() -= n;
+        }
+        true
+    }
+    fn record(&mut self, t: usize, msg: String) {
+        self.last = t;
+        if self.history.len() >= 12 {
+            self.history.pop_front();
+        }
+        self.history
+            .push_back(format!("Dia {} · {msg}", t / 1440 + 1));
+    }
+    fn need(&self, item: &str) -> String {
+        if let Some(r) = recipe(item) {
+            if !r.station.is_empty() && self.qty(r.station) == 0 {
+                return self.need(r.station);
+            }
+            for &(k, n) in r.inputs {
+                if self.qty(k) < n {
+                    return self.need(k);
+                }
+            }
+        }
+        item.into()
+    }
+    fn objective(&self, pop: u32) -> Option<&str> {
+        if self.qty("Forno") > 0 && self.qty("Moinho") > 0 && self.qty("Pão") < 2 * pop + 4 {
+            return Some("Pão");
+        }
+        if self.qty("Hospital") > 0 && self.qty("Medicamento") == 0 {
+            return Some("Medicamento");
+        }
+        if self.qty("Gerador") > 0 && self.qty("Energia") < 5 {
+            return Some("Energia");
+        }
+        if self.herd > 0 && self.qty("Trigo") < 2 {
+            return Some("Trigo");
+        }
+        if self.era == 0 && self.crops < 3 && self.qty("Rebanho") > 0 {
+            return Some("Trigo");
+        }
+        MILESTONES
+            .get(self.era)?
+            .iter()
+            .copied()
+            .find(|k| !self.built.contains(*k))
+    }
+    fn finish(&mut self, t: usize, people: &mut [Person]) {
+        let Some(j) = self.job.take() else { return };
+        let Some(r) = recipe(&j.item) else { return };
+        if people.get(j.worker).is_none_or(|a| a.hp <= 0) {
+            for &(k, n) in r.inputs {
+                self.put(k, n)
+            }
+            self.status = "Trabalho interrompido · materiais devolvidos".into();
+            return;
+        }
+        if t < j.due {
+            self.job = Some(j);
+            return;
+        }
+        let a = &mut people[j.worker];
+        a.citizen.work += 1;
+        a.citizen.discoveries.insert(j.item.clone());
+        self.put(r.item, r.amount);
+        if r.item == "Tábua" {
+            self.put("Lasca", 1)
+        }
+        if r.item == "Trigo" {
+            self.crops += 1
+        }
+        if r.item == "Rebanho" {
+            self.herd = 2
+        }
+        if r.item == "Base lunar" {
+            self.colony = Some(Colony {
+                water: 4,
+                air: 4,
+                food: 4,
+                power: 4,
+                days: 0,
+            })
+        }
+        self.built.insert(j.item.clone());
+        if self.learned.insert(j.item.clone()) {
+            a.note(t, &format!("Ensinei ao vale a produzir {}.", j.item));
+            self.record(t, format!("{} desenvolveu {}", a.name, j.item));
+        }
+    }
+}
+
+impl Land {
+    fn gather_for_vale(&mut self, k: &str, i: usize) -> bool {
+        let a = &mut self.people[i];
+        let steps = walk_steps(a.pos, &self.tiles);
+        let nearest = |kind: u8| {
+            self.tiles
+                .iter()
+                .enumerate()
+                .filter(|(p, v)| **v == kind && steps[*p] != u16::MAX)
+                .min_by_key(|(p, _)| steps[*p])
+                .map(|(p, _)| p)
+        };
+        let mut count = 1;
+        match k {
+            "Animal" => {
+                let Some(p) = self
+                    .animals
+                    .iter_mut()
+                    .skip(1)
+                    .find(|p| **p < 4096 && steps[**p] != u16::MAX)
+                else {
+                    return false;
+                };
+                *p = 4096;
+            }
+            "Água" | "Argila" | "Areia" => {
+                if !self
+                    .tiles
+                    .iter()
+                    .enumerate()
+                    .any(|(p, &v)| v == 1 && adjacent(p).any(|q| steps[q] != u16::MAX))
+                {
+                    return false;
+                }
+                count = 4;
+            }
+            "Tora" | "Lenha" => {
+                let Some(p) = nearest(3) else { return false };
+                self.tiles[p] = 0;
+                self.village.put("Tora", 2);
+                self.village.put("Lenha", 1);
+                count = 0;
+            }
+            "Fibra" | "Erva" | "Fruta" => {
+                let Some(p) = nearest(if k == "Fruta" { 2 } else { 5 }) else {
+                    return false;
+                };
+                self.tiles[p] = 0;
+            }
+            "Pedra" | "Minério" | "Cobre" | "Quartzo" | "Bauxita" => {
+                let Some(p) = nearest(4).or_else(|| nearest(cave::ORE)) else {
+                    return false;
+                };
+                self.tiles[p] = if self.tiles[p] == 4 { 0 } else { cave::FLOOR };
+                count = 4;
+            }
+            _ => return false,
+        }
+        a.energy = (a.energy - 2).max(0);
+        a.citizen.work += 1;
+        self.village.put(k, count);
+        self.village.status = format!("{} · coleta de {k}", a.name);
+        true
+    }
+    fn ecology(&mut self) {
+        let t = self.tick;
+        if !t.is_multiple_of(120) {
+            return;
+        }
+        let claims = self.holds();
+        for (kind, cap) in [(2, 110), (3, 420), (5, 110)] {
+            if self.tiles.iter().filter(|&&v| v == kind).count() >= cap {
+                continue;
+            }
+            let start = (t / 120 * 137 + self.seed as usize + kind as usize * 421) % 4096;
+            if let Some(p) = (0..96).map(|i| (start + i * 37) % 4096).find(|&p| {
+                self.tiles[p] == 0
+                    && !self
+                        .people
+                        .iter()
+                        .any(|a| a.pos == p || a.life.plot == Some(p))
+                    && !projects::tile_taken(&self.tiles, &claims, p)
+            }) {
+                self.tiles[p] = kind;
+            }
+        }
+    }
+    pub(super) fn settlement(&mut self) {
+        let t = self.tick;
+        self.ecology();
+        if !t.is_multiple_of(10) {
+            return;
+        }
+        self.village.finish(t, &mut self.people);
+        let members: Vec<usize> = self
+            .people
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| a.hp > 0 && a.home.is_some())
+            .map(|(i, _)| i)
+            .collect();
+        let pop = members.len() as u32;
+        if pop == 0 {
+            self.village.status = "Aguardando moradia habitada".into();
+            return;
+        }
+        let v = &mut self.village;
+        v.harvests = self.people.iter().map(|a| a.citizen.harvests).sum();
+        if members.iter().any(|&i| self.people[i].furnace.is_some()) {
+            v.stock.insert("Fornalha".into(), 1);
+        }
+        if t.is_multiple_of(1440)
+            && pop < 3
+            && self.people.len() < super::super::MAX_PEOPLE / 2
+            && members.iter().any(|&i| self.people[i].stage() >= 1)
+        {
+            let name = format!("Migrante {}", self.people.len() + 1);
+            v.record(t, format!("{name} chegou ao vale"));
+            self.add(&name, pop as usize % 3, pop as usize % 4);
+            return;
+        }
+        if pop < 3 {
+            v.status = "Reunir 3 moradores com abrigo · uma casa atrai migrantes".into();
+            return;
+        }
+        if !members
+            .iter()
+            .any(|&i| self.people[i].axe && self.people[i].has("Picareta"))
+        {
+            v.status = "Faltam machado e picareta".into();
+            return;
+        }
+        for &i in &members {
+            let a = &mut self.people[i];
+            if a.hunger >= 65 && v.take("Pão", 1) {
+                a.hunger = (a.hunger - 35).max(0);
+                v.deliveries += 1
+            }
+            if a.sick && v.qty("Hospital") > 0 && v.take("Medicamento", 1) {
+                a.sick = false;
+                a.life.wound = 0;
+                a.note(t, "Recebi tratamento no hospital.")
+            }
+            if t.is_multiple_of(720)
+                && v.qty("Mercado") > 0
+                && a.coins > 0
+                && a.bag[0] < 3
+                && v.qty("Pão") > pop * 2
+                && v.take("Pão", 1)
+            {
+                a.coins -= 1;
+                v.tax += 1;
+                v.trades += 1;
+                a.hunger = (a.hunger - 25).max(0);
+            }
+        }
+        if t.is_multiple_of(1440) {
+            if v.herd > 0 && v.take("Trigo", 1) {
+                v.herd = (v.herd + 1).min(12);
+                v.put("Leite", v.herd / 2);
+            } else if v.herd > 0 {
+                v.herd -= 1;
+            }
+            for &i in &members {
+                let a = &mut self.people[i];
+                if a.hunger >= 20 && v.take("Leite", 1) {
+                    a.hunger -= 20
+                }
+                if v.qty("Biblioteca") > 0 {
+                    a.citizen.discoveries.extend(v.learned.iter().cloned())
+                }
+            }
+            if let Some(c) = &mut v.colony {
+                // A solar day charges the battery. Ice extraction, air recycling and the greenhouse each draw one unit.
+                c.power = (c.power + 3).min(8);
+                if c.power >= 3 && c.water > 0 && c.air > 0 && c.food > 0 {
+                    c.power -= 3;
+                    c.water = (c.water + 2).min(10) - 2;
+                    c.air = (c.air + 1).min(10) - 1;
+                    c.food = (c.food + 1).min(10) - 1;
+                    c.days += 1;
+                }
+            }
+            if v.era >= 1
+                && self.people.len() + v.families.iter().filter(|f| !f.adult).count()
+                    < super::super::MAX_PEOPLE / 2
+            {
+                let pair = members
+                    .iter()
+                    .copied()
+                    .filter(|&i| {
+                        self.people[i].citizen.parents.is_empty()
+                            && !v.families.iter().any(|f| f.parents.contains(&i))
+                    })
+                    .take(2)
+                    .collect::<Vec<_>>();
+                if pair.len() == 2 && v.qty("Pão") >= 2 * pop + 2 && v.take("Pão", 2) {
+                    v.families.push(Family {
+                        parents: [pair[0], pair[1]],
+                        born: t,
+                        adult: false,
+                    });
+                    v.record(
+                        t,
+                        format!(
+                            "Nasceu uma criança de {} e {}",
+                            self.people[pair[0]].name, self.people[pair[1]].name
+                        ),
+                    );
+                }
+            }
+            if let Some(f) = v
+                .families
+                .iter_mut()
+                .find(|f| !f.adult && t >= f.born + 18 * 365 * 1440)
+                && self.people.len() < super::super::MAX_PEOPLE / 2
+            {
+                f.adult = true;
+                let [x, y] = f.parents;
+                let names = vec![self.people[x].name.clone(), self.people[y].name.clone()];
+                let profile = self.people[x].profile;
+                let look = self.people[y].look;
+                self.add(
+                    &format!("Descendente {}", self.people.len() + 1),
+                    profile,
+                    look,
+                );
+                self.people.last_mut().unwrap().citizen.parents = names;
+                return;
+            }
+        }
+        if v.qty("Ponte") > 0 && v.bridge.is_none() {
+            let row = 32 * 64;
+            for p in row..row + 64 {
+                if self.tiles[p] == 1 {
+                    self.tiles[p] = 0;
+                    v.bridge = Some(p)
+                }
+            }
+        }
+        if v.job.is_some() {
+            return;
+        }
+        let Some(target) = v.objective(pop).map(str::to_owned) else {
+            if v.era == 0 && (v.herd == 0 || v.crops < 3 || v.qty("Pão") < 2 * pop) {
+                v.status = "Consolidar rebanho, três safras e reserva de pão".into();
+                return;
+            }
+            if v.era == 4 && v.colony.as_ref().is_none_or(|c| c.days < 3) {
+                v.status = "Validando três dias de autonomia lunar".into();
+                return;
+            }
+            if v.era < 5 {
+                v.era += 1;
+                v.record(t, format!("Início da era {}", ERAS[v.era]));
+                for &i in &members {
+                    self.people[i].note(t, &format!("O vale entrou na era {}.", ERAS[v.era]))
+                }
+            }
+            v.status = "Mantendo reservas e serviços".into();
+            return;
+        };
+        let k = v.need(&target);
+        let r = recipe(&k);
+        let role = r.map_or(
+            match k.as_str() {
+                "Tora" | "Lenha" => 1,
+                "Minério" | "Pedra" | "Quartzo" | "Cobre" | "Bauxita" => 2,
+                _ => 0,
+            },
+            |r| r.role,
+        );
+        let Some(i) = members
+            .iter()
+            .copied()
+            .filter(|&i| {
+                let a = &self.people[i];
+                a.energy >= 25 && a.hunger < 70 && a.thirst < 70 && !a.sick
+            })
+            .min_by_key(|&i| (i % 6 != role, self.people[i].citizen.work))
+        else {
+            v.status = "Equipe em recuperação".into();
+            return;
+        };
+        if let Some(r) = r {
+            for &(name, n) in r.inputs {
+                v.take(name, n);
+            }
+            let mut time = r.cycles;
+            if i % 6 == role {
+                time = time * 4 / 5
+            }
+            if k == "Trigo" && v.qty("Enxada") > 0 {
+                time = time * 3 / 4
+            }
+            if k == "Trigo" && v.qty("Irrigação") > 0 && v.take("Energia", 1) {
+                time /= 2
+            }
+            if k == "Tábua" && v.qty("Fábrica") > 0 && v.take("Energia", 1) {
+                time = 4
+            }
+            let a = &mut self.people[i];
+            a.energy -= 2;
+            v.status = format!("{} · {} para {}", a.name, k, target);
+            v.job = Some(Job {
+                item: k,
+                worker: i,
+                due: t + time,
+            });
+        } else if !self.gather_for_vale(&k, i) {
+            self.village.status = format!("Falta {k} para {target}");
+        }
+    }
+    pub fn civilization(&self) -> serde_json::Value {
+        let v = &self.village;
+        let current = MILESTONES.get(v.era).copied().unwrap_or(&[]);
+        serde_json::json!({
+            "era":ERAS[v.era],"next":ERAS.get(v.era+1),"stock":v.stock,"status":v.status,
+            "remaining":current.iter().filter(|k|!v.built.contains(**k)).collect::<Vec<_>>(),
+            "members":self.people.iter().filter(|a|a.hp>0 && a.home.is_some()).count(),
+            "harvests":v.harvests,"crops":v.crops,"herd":v.herd,"history":v.history,
+            "knowledge":v.learned.len(),"families":v.families.len(),"colony":v.colony,
+            "trades":v.trades,"tax":v.tax,"deliveries":v.deliveries,"last":v.last,
+            "roles":self.people.iter().enumerate().filter(|(_,a)|a.hp>0 && a.home.is_some()).map(|(i,a)|format!("{} · {}",a.name,ROLES[i%6])).collect::<Vec<_>>()
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn village() -> Land {
+        let mut w = Land::new(518, false);
+        for n in ["Ana", "Bia", "Lia"] {
+            w.add(n, 0, 0);
+            let a = w.people.last_mut().unwrap();
+            a.home = Some(a.pos);
+            a.axe = true;
+            a.tools.push("Picareta".into());
+        }
+        w.people[0].furnace = Some(111);
+        w
+    }
+    #[test]
+    fn stock_survives_restart_and_interruption() {
+        let mut w = village();
+        w.village.put("Tora", 1);
+        w.tick = 10;
+        w.settlement();
+        assert_eq!(w.village.qty("Tora"), 0);
+        let mut w: Land = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
+        let i = w.village.job.as_ref().unwrap().worker;
+        w.people[i].hp = 0;
+        w.tick = 20;
+        w.settlement();
+        assert_eq!(w.village.qty("Tora"), 1);
+        assert_eq!(w.village.qty("Tábua"), 0);
+        w.tick = 30;
+        w.settlement();
+        assert_eq!(w.village.qty("Tora"), 1);
+    }
+    #[test]
+    fn previous_saves_start_without_shared_goods() {
+        let mut value = serde_json::to_value(village()).unwrap();
+        value.as_object_mut().unwrap().remove("village");
+        for a in value["people"].as_array_mut().unwrap() {
+            a.as_object_mut().unwrap().remove("citizen");
+        }
+        let w: Land = serde_json::from_value(value).unwrap();
+        assert_eq!(w.village.era, 0);
+        assert!(w.village.stock.is_empty());
+    }
+    #[test]
+    fn production_chain_reaches_moon() {
+        let mut w = village();
+        for t in (10..=60000).step_by(10) {
+            w.tick = t;
+            for a in &mut w.people {
+                a.energy = 90;
+            }
+            w.settlement();
+            if w.village.era == 5 {
+                break;
+            }
+        }
+        assert_eq!(w.village.era, 5, "{}", w.civilization());
+        assert!(w.village.bridge.is_some());
+        assert!(w.village.crops >= 3);
+        assert!(w.village.colony.as_ref().unwrap().days >= 3);
+        assert_eq!(w.village.qty("Foguete"), 0);
+        assert_eq!(w.village.qty("Em órbita"), 0);
+    }
+    #[test]
+    fn no_automatic_era_with_time_alone() {
+        let mut w = Land::new(519, false);
+        w.tick = 144000;
+        w.settlement();
+        assert_eq!(w.village.era, 0);
+        assert!(w.village.stock.is_empty());
+    }
+}

@@ -118,6 +118,12 @@ pub fn motive(a: &Person) -> String {
         | "Indo à água subterrânea"
         | "Bebendo água da caverna" => "Usa os recursos finitos da caverna".into(),
         "Erguendo abrigo" | "Buscando clareira" => "Precisa de proteção para descansar".into(),
+        "Indo desmontar a cabana" | "Desmontando cabana" => {
+            "Vai desmontar a cabana antiga e guardar a madeira e a fibra".into()
+        }
+        "Bolsa cheia para desmontar" => {
+            "Precisa de espaço na bolsa para guardar o que sair da cabana".into()
+        }
         "Montando fogueira" | "Levando pedras ao abrigo" => "Monta a fogueira com pedras".into(),
         "Montando lareira" | "Levando pedras à casa" => "Monta a lareira da casa".into(),
         "Acendendo fogueira" | "Acendendo lareira" | "Levando lenha ao abrigo" => {

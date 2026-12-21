@@ -6,7 +6,9 @@ impl Person {
     pub fn talk(&mut self, msg: &str, t: usize) {
         let folded = fold(msg);
         let previous = self.last_user_text();
-        let reply = self.creation_request(msg).or_else(|| self.recognize(msg))
+        let reply = self
+            .creation_request(msg)
+            .or_else(|| self.recognize(msg))
             .unwrap_or_else(|| self.answer(&folded, previous.as_deref(), t));
         self.chat.push_front(format!(
             "{:02}:{:02}  Você  ·  {msg}\n{}  ·  IA local  ·  {reply}",
@@ -14,7 +16,9 @@ impl Person {
             t % 60,
             self.name
         ));
-        if self.chat.len() > 24 && let Some(old) = self.chat.pop_back() {
+        if self.chat.len() > 24
+            && let Some(old) = self.chat.pop_back()
+        {
             self.life.archive.push_front(old);
             self.life.archive.truncate(200);
         }
@@ -39,6 +43,9 @@ impl Person {
         }
         self.apply_advice(&ask, s, t);
 
+        if wants_dismantle(s) {
+            return self.reply_dismantle();
+        }
         if ask.cave {
             return self.reply_cave(s);
         }
@@ -575,6 +582,18 @@ impl Person {
         }
     }
 
+    fn reply_dismantle(&self) -> String {
+        if !self.skill {
+            "Ainda não sei desmontar uma cabana. Preciso entender as amarras primeiro.".into()
+        } else if self.stage() >= 1 {
+            "Consigo desmontar a cabana antiga. Se ela ainda estiver de pé, guardo 2 toras e 1 fibra.".into()
+        } else if self.home.is_some() {
+            "A cabana ainda é meu abrigo. A cabana antiga só sai se houver outra de pé.".into()
+        } else {
+            "Consigo desmontar uma cabana antiga e guardar 2 toras e 1 fibra, se ela ainda estiver de pé.".into()
+        }
+    }
+
     fn reply_shelter(&self) -> String {
         if self.stage() >= 1 {
             "Já tenho uma casa de madeira, melhor que a cabana.".into()
@@ -688,6 +707,56 @@ impl Person {
     }
 
     fn reply_people(&self) -> String {
+        if !self.company.is_empty() {
+            let names: Vec<String> = self
+                .company
+                .iter()
+                .filter_map(|p| p.get("nome").and_then(|v| v.as_str()).map(str::to_string))
+                .collect();
+            let known: Vec<String> = self
+                .company
+                .iter()
+                .filter(|p| p.get("conhecido").and_then(|v| v.as_bool()).unwrap_or(false))
+                .filter_map(|p| {
+                    let name = p.get("nome")?.as_str()?;
+                    let cell = p.get("setor").and_then(|v| v.as_str()).unwrap_or("?");
+                    let n = p.get("encontros").and_then(|v| v.as_u64()).unwrap_or(0);
+                    Some(format!("{name} no setor {cell}, {n} encontro(s)"))
+                })
+                .collect();
+            let near = self.company.iter().any(|p| {
+                p.get("perto").and_then(|v| v.as_bool()).unwrap_or(false)
+                    || p.get("avistado").and_then(|v| v.as_bool()).unwrap_or(false)
+            });
+            let caution = self.traits[4];
+            let social = self.life.identity.points[8];
+            let stance = if !self.life.partners.is_empty() {
+                format!(
+                    "Tenho parceria com {}.",
+                    join_pt(&self.life.partners)
+                )
+            } else if caution >= 2 && social <= 2 {
+                "Ainda meço se vale a pena me aproximar. Uma aliança pode ajudar, mas também pode me distrair ou me colocar em risco.".into()
+            } else if social >= 3 {
+                "Uma parceria pode render troca, ensino e ajuda no trabalho, se a confiança crescer.".into()
+            } else {
+                "Posso ganhar com uma aliança, mas ainda observo o jeito de cada um.".into()
+            };
+            let seen = if known.is_empty() {
+                format!(
+                    "Há outro habitante no vale: {}.",
+                    join_pt(&names)
+                )
+            } else {
+                format!("Já cruzei com {}.", join_pt(&known))
+            };
+            let place = if near {
+                "Alguém está perto o bastante para eu notar."
+            } else {
+                "Agora não estou lado a lado com essa pessoa."
+            };
+            return format!("{seen} {place} {stance}");
+        }
         if let Some(teacher) = &self.life.teacher {
             return format!("Aprendi as amarras com {teacher}.");
         }
@@ -978,6 +1047,17 @@ impl Ask {
                     "relacao",
                     "conhece alguem",
                     "pessoas",
+                    "pessoa",
+                    "alianca",
+                    "ajudar",
+                    "ajuda",
+                    "sozinho",
+                    "desconfi",
+                    "gostou",
+                    "chama",
+                    "chame",
+                    "habitante",
+                    "alguem",
                 ],
             ),
             carpentry: has_any(s, &["tabua", "carpint", "tora", "cabo"]),
@@ -1114,6 +1194,14 @@ impl Ask {
             self.advice_mine |= prev.advice_mine;
         }
     }
+}
+
+pub(super) fn wants_dismantle(text: &str) -> bool {
+    let s = fold(text);
+    s.contains("desmont")
+        || s.contains("desmanch")
+        || s.contains("cabana antiga")
+        || (s.contains("reaproveit") && (s.contains("cabana") || s.contains("abrigo")))
 }
 
 pub(super) fn fold(s: &str) -> String {
@@ -1282,11 +1370,46 @@ mod tests {
     }
 
     #[test]
+    fn dismantle_question_is_not_just_shelter() {
+        let mut a = person();
+        a.skill = true;
+        a.home = Some(12);
+        a.business.sites.push(12);
+        a.talk(
+            "vc consegue desmontar sua cabana antiga e reaproveita recursos?",
+            11,
+        );
+        assert!(a.chat[0].contains("desmontar"), "{}", a.chat[0]);
+        assert!(a.chat[0].contains("2 toras"), "{}", a.chat[0]);
+        assert!(!a.chat[0].contains("melhor que a cabana"), "{}", a.chat[0]);
+    }
+
+    #[test]
     fn money_question_explains_minting() {
         let mut a = person();
         a.talk("De onde vêm as moedas?", 9);
         assert!(
             a.chat[0].contains("fornalha") || a.chat[0].contains("cunh"),
+            "{}",
+            a.chat[0]
+        );
+    }
+
+    #[test]
+    fn people_question_uses_valley_company() {
+        let mut a = person();
+        a.company = vec![serde_json::json!({
+            "nome":"Zé",
+            "setor":"d6",
+            "conhecido":true,
+            "encontros":1,
+            "perto":false,
+            "avistado":false
+        })];
+        a.talk("pq nao chama ele pra te ajudar?", 11);
+        assert!(a.chat[0].contains("Zé"), "{}", a.chat[0]);
+        assert!(
+            a.chat[0].contains("aliança") || a.chat[0].contains("parceria") || a.chat[0].contains("desconfi") || a.chat[0].contains("aproximar"),
             "{}",
             a.chat[0]
         );

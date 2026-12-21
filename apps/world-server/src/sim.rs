@@ -1,20 +1,25 @@
 pub(crate) mod atlas;
 mod cave;
+mod civilization;
 mod economy;
 use economy::{settle_purse, trade};
 mod actions;
 mod cognition;
 mod conversation;
-mod memory;
+mod creations;
 pub mod life;
+mod memory;
 mod navigation;
 mod projects;
 use bevy_ecs::prelude::*;
+use creations::{Creation, Design};
 use navigation::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 #[derive(Clone, Serialize, Deserialize, Default, Debug)]
 pub struct Person {
+    #[serde(default)]
+    pub citizen: civilization::Citizen,
     #[serde(default)]
     pub life: life::Life,
     pub name: String,
@@ -97,6 +102,8 @@ pub struct Person {
     #[serde(default)]
     pub minted: u32,
     #[serde(default)]
+    pub dismantle: Option<usize>,
+    #[serde(default)]
     pub cave_seen: bool,
     #[serde(default)]
     pub seek: String,
@@ -109,9 +116,13 @@ pub struct Person {
     tries: u8,
     #[serde(skip, default)]
     pub claims: Vec<(usize, u8)>,
+    #[serde(skip, default)]
+    pub company: Vec<serde_json::Value>,
 }
 #[derive(Resource, Serialize, Deserialize)]
 pub struct Land {
+    #[serde(default)]
+    pub village: civilization::Village,
     pub tick: usize,
     pub tiles: Vec<u8>,
     pub people: Vec<Person>,
@@ -149,6 +160,7 @@ impl Land {
             });
         }
         let mut w = Land {
+            village: Default::default(),
             tick: 0,
             tiles,
             people: vec![],
@@ -289,6 +301,7 @@ impl Land {
                 projects::sale(b, a, t);
             }
         }
+        self.settlement();
         self.sync_buildings();
     }
     fn guide_seeks(&mut self) {
@@ -326,6 +339,45 @@ impl Land {
             }
         }
     }
+    pub fn old_cabin(&self, i: usize) -> Option<usize> {
+        let home = self.people.get(i)?.home;
+        let pos = self.people[i].pos;
+        (0..self.tiles.len().min(4096))
+            .filter(|&p| self.tiles[p] == 6 && home != Some(p))
+            .filter(|&p| self.people.iter().all(|a| a.hp <= 0 || a.home != Some(p)))
+            .min_by_key(|&p| distance(p, pos))
+    }
+    pub fn advise_dismantle(&mut self, i: usize, text: &str) {
+        if !conversation::wants_dismantle(text) {
+            return;
+        }
+        let cabin = self.old_cabin(i);
+        let tick = self.tick;
+        let a = &mut self.people[i];
+        let reply = if !a.skill {
+            "Ainda não sei desmontar uma cabana. Preciso entender as amarras primeiro.".into()
+        } else if let Some(site) = cabin {
+            a.dismantle = Some(site);
+            a.target = Some(site);
+            format!(
+                "Consigo. A cabana antiga está em {}. Vou até lá, desmontar e guardar 2 toras e 1 fibra.",
+                atlas::pos_name(site)
+            )
+        } else if a.stage() >= 1 {
+            "A cabana antiga já virou esta casa de madeira. Não sobrou outra cabana para desmontar."
+                .into()
+        } else if a.home.is_some() {
+            "A cabana ainda é meu abrigo. Se eu desmontar, fico sem casa.".into()
+        } else {
+            "Não há cabana antiga para desmontar.".into()
+        };
+        if let Some(entry) = a.chat.front_mut()
+            && let Some((head, _)) = entry.split_once('\n')
+        {
+            *entry = format!("{head}\n{}  ·  IA local  ·  {reply}", a.name);
+        }
+        a.note(tick, "Recebi o pedido de desmontar a cabana antiga.");
+    }
     pub fn advise_seek(&mut self, i: usize, text: &str) {
         let folded = text.to_lowercase();
         let going = [
@@ -341,6 +393,12 @@ impl Land {
             "celula",
             "vá ao",
             "va ao",
+            "chama",
+            "chame",
+            "chamar",
+            "pedir ajuda",
+            "peça ajuda",
+            "peca ajuda",
         ]
         .iter()
         .any(|k| folded.contains(k));
@@ -354,10 +412,19 @@ impl Land {
             .filter(|(j, p)| *j != i && p.hp > 0)
             .map(|(_, p)| p.name.clone())
             .collect();
-        let person = &mut self.people[i];
-        if let Some(name) = others
-            .into_iter()
+        let named = others
+            .iter()
             .find(|name| folded.contains(&name.to_lowercase()))
+            .cloned()
+            .or_else(|| {
+                (others.len() == 1
+                    && ["chama", "chame", "chamar", "ajuda", "ele", "ela"]
+                        .iter()
+                        .any(|k| folded.contains(k)))
+                .then(|| others[0].clone())
+            });
+        let person = &mut self.people[i];
+        if let Some(name) = named
         {
             person.seek = name;
             person.seek_cell = None;
@@ -396,6 +463,49 @@ impl Land {
                 })
             })
             .collect()
+    }
+    pub fn company(&self, i: usize) -> Vec<serde_json::Value> {
+        let Some(me) = self.people.get(i) else {
+            return Vec::new();
+        };
+        let sight = 8 + me.life.identity.points[11] as usize;
+        self.people
+            .iter()
+            .enumerate()
+            .filter(|(j, other)| *j != i && other.hp > 0)
+            .map(|(_, other)| {
+                let dist = distance(me.pos, other.pos);
+                serde_json::json!({
+                    "nome": other.name,
+                    "setor": atlas::pos_name(other.pos),
+                    "distancia": dist,
+                    "perto": dist <= 2,
+                    "avistado": dist <= sight,
+                    "conhecido": me.ties.contains_key(&other.name),
+                    "encontros": me.ties.get(&other.name).copied().unwrap_or(0),
+                    "parceiro": me.life.partners.iter().any(|n| n == &other.name),
+                    "atividade": other.action,
+                    "abrigo": other.home.is_some(),
+                })
+            })
+            .collect()
+    }
+    pub fn converse(&mut self, i: usize, text: &str) {
+        let company = self.company(i);
+        self.people[i].company = company;
+        self.people[i].talk(text, self.tick);
+    }
+    pub fn stance(&self, i: usize) -> serde_json::Value {
+        let a = &self.people[i];
+        serde_json::json!({
+            "sociabilidade": a.life.identity.points[8],
+            "empatia": a.life.identity.points[7],
+            "agressividade": a.life.identity.points[9],
+            "cautela": a.traits[4],
+            "valor": a.life.identity.value,
+            "parceiros": a.life.partners,
+            "encontros": a.ties,
+        })
     }
 }
 const RECIPES: [(&str, u8, u8, u8); 3] =
@@ -520,6 +630,8 @@ impl Person {
             self.seek_friend(t, m)
         } else if self.hunger >= 50 || (self.profile == 1 && self.bag[0] == 0) {
             self.seek(t, m, 2, "Procurando frutos", "Coletando", 5)
+        } else if self.dismantle.is_some() {
+            self.work_dismantle(t, m)
         } else if self.home.is_none() {
             if self.profile == 2 && self.bag[2] == 0 {
                 self.seek(t, m, 5, "Buscando fibras", "Coletando", 6)
@@ -597,6 +709,8 @@ impl Person {
                 .any(|(&q, &v)| v == 4 && m.get(q) == Some(&4) && distance(p, q) <= 12)
         {
             self.seek(t, m, 4, "Buscando pedras", "Coletando", 8)
+        } else if self.creation_work(t, m) {
+            return;
         } else if t < self.until && self.focus == "madeira" && self.bag[1] < 7 {
             self.seek(t, m, 3, "Buscando madeira", "Coletando", 4)
         } else if self.has("Picareta")
@@ -897,6 +1011,32 @@ impl Person {
             self.action = "Avaliando terreno".into()
         }
     }
+    fn work_dismantle(&mut self, t: usize, m: &[u8]) {
+        let Some(site) = self.dismantle.filter(|&p| p < m.len()) else {
+            self.dismantle = None;
+            return;
+        };
+        if m[site] != 6 || self.home == Some(site) {
+            self.dismantle = None;
+            self.note(t, "A cabana antiga já não está lá.");
+            return;
+        }
+        if self.bag[1] > 253 || self.bag[2] > 254 {
+            self.action = "Bolsa cheia para desmontar".into();
+            return;
+        }
+        if let Some(q) = route(self.pos, m, |q| q == site) {
+            if self.pos == site {
+                self.start("Desmontando cabana", 16)
+            } else {
+                self.pos = q;
+                self.action = "Indo desmontar a cabana".into()
+            }
+        } else {
+            self.dismantle = None;
+            self.note(t, "Não achei caminho até a cabana antiga.");
+        }
+    }
     fn start(&mut self, s: &str, d: u8) {
         self.action = s.into();
         let points = self.life.identity.points;
@@ -1163,5 +1303,103 @@ mod checks {
         trade(&mut a, &mut b, 1);
         trade(&mut a, &mut b, 1);
         assert_eq!((a.bag, b.bag), ([0, 1, 0], [1, 0, 0]));
+    }
+    #[test]
+    fn old_cabin_dismantle_recovers_materials() {
+        let mut w = Land::new(518, false);
+        w.add("Tironi", 0, 0);
+        w.tiles.fill(0);
+        w.animals = vec![4096; 25];
+        w.animal_kinds = vec![0; 25];
+        let home = 20 * 64 + 20;
+        let cabin = 20 * 64 + 24;
+        {
+            let a = &mut w.people[0];
+            a.skill = true;
+            a.home = Some(home);
+            a.business.sites.push(home);
+            a.pos = home;
+            a.hunger = 10;
+            a.thirst = 10;
+            a.energy = 90;
+            a.life.hygiene = 80;
+            a.bag = [2, 4, 2];
+            a.floor = true;
+            a.knife = true;
+            a.axe = true;
+        }
+        w.tiles[home] = 9;
+        w.tiles[cabin] = 6;
+        let ask = "vc consegue desmontar sua cabana antiga e reaproveita recursos?";
+        w.people[0].talk(ask, w.tick);
+        w.advise_dismantle(0, ask);
+        assert_eq!(w.people[0].dismantle, Some(cabin));
+        assert!(
+            w.people[0].chat[0].contains("Consigo"),
+            "{}",
+            w.people[0].chat[0]
+        );
+        assert!(
+            w.people[0].chat[0].contains("2 toras"),
+            "{}",
+            w.people[0].chat[0]
+        );
+        for _ in 0..48 {
+            w.step();
+            if w.tiles[cabin] == 0 {
+                break;
+            }
+        }
+        assert_eq!(w.tiles[cabin], 0);
+        assert_eq!(w.tiles[home], 9);
+        assert_eq!(w.people[0].bag[1], 6);
+        assert_eq!(w.people[0].bag[2], 3);
+        assert!(w.people[0].dismantle.is_none());
+        assert!(
+            w.people[0]
+                .log
+                .iter()
+                .any(|line| line.contains("Desmontei a cabana antiga")),
+            "{:?}",
+            w.people[0].log
+        );
+    }
+    #[test]
+    fn current_cabin_is_not_dismantled() {
+        let mut w = Land::new(518, false);
+        w.add("Tironi", 0, 0);
+        w.tiles.fill(0);
+        let home = 20 * 64 + 20;
+        w.people[0].skill = true;
+        w.people[0].home = Some(home);
+        w.tiles[home] = 6;
+        let ask = "desmonte sua cabana antiga";
+        w.people[0].talk(ask, w.tick);
+        w.advise_dismantle(0, ask);
+        assert!(w.people[0].dismantle.is_none());
+        assert_eq!(w.tiles[home], 6);
+        assert!(
+            w.people[0].chat[0].contains("ainda é meu abrigo"),
+            "{}",
+            w.people[0].chat[0]
+        );
+    }
+    #[test]
+    fn company_lists_the_other_inhabitant() {
+        let mut w = Land::new(518, false);
+        w.add("Tironi", 0, 0);
+        w.add("ze", 1, 1);
+        w.people[0].pos = 100;
+        w.people[1].pos = 130;
+        w.people[0].ties.insert("ze".into(), 1);
+        let company = w.company(0);
+        assert_eq!(company.len(), 1);
+        assert_eq!(company[0]["nome"], "ze");
+        assert_eq!(company[0]["conhecido"], true);
+        w.converse(0, "pq nao chama ele pra te ajudar?");
+        assert!(w.people[0].chat[0].contains("ze"), "{}", w.people[0].chat[0]);
+        w.advise_seek(0, "pq nao chama ele pra te ajudar?");
+        assert_eq!(w.people[0].seek, "ze");
+        assert_eq!(w.people[0].focus, "encontrar");
     }
 }

@@ -23,6 +23,9 @@ impl Advisor {
     pub fn can_connect(&self, key: &str) -> bool {
         self.owner.as_deref().is_none_or(|v| v == key)
     }
+    pub fn hosted(owner: String) -> Self {
+        Self::worker(Some(owner), None)
+    }
     pub fn session(owner: String, token: String) -> Self {
         Self::worker(Some(owner), Some(token))
     }
@@ -58,7 +61,8 @@ impl Advisor {
     pub fn pending(&self) -> bool {
         self.chat_pending.is_some()
     }
-    pub fn chat(&mut self, a: &Person, text: &str) {
+    pub fn chat(&mut self, w: &Land, i: usize, text: &str) {
+        let a = &w.people[i];
         if a.model.is_empty() || !self.models.contains(&a.model) {
             return;
         }
@@ -67,7 +71,13 @@ impl Advisor {
             return;
         }
         let Some(entry) = a.chat.front() else { return };
-        let task = json!({"pomar_em_crescimento":a.life.garden.is_some(),"ferido":a.life.wound>0,"clientes_presentes":a.customer,"chat":text,"model":a.model,"personalidade":a.prompt,"nome":a.name,"atividade":a.action,"motivo":a.life.cause,"saúde":a.hp,"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"saldo":a.coins,"preço":a.business.price,"frutas":a.bag[0],"madeira":a.bag[1],"fibras":a.bag[2],"pedras":a.stone,"itens":a.goods,"faca":a.knife,"machado":a.axe,"ferramentas":a.tools,"cabana":a.home.is_some(),"assoalho":a.floor,"memórias":a.log.iter().take(4).collect::<Vec<_>>(),"lembranças":a.recall(text,1),"histórico":a.chat.iter().skip(1).take(5).collect::<Vec<_>>()});
+        if entry
+            .split_once('\n')
+            .is_some_and(|(_, line)| line.contains("IA local  ·  Projeto livre"))
+        {
+            return;
+        }
+        let task = json!({"projeto_livre":a.business.idea,"criações":a.business.creations.iter().rev().take(6).collect::<Vec<_>>(),"pomar_em_crescimento":a.life.garden.is_some(),"ferido":a.life.wound>0,"clientes_presentes":a.customer,"chat":text,"model":a.model,"personalidade":a.prompt,"nome":a.name,"setor":atlas_name(a.pos),"atividade":a.action,"motivo":a.life.cause,"saúde":a.hp,"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"saldo":a.coins,"preço":a.business.price,"frutas":a.bag[0],"madeira":a.bag[1],"fibras":a.bag[2],"pedras":a.stone,"itens":a.goods,"faca":a.knife,"machado":a.axe,"ferramentas":a.tools,"cabana":a.home.is_some(),"assoalho":a.floor,"eu":w.stance(i),"outros":w.company(i),"memórias":a.log.iter().take(8).collect::<Vec<_>>(),"lembranças":a.recall(text,1),"histórico":a.chat.iter().skip(1).take(5).collect::<Vec<_>>()});
         if self.tx.try_send(task).is_ok() {
             self.chat_pending = Some((entry.clone(), a.born));
             self.status = format!("{} respondendo…", a.model);
@@ -93,10 +103,11 @@ impl Advisor {
                     self.status = "Resposta descartada · perfil alterado".into();
                     continue;
                 }
-                if let Some(answer) = result
-                    .as_str()
-                    .filter(|v| !v.trim().is_empty())
-                {
+                if a.dismantle.is_some() {
+                    self.status = "Desmonte em andamento · resposta local".into();
+                    continue;
+                }
+                if let Some(answer) = result.as_str().filter(|v| !v.trim().is_empty()) {
                     if let Some(line) = a.chat.iter_mut().find(|l| **l == entry) {
                         let question = entry.split_once('\n').map(|v| v.0).unwrap_or("");
                         *line = format!(
@@ -128,20 +139,51 @@ impl Advisor {
                 && task["model"] == w.people[i].model
                 && task["personalidade"] == w.people[i].prompt
             {
-                let a = &mut w.people[i];
                 let goal = result
                     .as_str()
-                    .or_else(|| result.get("acao").and_then(Value::as_str));
-                if let Some(
-                    goal @ ("explorar" | "minerar" | "caçar" | "madeira" | "caverna" | "construir"),
-                ) = goal
-                {
-                    if a.hp > 0 && w.tick >= a.until {
+                    .or_else(|| result.get("acao").and_then(Value::as_str))
+                    .map(str::to_string);
+                let target = result
+                    .get("alvo")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                let target_ok = target.as_ref().is_some_and(|name| {
+                    w.people.iter().enumerate().any(|(j, p)| {
+                        j != i && p.hp > 0 && p.name.eq_ignore_ascii_case(name)
+                    })
+                });
+                let tick = w.tick;
+                let a = &mut w.people[i];
+                if let Some(goal) = goal.as_deref().filter(|goal| {
+                    matches!(
+                        *goal,
+                        "explorar" | "minerar" | "caçar" | "madeira" | "caverna" | "construir"
+                            | "encontrar"
+                    )
+                }) {
+                    if a.hp > 0 && tick >= a.until {
+                        if goal == "construir"
+                            && let Some(design) = result.get("projeto")
+                        {
+                            a.propose_creation(
+                                design["nome"].as_str().unwrap_or_default(),
+                                design["descricao"].as_str().unwrap_or_default(),
+                            );
+                        }
+                        if goal == "encontrar" {
+                            if target_ok && let Some(name) = target {
+                                a.seek = name;
+                                a.seek_cell = None;
+                            } else {
+                                self.status = "Decisão encontrar sem alvo válido".into();
+                                continue;
+                            }
+                        }
                         a.focus = goal.into();
-                        a.until = w.tick + 180;
+                        a.until = tick + 180;
                         if let Some(reason) = result.get("motivo").and_then(Value::as_str) {
                             a.note(
-                                w.tick,
+                                tick,
                                 &format!(
                                     "Decidi {goal} · {}",
                                     reason.chars().take(140).collect::<String>()
@@ -163,12 +205,15 @@ impl Advisor {
         {
             let a = &w.people[i];
             if a.hp > 0 && self.models.contains(&a.model) && a.until <= w.tick {
-                let task = json!({"model":a.model,"personalidade":a.prompt,"nome":a.name,"pomar_em_crescimento":a.life.garden.is_some(),"machado":a.axe,"ferido":a.life.wound>0,"dia":w.tick/1440+1,"hora":w.tick%1440/60,"saúde":a.hp,"atividade":a.action,"lembranças":a.recall(&a.action,0),"última_prioridade":a.focus,"memórias":a.log.iter().take(8).collect::<Vec<_>>(),"abrigo":a.home.is_some(),"fornalha":a.furnace.is_some(),"combustível":a.furnace_fuel,"obras":a.business.sites.len(),"pedras":a.stone,"frutas":a.bag[0],"clientes_presentes":a.customer,"perfil":a.profile,"curiosidade":a.traits[3],"cautela":a.traits[4],"estoque":a.traits[5],"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"madeira":a.bag[1],"itens":a.goods,"ferramentas":a.tools});
+                let task = json!({"projeto_livre":a.business.idea,"criações":a.business.creations.iter().rev().take(6).collect::<Vec<_>>(),"model":a.model,"personalidade":a.prompt,"nome":a.name,"setor":atlas_name(a.pos),"pomar_em_crescimento":a.life.garden.is_some(),"machado":a.axe,"ferido":a.life.wound>0,"dia":w.tick/1440+1,"hora":w.tick%1440/60,"saúde":a.hp,"atividade":a.action,"lembranças":a.recall(&a.action,0),"última_prioridade":a.focus,"memórias":a.log.iter().take(8).collect::<Vec<_>>(),"abrigo":a.home.is_some(),"fornalha":a.furnace.is_some(),"combustível":a.furnace_fuel,"obras":a.business.sites.len(),"pedras":a.stone,"frutas":a.bag[0],"clientes_presentes":a.customer,"perfil":a.profile,"curiosidade":a.traits[3],"cautela":a.traits[4],"estoque":a.traits[5],"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"madeira":a.bag[1],"itens":a.goods,"ferramentas":a.tools,"eu":w.stance(i),"outros":w.company(i)});
                 let _ = self.tx.try_send(task);
                 self.next = Instant::now() + Duration::from_secs(60);
             }
         }
     }
+}
+fn atlas_name(pos: usize) -> String {
+    crate::sim::atlas::pos_name(pos)
 }
 fn call(task: &Value, token: Option<&str>) -> Option<Value> {
     let mut cmd = Command::new(if cfg!(windows) { "python" } else { "python3" });
@@ -182,6 +227,7 @@ fn call(task: &Value, token: Option<&str>) -> Option<Value> {
     }
     let mut child = cmd
         .arg("scripts/advisor.py")
+        .env_remove("NEXORIA_AI_CODE")
         .env_remove("NEXORIA_OWNER")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -230,11 +276,11 @@ mod tests {
             (json!("Resposta de teste"), "gpt-4.1"),
             (json!({"http":429}), "IA local"),
         ] {
-            let a = &mut world.people[0];
-            a.talk("Como está?", 1);
-            advisor.chat(a, "Como está?");
+            world.people[0].talk("Como está?", 1);
+            advisor.chat(&world, 0, "Como está?");
             let task = jobs.try_recv().unwrap();
             assert_eq!(task["model"], "gpt-4.1");
+            assert!(task["outros"].as_array().is_some());
             world.step();
             out.send((task, result)).unwrap();
             advisor.update(&mut world, &accounts);
@@ -263,6 +309,7 @@ mod tests {
         };
         advisor.update(&mut world, &accounts);
         let task = jobs.try_recv().unwrap();
+        assert!(task["outros"].as_array().is_some());
         out.send((
             task,
             json!({"acao":"construir","motivo":"quero terminar a bancada"}),

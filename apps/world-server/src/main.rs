@@ -40,6 +40,9 @@ enum Request {
         prompt: String,
     },
     CreateRoom {},
+    Unlock {
+        token: String,
+    },
     Connect {
         token: String,
     },
@@ -293,8 +296,9 @@ fn reply(
                 && w.people[i].hp > 0
                 && (1..=220).contains(&text.trim().chars().count())
             {
-                w.people[i].talk(text.trim(), w.tick);
+                w.converse(i, text.trim());
                 w.advise_seek(i, text.trim());
+                w.advise_dismantle(i, text.trim());
             } else {
                 error = "Conversa indisponível."
             }
@@ -310,7 +314,12 @@ fn reply(
         .iter()
         .map(|a| json!([a.pos, a.look, a.hp > 0, &a.name, &a.traits[..3]]))
         .collect();
-    let mut view = json!({"v":1,"weather":life::weather(w.tick),"subjects":demo.then_some(&w.people),"error":error,"tick":w.tick,"tiles":w.tiles,"animals":w.animals,"animal_kinds":w.animal_kinds,"people":public,"buildings":w.buildings,"folk":w.folk(),"me":me.map(|i|&w.people[i]),"id":me,"demo":demo,"seed":w.seed,"room":room,"sector":me.map(|i| atlas::pos_name(w.people[i].pos))});
+    let creations: Vec<_> = w
+        .people
+        .iter()
+        .flat_map(|a| a.business.creations.iter())
+        .collect();
+    let mut view = json!({"civilization":w.civilization(),"creations":creations,"v":1,"weather":life::weather(w.tick),"subjects":demo.then_some(&w.people),"error":error,"tick":w.tick,"tiles":w.tiles,"animals":w.animals,"animal_kinds":w.animal_kinds,"people":public,"buildings":w.buildings,"folk":w.folk(),"me":me.map(|i|&w.people[i]),"id":me,"demo":demo,"seed":w.seed,"room":room,"sector":me.map(|i| atlas::pos_name(w.people[i].pos))});
     if let Some(l) = view
         .get_mut("me")
         .and_then(|a| a.get_mut("life"))
@@ -541,8 +550,15 @@ fn main() {
     }
     let mut next = Instant::now();
     let mut demo_on = false;
-    let mut advisor = advisor::Advisor::new();
-    let mut last_client = None;
+    // Desktop and browser have separate identities and independent billing sessions.
+    let access = std::env::var("NEXORIA_AI_CODE").ok().filter(|s| {
+        env_flag("NEXORIA_PUBLIC")
+            && (24..=128).contains(&s.len())
+            && s.bytes().all(|b| b.is_ascii_graphic())
+            && !s.starts_with("sk-")
+            && std::env::var("OPENAI_API_KEY").is_ok_and(|k| !k.trim().is_empty() && k != *s)
+    });
+    let mut advisors = vec![(advisor::Advisor::new(), None::<Instant>)];
     let mut blocked = false;
     let mut retry = Instant::now();
     loop {
@@ -558,11 +574,12 @@ fn main() {
             }
             dirty = true;
         }
-        if !blocked
-            && last_client.is_some_and(|time: Instant| time.elapsed() < Duration::from_secs(2))
-            && let Some(local) = rooms.get_mut(LOCAL_ROOM)
-        {
-            advisor.update(&mut local.world.resource_mut::<Land>(), &local.accounts);
+        if !blocked && let Some(local) = rooms.get_mut(LOCAL_ROOM) {
+            for (advisor, seen) in &mut advisors {
+                if seen.is_some_and(|time| time.elapsed() < Duration::from_secs(2)) {
+                    advisor.update(&mut local.world.resource_mut::<Land>(), &local.accounts);
+                }
+            }
         }
         let mut pending = vec![];
         for (session, req, out) in rx.try_iter().take(32) {
@@ -589,6 +606,23 @@ fn main() {
             }
             let room_code = LOCAL_ROOM.to_string();
             let live = rooms.get_mut(&room_code).unwrap();
+            let mut slot = advisors.iter().position(|(a, _)| a.allowed(&session.key));
+            let connecting = matches!(&req, Request::Connect { .. } | Request::Unlock { .. });
+            if let Request::Unlock { token } = &req
+                && access.as_ref() == Some(token)
+                && slot.is_none()
+            {
+                slot = advisors
+                    .iter()
+                    .position(|(a, _)| a.can_connect(&session.key));
+                if slot.is_none() && advisors.len() < 2 {
+                    slot = Some(advisors.len());
+                    advisors.push((advisor::Advisor::new(), None));
+                }
+                if let Some(i) = slot {
+                    advisors[i].0 = advisor::Advisor::hosted(session.key.clone());
+                }
+            }
             if let Request::Connect { token } = &req
                 && host == "127.0.0.1"
                 && !env_flag("NEXORIA_PUBLIC")
@@ -596,13 +630,26 @@ fn main() {
                 && (12..=512).contains(&token.len())
                 && token.is_ascii()
                 && !token.chars().any(char::is_whitespace)
-                && advisor.can_connect(&session.key)
             {
-                advisor = advisor::Advisor::session(session.key.clone(), token.clone());
+                if slot.is_none() {
+                    slot = advisors
+                        .iter()
+                        .position(|(a, _)| a.can_connect(&session.key));
+                }
+                if let Some(i) = slot {
+                    advisors[i].0 = advisor::Advisor::session(session.key.clone(), token.clone());
+                } else if advisors.len() < 2 {
+                    slot = Some(advisors.len());
+                    advisors.push((
+                        advisor::Advisor::session(session.key.clone(), token.clone()),
+                        None,
+                    ));
+                }
             }
-            let allowed = room_code == LOCAL_ROOM && advisor.allowed(&session.key);
+            let (advisor, last_client) = &mut advisors[slot.unwrap_or(0)];
+            let allowed = slot.is_some() && advisor.allowed(&session.key);
             if allowed {
-                last_client = Some(Instant::now());
+                *last_client = Some(Instant::now());
             }
             let mut req = if blocked { Request::Poll {} } else { req };
             let chat = if allowed && let Request::Talk { text } = &req {
@@ -630,7 +677,13 @@ fn main() {
                 && let Some(text) = chat
                 && let Some(i) = owner_index
             {
-                advisor.chat(&land.people[i], &text);
+                advisor.chat(&land, i, &text);
+            }
+            packet["ai_unlock"] = json!(access.is_some());
+            if connecting && !allowed {
+                packet["ai_denied"] = json!(true);
+                packet["error"] =
+                    json!("OpenAI indisponível. Confira o código e as sessões disponíveis.");
             }
             if allowed {
                 packet["chat_pending"] = json!(advisor.pending());

@@ -157,6 +157,10 @@ impl Land {
     pub fn holds(&self) -> Vec<(usize, u8)> {
         let mut extra = Vec::new();
         for a in &self.people {
+            extra.extend(a.business.creations.iter().map(|c| (c.pos, 21)));
+            if a.wait > 0 && a.action == "Construindo em blocos" {
+                extra.push((a.pos, 21));
+            }
             if a.hp <= 0 {
                 continue;
             }
@@ -269,6 +273,8 @@ impl Land {
 #[derive(Clone, Default, Serialize, Deserialize, Debug)]
 #[serde(default)]
 pub struct Enterprise {
+    pub idea: Option<Design>,
+    pub creations: Vec<Creation>,
     pub goal: usize,
     pub sites: Vec<usize>,
     pub source: String,
@@ -515,7 +521,7 @@ impl Person {
                     .min_by_key(|&q| distance(q, home) * 10 + distance(q, self.pos))
             })
     }
-    fn go_to(&mut self, m: &[u8], dest: usize, walk: &str) -> bool {
+    pub(super) fn go_to(&mut self, m: &[u8], dest: usize, walk: &str) -> bool {
         if let Some(q) = route(self.pos, m, |q| q == dest) {
             if q != self.pos {
                 self.pos = q;

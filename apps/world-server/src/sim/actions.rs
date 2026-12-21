@@ -7,6 +7,10 @@ impl Person {
             return;
         }
         let msg = match self.action.as_str() {
+            "Construindo em blocos" => {
+                self.finish_creation(t, m);
+                return;
+            }
             "Lavando-se" if adjacent(p).any(|q| m[q] == 1) => {
                 self.life.hygiene = 100;
                 "Lavei-me na margem."
@@ -342,6 +346,20 @@ impl Person {
                     "A amarra soltou · −1 madeira, −1 fibra."
                 }
             }
+            "Desmontando cabana"
+                if self.skill
+                    && self.dismantle == Some(p)
+                    && self.home != Some(p)
+                    && m[p] == 6
+                    && self.bag[1] <= 253
+                    && self.bag[2] <= 254 =>
+            {
+                m[p] = 0;
+                self.bag[1] += 2;
+                self.bag[2] += 1;
+                self.dismantle = None;
+                "Desmontei a cabana antiga · +2 toras, +1 fibra."
+            }
             "Erguendo abrigo" if self.skill && self.bag[1] >= 2 && self.bag[2] > 0 && m[p] == 0 => {
                 if projects::fits(m, &self.claims, p, 6, Some(p)) {
                     self.bag[1] -= 2;
@@ -383,6 +401,7 @@ impl Person {
                 }
             }
             "Coletando" if m[p] == 8 => {
+                self.citizen.harvests += 1;
                 self.bag[0] = self.bag[0].saturating_add(3);
                 if self.life.plot == Some(p) {
                     m[p] = 7;

@@ -480,7 +480,7 @@ func refresh():
 			if a.model!="":text+="\nModelo escolhido · "+a.model
 			if a.get("prompt","")!="":text+="\n\nPersonalidade\n"+a.prompt
 		"Ciência":
-			text="Amarração de galhos\n\nTentativas   ·   %d\n\n"%a.tries+("Técnica aprendida por experimentação com madeira e fibra." if a.skill else "Ainda não descobriu como fixar os galhos.")
+			text=civilization_text(data.get("civilization",{}))+"Amarração de galhos\n\nTentativas   ·   %d\n\n"%a.tries+("Técnica aprendida por experimentação com madeira e fibra." if a.skill else "Ainda não descobriu como fixar os galhos.")
 			text+="\n\nFaca de pedra\n"+("Aprendida por lascamento. Fibras em 3 ciclos." if a.knife else "Ainda sem técnica de corte.")
 			text+="\n\nMachado\n"+("Aprendido por encaixe. Madeira em 4 ciclos." if a.axe else "Ainda sem técnica de encaixe.")
 			for tool in a.tools:text+="\n\n"+tool+" · fabricação aprendida"
@@ -489,6 +489,29 @@ func refresh():
 			text=relations_text(a)
 	if tab!="":hud.sidebar.update_page(text,a)
 	if inspect_pos>=0:fill_inspect()
+
+func civilization_text(c):
+	if c.is_empty():return ""
+	var lines=["VALE  ·  Era "+str(c.era),"%d moradores com abrigo  ·  %d famílias"%[c.members,c.families],str(c.status)]
+	if c.get("next")!=null:
+		lines.append("Próxima era · "+str(c.next))
+		if not c.remaining.is_empty():lines.append("Falta concluir · "+", ".join(c.remaining))
+	lines.append("\nProdução coletiva")
+	lines.append("%d safras de trigo  ·  %d colheitas de frutas\n%d animais no curral  ·  %d técnicas"%[c.crops,c.harvests,c.herd,c.knowledge])
+	lines.append("%d refeições distribuídas  ·  %d vendas\nTesouro · %d moedas"%[c.deliveries,c.trades,c.tax])
+	if c.get("colony")!=null:
+		var moon=c.colony
+		lines.append("\nBase lunar · %d dias de autonomia\nÁgua %d  ·  Ar %d  ·  Comida %d  ·  Energia %d"%[moon.days,moon.water,moon.air,moon.food,moon.power])
+	var items=[]
+	for key in c.stock:
+		if c.stock[key]>0:items.append("%s ×%d"%[key,c.stock[key]])
+	if not items.is_empty():lines.append("\nEstoque e instalações\n"+"  ·  ".join(items))
+	if not c.roles.is_empty():lines.append("\nOfícios\n"+"\n".join(c.roles))
+	if not c.history.is_empty():
+		var events=c.history.duplicate()
+		events.reverse()
+		lines.append("\nMarcos do vale\n"+"\n".join(events))
+	return "\n".join(lines)+"\n\nConhecimento pessoal\n\n"
 
 func cell_name(p):
 	return "%s%d"%[char(97+(int(p)%64)/8),(int(p)/64)/8+1]
@@ -726,6 +749,8 @@ func world_from_screen(screen):
 	return (screen-offset)/zoom
 
 func pick_building(world):
+	for c in data.get("creations",[]):
+		if Rect2(point(int(c.pos))-Vector2(12,23),Vector2(24,28)).has_point(world):return c
 	var best=null
 	for b in world_buildings():
 		var p=point(int(b.pos))
@@ -738,6 +763,11 @@ func pick_building(world):
 
 func fill_inspect():
 	if inspect_pos<0 or not is_instance_valid(inspect_title):return
+	for c in data.get("creations",[]):
+		if int(c.pos)!=inspect_pos:continue
+		inspect_title.text=str(c.design.name)
+		inspect_body.text="Obra livre  ·  %s  ·  Dia %d\nPor %s  ·  %d toras\n\nIdeia de quem construiu\n%s\n\nEfeito atual  ·  %s"%[cell_name(inspect_pos),int(c.tick)/1440+1,c.builder,int(c.logs),c.design.description,"Apenas visual" if c.get("effect")==null else str(c.effect)]
+		return
 	var found=null
 	for b in world_buildings():
 		if int(b.pos)==inspect_pos:found=b
@@ -782,15 +812,32 @@ func chopping_tree(at):
 	if str(a.action)!="Coletando":return false
 	return at.distance_to(point(int(a.pos)))<8 and int(data.tiles[int(a.pos)])==3
 
+func draw_creation(c):
+	var p=point(int(c.pos))
+	var rows=["0110","1111","1111"]
+	match c.design.shape:
+		"fence":rows=["1001","1111","1001"]
+		"tower":rows=["1001","1111","0110","0110","1111"]
+	draw_rect(Rect2(p+Vector2(-11,1),Vector2(23,5)),Color(0.05,0.12,0.08,0.38))
+	for y in rows.size():
+		for x in 4:
+			if rows[y][x]=="0":continue
+			var q=p+Vector2(x*5-10,3-(rows.size()-y)*5)
+			draw_rect(Rect2(q,Vector2(6,6)),Color("392723"))
+			draw_rect(Rect2(q+Vector2.ONE,Vector2(4,4)),Color("b56a38") if (x+y)%2 else Color("94502e"))
+			draw_rect(Rect2(q+Vector2.ONE,Vector2(4,1)),Color("f2bd70"))
+			draw_rect(Rect2(q+Vector2(1,2),Vector2(1,2)),Color("d89049"))
+
 func draw_works():
 	if data.get("tiles",[]).size()!=4096:return
 	var origin=((get_viewport_rect().size/2)-cam*zoom).round()
 	draw_set_transform(origin,0,Vector2(zoom,zoom))
+	for c in data.get("creations",[]):draw_creation(c)
 	var a=worker()
 	if a!=null and FX.busy(a) and (str(a.action).begins_with("Construindo") or str(a.action)=="Erguendo abrigo"):
 		var site=int(a.pos)
 		var plot=a.get("business",{}).get("plot",null)
-		if plot!=null:site=int(plot)
+		if plot!=null and a.action!="Construindo em blocos":site=int(plot)
 		var done=0.35
 		if int(a.get("duration",0))>0:done=1.0-float(a.get("wait",0))/float(a.duration)
 		scaffold(point(site),done,str(a.action))

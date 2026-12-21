@@ -5,6 +5,8 @@
 !apps/world-server/
 !apps/world-server/Cargo.toml
 !apps/world-server/src/**
+!scripts/
+!scripts/advisor.py
 !web/
 !web/index.*
 !web/config.js
