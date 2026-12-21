@@ -342,6 +342,7 @@ fn playable_character_talks_and_leads() {
             profile: 0,
             identity: Default::default(),
             sex: 1,
+            style: Default::default(),
         },
         "LOCAL",
     );

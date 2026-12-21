@@ -1322,6 +1322,7 @@ mod tests {
             thirst: 30,
             energy: 80,
             action: "Explorando o vale".into(),
+            adult: true,
             ..Default::default()
         };
         a.life.cause = "Cartografa o vale célula a célula".into();

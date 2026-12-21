@@ -369,6 +369,7 @@ fn free_build_roundtrip() {
         energy: 80,
         hunger: 10,
         thirst: 10,
+        adult: true,
         ..Default::default()
     };
     let mut m = vec![0; 4096];

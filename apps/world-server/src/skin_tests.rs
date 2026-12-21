@@ -57,18 +57,19 @@ fn drawing_reaches_others_only_on_request() {
     let art = drawing(15, 'f');
     let view = ask(&mut w, &mut ids, newcomer(&art));
     assert_eq!(view["error"], "");
-    let looks = &view["people"][0][4];
+    let me = view["id"].as_u64().unwrap() as usize;
+    let looks = &view["people"][me][4];
     assert_eq!(
         looks.as_array().unwrap()[..6],
         [0, 0, 0, 1, 2, 3].map(|v| json!(v))
     );
     assert_ne!(looks[6], 0);
     assert!(!view.to_string().contains(&art));
-    let view = ask(&mut w, &mut ids, json!({"op":"Sprites","ids":[0,7]}));
-    assert_eq!(view["sprites"], json!({ "0": art }));
+    let view = ask(&mut w, &mut ids, json!({"op":"Sprites","ids":[me,99]}));
+    assert_eq!(view["sprites"], json!({ me.to_string(): art }));
     let saved = serde_json::to_string(&w).unwrap();
     let back: Land = serde_json::from_str(&saved).unwrap();
-    assert_eq!(back.people[0].style.sprite, art);
+    assert_eq!(back.people[me].style.sprite, art);
 }
 #[test]
 fn bad_looks_are_refused() {
@@ -90,7 +91,7 @@ fn bad_looks_are_refused() {
         let (mut w, mut ids) = (Land::new(518, false), BTreeMap::new());
         let view = ask(&mut w, &mut ids, newcomer(&sprite));
         assert_eq!(view["error"], "Desenho inválido.", "{sprite}");
-        assert!(w.people.is_empty() && ids.is_empty());
+        assert!(w.people.iter().all(|p| !p.player) && ids.is_empty());
     }
     for style in [
         json!({"gender":2}),
@@ -104,7 +105,7 @@ fn bad_looks_are_refused() {
             json!({"op":"Create","name":"Leo","look":0,"profile":0,"style":style}),
         );
         assert_eq!(view["error"], "Aparência inválida.");
-        assert!(w.people.is_empty());
+        assert!(w.people.iter().all(|p| !p.player));
     }
     for raw in [
         r#"{"op":"Appearance","traits":[0,0,0],"style":{"gender":0,"hp":9}}"#,
@@ -126,9 +127,10 @@ fn look_changes_are_rate_limited_and_cosmetic() {
         "Aparência inválida."
     );
     ask(&mut w, &mut ids, newcomer(""));
-    let before = w.people[0].clone();
+    let me = ids["aa"];
+    let before = w.people[me].clone();
     assert_eq!(ask(&mut w, &mut ids, change(0))["error"], "");
-    let a = &w.people[0];
+    let a = &w.people[me];
     assert_eq!((a.traits, a.style.wear), ([1, 2, 3, 0, 0, 0], [1, 1]));
     assert_eq!(
         (a.look, a.until, a.log.len()),
@@ -136,5 +138,7 @@ fn look_changes_are_rate_limited_and_cosmetic() {
     );
     let denied = ask(&mut w, &mut ids, change(1));
     assert!(denied["error"].as_str().unwrap().contains("Aguarde"));
-    assert_eq!(w.people[0].style.gender, 0);
+    let a = &w.people[me];
+    // O visual pode mudar; o sexo, de que a família depende, não.
+    assert_eq!((a.style.gender, a.sex), (0, 1));
 }

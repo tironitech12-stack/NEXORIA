@@ -42,6 +42,7 @@ enum Request {
         prompt: String,
         #[serde(default)]
         sex: u8,
+        #[serde(default)]
         style: skin::Style,
     },
     Appearance {
@@ -397,15 +398,7 @@ fn reply(
         .iter()
         .map(|a| {
             let (t, s) = (&a.traits, &a.style);
-            let looks = json!([
-                t[0],
-                t[1],
-                t[2],
-                a.sex,
-                s.wear[0],
-                s.wear[1],
-                s.revision(),
-            ]);
+            let looks = json!([t[0], t[1], t[2], a.sex, s.wear[0], s.wear[1], s.revision(),]);
             json!([a.pos, a.look, a.hp > 0, &a.name, looks, a.sex, a.player])
         })
         .collect();
