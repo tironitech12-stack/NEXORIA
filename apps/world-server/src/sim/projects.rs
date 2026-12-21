@@ -21,8 +21,91 @@ pub struct Building {
     pub owner: String,
     pub work: String,
 }
+pub const FURNACE: u8 = 20;
+const TILE: f32 = 24.0;
+const GAP: f32 = 4.0;
 pub fn is_building(tile: u8) -> bool {
     matches!(tile, 6 | 9..=13)
+}
+fn art_size(kind: u8) -> (f32, f32, f32) {
+    match kind {
+        6 => (48.0 * 0.88, 38.0 * 0.88, 0.0),
+        9 => (72.0, 60.0, 0.0),
+        10 => (52.0 * 0.95, 36.0 * 0.95, 0.0),
+        11 => (64.0, 50.0, 0.0),
+        12 => (68.0, 52.0, 0.0),
+        13 => (70.0, 56.0, 0.0),
+        FURNACE => (36.0 * 1.05, 40.0 * 1.05, 10.0),
+        _ => (TILE, TILE, 0.0),
+    }
+}
+fn sprite_rect(pos: usize, kind: u8) -> (f32, f32, f32, f32) {
+    let (w, h, dy) = art_size(kind);
+    let cx = (pos % 64) as f32 * TILE + 12.0;
+    let cy = (pos / 64) as f32 * TILE + 12.0 + dy;
+    (
+        cx - w / 2.0 - GAP,
+        cy - h - GAP,
+        cx + w / 2.0 + GAP,
+        cy + GAP,
+    )
+}
+pub fn sprites_overlap(a: usize, ak: u8, b: usize, bk: u8) -> bool {
+    let (al, at, ar, ab) = sprite_rect(a, ak);
+    let (bl, bt, br, bb) = sprite_rect(b, bk);
+    al < br && ar > bl && at < bb && ab > bt
+}
+pub fn spots(m: &[u8], extra: &[(usize, u8)]) -> Vec<(usize, u8)> {
+    let mut out: Vec<_> = m
+        .iter()
+        .enumerate()
+        .take(4096)
+        .filter(|&(_, &k)| is_building(k))
+        .map(|(p, &k)| (p, k))
+        .collect();
+    for &(p, k) in extra {
+        if p < 4096 && !out.iter().any(|&(q, _)| q == p) {
+            out.push((p, k));
+        }
+    }
+    out
+}
+pub fn tile_taken(m: &[u8], extra: &[(usize, u8)], pos: usize) -> bool {
+    if pos >= 4096 {
+        return true;
+    }
+    let left = (pos % 64) as f32 * TILE;
+    let top = (pos / 64) as f32 * TILE;
+    let right = left + TILE;
+    let bottom = top + TILE;
+    spots(m, extra).into_iter().any(|(q, k)| {
+        let (l, t, r, b) = sprite_rect(q, k);
+        l < right && r > left && t < bottom && b > top
+    })
+}
+pub fn fits(m: &[u8], extra: &[(usize, u8)], pos: usize, kind: u8, ignore: Option<usize>) -> bool {
+    if pos >= 4096 || m.len() < 4096 || cave::blocked(m[pos]) || cave::is_cave(m[pos]) {
+        return false;
+    }
+    let tile_ok = if kind == 9 {
+        matches!(m[pos], 0 | 6 | 9)
+    } else if kind == FURNACE {
+        m[pos] == 0 || ignore == Some(pos)
+    } else {
+        m[pos] == 0 || (is_building(kind) && m[pos] == kind)
+    };
+    tile_ok
+        && spots(m, extra).into_iter().all(|(q, k)| {
+            ignore == Some(q) || (q == pos && k == kind) || !sprites_overlap(pos, kind, q, k)
+        })
+}
+pub fn open_near(m: &[u8], extra: &[(usize, u8)], home: usize) -> Option<usize> {
+    (0..4096)
+        .filter(|&q| m[q] == 0 && !tile_taken(m, extra, q))
+        .min_by_key(|&q| distance(q, home))
+}
+fn next_kind(stage: usize) -> u8 {
+    9 + stage as u8
 }
 impl Land {
     pub fn sync_buildings(&mut self) {
@@ -70,6 +153,116 @@ impl Land {
             });
         }
         self.buildings = next;
+    }
+    pub fn holds(&self) -> Vec<(usize, u8)> {
+        let mut extra = Vec::new();
+        for a in &self.people {
+            if a.hp <= 0 {
+                continue;
+            }
+            if let Some(p) = a.furnace {
+                extra.push((p, FURNACE));
+            }
+            if let Some(p) = a.business.plot {
+                extra.push((p, next_kind(a.stage())));
+            }
+            if a.action == "Erguendo abrigo" {
+                extra.push((a.pos, 6));
+            }
+            if a.action == "Construindo · Fornalha" {
+                extra.push((a.pos, FURNACE));
+            }
+        }
+        extra
+    }
+    fn plot_for(
+        &self,
+        home: usize,
+        kind: u8,
+        ignore: Option<usize>,
+        extra: &[(usize, u8)],
+    ) -> Option<usize> {
+        (0..4096)
+            .filter(|&q| ignore != Some(q) && fits(&self.tiles, extra, q, kind, ignore))
+            .min_by_key(|&q| distance(q, home) * 10 + q)
+    }
+    pub fn settle_builds(&mut self) {
+        if self.tiles.len() != 4096 {
+            return;
+        }
+        let mut kept_homes = Vec::new();
+        for i in 0..self.people.len() {
+            let Some(home) = self.people[i].home.filter(|&p| p < 4096) else {
+                continue;
+            };
+            let kind = self.tiles[home];
+            if !is_building(kind) {
+                continue;
+            }
+            let overlap = kept_homes
+                .iter()
+                .any(|&(q, k)| sprites_overlap(home, kind, q, k));
+            if overlap && let Some(q) = self.plot_for(home, kind, Some(home), &kept_homes) {
+                self.tiles[home] = 0;
+                self.tiles[q] = kind;
+                self.people[i].home = Some(q);
+                if self.people[i].pos == home {
+                    self.people[i].pos = q;
+                }
+                for site in &mut self.people[i].business.sites {
+                    if *site == home {
+                        *site = q;
+                    }
+                }
+                kept_homes.push((q, kind));
+            } else {
+                kept_homes.push((home, kind));
+            }
+        }
+        for i in 0..self.people.len() {
+            let home = self.people[i].home.unwrap_or(self.people[i].pos);
+            let sites = self.people[i].business.sites.clone();
+            for (n, site) in sites.into_iter().enumerate() {
+                if site >= 4096 || Some(site) == self.people[i].home {
+                    continue;
+                }
+                let kind = self.tiles[site];
+                if !is_building(kind) {
+                    continue;
+                }
+                let extra = self.holds();
+                if fits(&self.tiles, &extra, site, kind, Some(site)) {
+                    continue;
+                }
+                self.tiles[site] = 0;
+                if let Some(q) = self.plot_for(home, kind, None, &self.holds()) {
+                    self.tiles[q] = kind;
+                    self.people[i].business.sites[n] = q;
+                    if self.people[i].business.plot == Some(site) {
+                        self.people[i].business.plot = Some(q);
+                    }
+                } else {
+                    self.tiles[site] = kind;
+                }
+            }
+            if let Some(plot) = self.people[i].furnace.filter(|&p| p < 4096) {
+                let extra = self.holds();
+                if !fits(&self.tiles, &extra, plot, FURNACE, Some(plot))
+                    && let Some(q) = self.plot_for(home, FURNACE, Some(plot), &extra)
+                {
+                    self.people[i].furnace = Some(q);
+                }
+            }
+            if let Some(plot) = self.people[i].life.plot.filter(|&p| p < 4096)
+                && matches!(self.tiles[plot], 7 | 8)
+                && tile_taken(&self.tiles, &self.holds(), plot)
+                && let Some(q) = open_near(&self.tiles, &self.holds(), home)
+            {
+                self.tiles[q] = self.tiles[plot];
+                self.tiles[plot] = 0;
+                self.people[i].life.plot = Some(q);
+            }
+        }
     }
 }
 #[derive(Clone, Default, Serialize, Deserialize, Debug)]
@@ -314,8 +507,12 @@ impl Person {
     fn furnace_plot(&self, m: &[u8]) -> Option<usize> {
         let home = self.home?;
         adjacent(home)
-            .find(|&q| m[q] == 0)
-            .or_else(|| (0..4096).find(|&q| m[q] == 0 && (2..=6).contains(&distance(q, home))))
+            .find(|&q| fits(m, &self.claims, q, FURNACE, None))
+            .or_else(|| {
+                (0..4096)
+                    .filter(|&q| fits(m, &self.claims, q, FURNACE, None))
+                    .min_by_key(|&q| distance(q, home) * 10 + distance(q, self.pos))
+            })
     }
     fn go_to(&mut self, m: &[u8], dest: usize, walk: &str) -> bool {
         if let Some(q) = route(self.pos, m, |q| q == dest) {
@@ -573,13 +770,13 @@ impl Person {
         }
         if stage == 0 {
             self.business.plot = Some(home)
-        } else if self.business.plot.is_none_or(|p| m[p] != 0) {
+        } else if self
+            .business
+            .plot
+            .is_none_or(|p| !fits(m, &self.claims, p, next_kind(stage), None))
+        {
             self.business.plot = (0..4096)
-                .filter(|&q| {
-                    m[q] == 0
-                        && (3..=10).contains(&distance(q, home))
-                        && self.business.sites.iter().all(|&r| distance(q, r) >= 3)
-                })
+                .filter(|&q| fits(m, &self.claims, q, next_kind(stage), None))
                 .min_by_key(|&q| distance(q, home) * 10 + distance(q, self.pos));
         }
         if let Some(site) = self.business.plot
@@ -612,6 +809,8 @@ impl Person {
             || self.tools.len() + 2 < spec.tools
             || (stage == 0 && (m[self.pos] != 6 || self.home != Some(self.pos)))
             || (stage > 0 && m[self.pos] != 0)
+            || (stage == 0 && !fits(m, &self.claims, self.pos, 9, Some(self.pos)))
+            || (stage > 0 && !fits(m, &self.claims, self.pos, next_kind(stage), None))
             || self.boards() < spec.boards
             || self.bag[1] < spec.logs
             || self.bag[2] < spec.fiber
@@ -779,6 +978,76 @@ mod tests {
         assert_eq!(w.buildings[0].owner, "Tironi");
     }
     #[test]
+    fn stacked_village_reserves_each_build() {
+        let mut w = Land::new(518, false);
+        w.add("Tironi", 0, 0);
+        w.tiles.fill(0);
+        let home = 2002;
+        w.people[0].home = Some(home);
+        w.people[0].business.sites = vec![home, 1810, 1940, 1936, 2131];
+        w.people[0].furnace = Some(2066);
+        w.people[0].life.plot = Some(1938);
+        w.tiles[home] = 9;
+        w.tiles[1810] = 10;
+        w.tiles[1940] = 11;
+        w.tiles[1936] = 12;
+        w.tiles[2131] = 13;
+        w.tiles[1938] = 8;
+        assert!(sprites_overlap(home, 9, 1936, 12));
+        assert!(sprites_overlap(home, 9, 2131, 13));
+        assert!(sprites_overlap(home, 9, 2066, FURNACE));
+        w.settle_builds();
+        let sites = w.people[0].business.sites.clone();
+        let furnace = w.people[0].furnace.unwrap();
+        let mut spots = vec![(furnace, FURNACE)];
+        for (i, &site) in sites.iter().enumerate() {
+            let kind = 9 + i as u8;
+            assert_eq!(w.tiles[site], kind);
+            spots.push((site, kind));
+        }
+        for i in 0..spots.len() {
+            for j in i + 1..spots.len() {
+                assert!(
+                    !sprites_overlap(spots[i].0, spots[i].1, spots[j].0, spots[j].1),
+                    "{:?} overlaps {:?}",
+                    spots[i],
+                    spots[j]
+                );
+            }
+        }
+        let garden = w.people[0].life.plot.unwrap();
+        assert!(!tile_taken(&w.tiles, &w.holds(), garden));
+        assert!(!fits(&w.tiles, &w.holds(), 1936, 12, None));
+    }
+    #[test]
+    fn workshop_needs_a_free_lot() {
+        let mut a = Person {
+            hp: 100,
+            floor: true,
+            axe: true,
+            knife: true,
+            skill: true,
+            home: Some(12),
+            pos: 12,
+            tools: vec!["Picareta".into(), "Lança".into(), "Arco".into()],
+            ..Default::default()
+        };
+        a.business.sites.push(12);
+        a.business.goal = 2;
+        a.goods.insert("Tábua".into(), 6);
+        a.goods.insert("Cabo".into(), 2);
+        let mut m = [0; 4096];
+        m[12] = 9;
+        m[13] = 10;
+        assert!(a.plan_work(1, &m));
+        let plot = a.business.plot.expect("lote livre");
+        assert_ne!(plot, 12);
+        assert_ne!(plot, 13);
+        assert!(fits(&m, &[], plot, 10, None));
+        assert!(!sprites_overlap(plot, 10, 12, 9));
+        assert!(!sprites_overlap(plot, 10, 13, 10));
+    }
+    #[test]
     fn shop_sale_moves_coins_and_board() {
         let mut seller = Person {
             name: "Tironi".into(),
@@ -803,7 +1072,7 @@ mod tests {
             ..Default::default()
         };
         buyer.business.order = Some(20);
-        sale(&mut seller, &mut buyer, 40);
+        sale(&mut seller, &mut buyer, 100);
         assert_eq!(buyer.coins, 7);
         assert_eq!(seller.coins, 15);
         assert_eq!(buyer.boards(), 1);
@@ -834,7 +1103,7 @@ mod tests {
             ..Default::default()
         };
         buyer.business.order = Some(20);
-        sale(&mut seller, &mut buyer, 40);
+        sale(&mut seller, &mut buyer, 100);
         assert_eq!(buyer.coins, 2);
         assert_eq!(seller.coins, 12);
         assert_eq!(buyer.boards(), 0);

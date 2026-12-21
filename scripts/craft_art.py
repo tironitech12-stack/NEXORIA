@@ -135,6 +135,14 @@ def needle(d):
     d.ellipse((10, 2, 14, 6), outline="#c8b890")
 
 
+def coin(d):
+    d.ellipse((2, 2, 13, 13), fill="#b8860b")
+    d.ellipse((3, 3, 12, 12), fill="#f0d56a")
+    d.ellipse((5, 5, 10, 10), fill="#e0b83a")
+    d.rectangle((7, 5, 8, 10), fill="#8a6410")
+    d.point((6, 6), fill="#fff3b0")
+
+
 def clothes(d):
     d.polygon([(4, 4), (12, 4), (14, 8), (12, 14), (4, 14), (2, 8)], fill="#a86a38")
     d.rectangle((7, 4, 9, 8), fill="#6a3a1c")
@@ -167,6 +175,7 @@ for name, paint in {
     "ico_martelo": hammer,
     "ico_agulha": needle,
     "ico_roupa": clothes,
+    "ico_moeda": coin,
 }.items():
     icon(name, paint)
 

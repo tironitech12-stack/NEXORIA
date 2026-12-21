@@ -280,7 +280,7 @@ fn advise_goes_to_friend_sector() {
     w.add("Lia", 0, 0);
     w.add("Noa", 0, 0);
     w.people[0].pos = open_spot(&w, 0);
-    w.people[1].pos = open_spot(&w, 63);
+    w.people[1].pos = open_spot(&w, 8);
     w.people[0].thirst = 10;
     w.people[0].hunger = 10;
     w.people[0].energy = 90;

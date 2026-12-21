@@ -85,7 +85,7 @@ const PROFILES=["Inventivo","Cauteloso","Coletor"]
 
 func _ready():
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
-	for n in ["vale","tree0","tree1","tree2","tree3","tree4","tree5","stump","fruit","berry","stone","reed","fern","flower","mushroom","bush","hut","house","bench","depot","sawmill","shop","campfire","fireplace","furnace","animal0","animal1","animal2","animal3","animal4","animal5","person0","person1","person2","person3","cave","rock","ore","pool","glowshroom","crystal","ico_fruta","ico_tora","ico_fibra","ico_pedra","ico_tabua","ico_cabo","ico_carne","ico_couro","ico_lasca","ico_lenha","ico_metal","ico_minerio","ico_osso","ico_faca","ico_machado","ico_picareta","ico_lanca","ico_arco","ico_martelo","ico_agulha","ico_roupa"]:
+	for n in ["vale","tree0","tree1","tree2","tree3","tree4","tree5","stump","fruit","berry","stone","reed","fern","flower","mushroom","bush","hut","house","bench","depot","sawmill","shop","campfire","fireplace","furnace","animal0","animal1","animal2","animal3","animal4","animal5","person0","person1","person2","person3","cave","rock","ore","pool","glowshroom","crystal","ico_fruta","ico_tora","ico_fibra","ico_pedra","ico_tabua","ico_cabo","ico_carne","ico_couro","ico_lasca","ico_lenha","ico_metal","ico_minerio","ico_osso","ico_faca","ico_machado","ico_picareta","ico_lanca","ico_arco","ico_martelo","ico_agulha","ico_roupa","ico_moeda"]:
 		art[n]=load("res://art/"+n+".png")
 	add_child(ui)
 	if FileAccess.file_exists("user://local.key"):
@@ -562,7 +562,7 @@ func refresh():
 	if a.floor and elapsed>=feedback_until:feedback.text="Cabana com assoalho"
 	if sites.size()>=1 and elapsed>=feedback_until:feedback.text="Casa de madeira"
 	var cell=str(data.get("sector",cell_name(a.pos)))
-	stats.text="%s   ·   %d anos     ♥  %d%%\nFome %d%%     Sede %d%%     Energia %d%%"%[a.name,a.life.age,a.hp,a.hunger,a.thirst,a.energy]
+	stats.text="%s   ·   %d anos     ♥  %d%%\nFome %d%%  Sede %d%%  Energia %d%%  ·  %d moedas"%[a.name,a.life.age,a.hp,a.hunger,a.thirst,a.energy,int(a.get("coins",0))]
 	reason.text="Fazendo · %s   ·   setor %s\nObjetivo · %s\nPor quê · %s"%[plan.doing,cell,plan.goal,plan.why]
 	if plan.progress!="":
 		reason.text+="\nEstoque · "+plan.progress
@@ -767,7 +767,7 @@ func recenter():
 func toggle_window():
 	get_window().mode=Window.MODE_WINDOWED if get_window().mode==Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
 
-const ICONS={"Fruta":"ico_fruta","Tora":"ico_tora","Fibra":"ico_fibra","Pedra":"ico_pedra","Tábua":"ico_tabua","Cabo":"ico_cabo","Carne":"ico_carne","Couro":"ico_couro","Lasca":"ico_lasca","Lenha":"ico_lenha","Metal":"ico_metal","Minério":"ico_minerio","Osso":"ico_osso","Faca":"ico_faca","Machado":"ico_machado","Picareta":"ico_picareta","Picareta de metal":"ico_picareta","Lança":"ico_lanca","Arco":"ico_arco","Martelo":"ico_martelo","Agulha de osso":"ico_agulha","Roupa de couro":"ico_roupa"}
+const ICONS={"Fruta":"ico_fruta","Tora":"ico_tora","Fibra":"ico_fibra","Pedra":"ico_pedra","Tábua":"ico_tabua","Cabo":"ico_cabo","Carne":"ico_carne","Couro":"ico_couro","Lasca":"ico_lasca","Lenha":"ico_lenha","Metal":"ico_metal","Minério":"ico_minerio","Osso":"ico_osso","Faca":"ico_faca","Machado":"ico_machado","Picareta":"ico_picareta","Picareta de metal":"ico_picareta","Lança":"ico_lanca","Arco":"ico_arco","Martelo":"ico_martelo","Agulha de osso":"ico_agulha","Roupa de couro":"ico_roupa","Moeda":"ico_moeda"}
 
 func stock_row(icon,title,qty,tint="fff4d9"):
 	var box=PanelContainer.new()
@@ -819,10 +819,15 @@ func fill_stock(a):
 	if a.get("needle",false):gear.append("Agulha de osso")
 	if a.get("clothes",false):gear.append("Roupa de couro")
 	var house=a.get("business",{}).get("sites",[]).size()>=1
-	var sig="%s|%s|%s|%s|%s|%s|%s"%[inventory,gear,a.get("hearth",false),a.get("fire",false),a.get("fire_fuel",0),a.get("furnace"),a.get("furnace_fuel",0)]
+	var price=int(a.get("business",{}).get("price",0))
+	var sig="%s|%s|%s|%s|%s|%s|%s|%s|%s"%[inventory,gear,a.get("hearth",false),a.get("fire",false),a.get("fire_fuel",0),a.get("furnace"),a.get("furnace_fuel",0),int(a.get("coins",0)),price]
 	if sig==stock_sig and stock.get_child_count()>0:return
 	stock_sig=sig
 	for child in stock.get_children():child.queue_free()
+	stock.add_child(stock_head("Bolso"))
+	stock.add_child(stock_row("ico_moeda","Moeda",int(a.get("coins",0)),GOLD))
+	if a.get("business",{}).get("sites",[]).size()>=5:
+		stock.add_child(stock_row("ico_tabua","Preço da tábua",price if price>0 else "…",LIGHT if price>0 else PALE))
 	var groups=[
 		["Alimento",["Fruta","Carne"]],
 		["Madeira e fibra",["Tora","Tábua","Cabo","Lenha","Lasca","Fibra"]],
@@ -885,7 +890,7 @@ func draw_hearths():
 					FX.flame(self,spot+Vector2(0,-8),power)
 				draw_circle(spot+Vector2(0,-8),8+power*3,Color(1.0,0.55,0.18,0.14+0.08*power))
 		if a.get("furnace")!=null and art.get("furnace")!=null:
-			var plot=point(int(a.furnace))+Vector2(26,12)
+			var plot=point(int(a.furnace))+Vector2(46,22)
 			sprite("furnace",plot,1.05)
 			var furnace_lit=int(a.get("furnace_fuel",0))>0 or act=="Acendendo fornalha" or act=="Alimentando fornalha"
 			if furnace_lit or act=="Fundindo minério" or act.begins_with("Forjando"):

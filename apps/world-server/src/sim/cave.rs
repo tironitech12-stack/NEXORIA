@@ -93,6 +93,7 @@ impl Land {
         }
         for person in &mut self.people {
             grant_purse(person);
+            person.energy = person.energy.max(0);
             if person.pos < 4096 && blocked(self.tiles[person.pos]) {
                 person.pos = MOUTH_POS;
             }
@@ -118,6 +119,7 @@ impl Land {
                 self.animal_kinds[0] = 0;
             }
         }
+        self.settle_builds();
         self.sync_buildings();
     }
 }
@@ -148,21 +150,27 @@ impl Person {
         self.cave_seen = true;
         self.note(t, "Descobri uma caverna e entrei para explorar.");
     }
+    fn needs_to_leave_cave(&self) -> bool {
+        self.energy < 22
+            || self.life.sleep > 85
+            || (self.life.temperature < 362 && self.energy < 55)
+    }
     pub(super) fn cave_work(&mut self, t: usize, m: &mut [u8]) -> bool {
         if !self.in_cave(m) && !self.seen_cave() {
             return false;
         }
         let p = self.pos;
         if self.in_cave(m)
-            && self.energy < 22
-            && let Some(q) = route(p, m, |q| m[q] == MOUTH || !is_cave(m[q]))
+            && self.needs_to_leave_cave()
+            && let Some(q) = route(p, m, |q| !is_cave(m[q]))
             && q != p
         {
             self.pos = q;
             self.action = "Saindo da caverna".into();
             return true;
         }
-        if self.thirst >= 50
+        if self.in_cave(m)
+            && self.thirst >= 50
             && let Some(q) = route(p, m, |q| adjacent(q).any(|r| m[r] == POOL))
         {
             if q == p {
@@ -173,7 +181,8 @@ impl Person {
             }
             return true;
         }
-        if self.hunger >= 50
+        if self.in_cave(m)
+            && self.hunger >= 50
             && let Some(q) = route(p, m, |q| m[q] == SHROOM)
         {
             if q == p {
@@ -326,18 +335,9 @@ mod tests {
             assert_eq!(a.focus, "caverna");
             assert!(a.chat[0].contains("Fiquei curioso"));
             assert!(a.chat[0].contains("c3"));
-            eprintln!(
-                "after talk tick={} focus={} until={} target={:?} hint={} pos={}",
-                w.tick, a.focus, a.until, a.target, a.hint, a.pos
-            );
         }
-        for i in 0..24 {
+        for _ in 0..24 {
             w.step();
-            let a = &w.people[0];
-            eprintln!(
-                "step {i} tick={} pos={} action={} focus={} until={} target={:?} hint={} thirst={}",
-                w.tick, a.pos, a.action, a.focus, a.until, a.target, a.hint, a.thirst
-            );
         }
         let a = &w.people[0];
         assert_ne!(a.pos, start);
@@ -350,6 +350,59 @@ mod tests {
     }
     fn cell_spot_for_test() -> usize {
         (2 * 8 + 4) * 64 + 2 * 8 + 4
+    }
+    #[test]
+    fn tired_thirsty_person_leaves_cave_instead_of_looping_at_mouth() {
+        let mut w = Land::new(518, false);
+        w.add("Tironi", 0, 0);
+        w.animals[0] = 4096;
+        {
+            let a = &mut w.people[0];
+            a.pos = 14 * 64 + 13;
+            a.cave_seen = true;
+            a.energy = 4;
+            a.thirst = 62;
+            a.hunger = 62;
+            a.life.sleep = 100;
+            a.home = Some(32 * 64 + 22);
+            a.skill = true;
+            a.knife = true;
+            a.axe = true;
+            a.floor = true;
+            a.hp = 100;
+            a.bag = [1, 3, 2];
+            a.goods.insert("Carne".into(), 4);
+        }
+        assert!(is_cave(w.tiles[w.people[0].pos]));
+        let mut left = false;
+        for _ in 0..16 {
+            w.step();
+            let a = &w.people[0];
+            if a.pos < w.tiles.len() && !is_cave(w.tiles[a.pos]) {
+                left = true;
+                break;
+            }
+        }
+        let a = &w.people[0];
+        assert!(
+            left,
+            "preso na caverna em ({}, {}) fazendo {}",
+            a.pos % 64,
+            a.pos / 64,
+            a.action
+        );
+        assert!(a.energy >= 0, "energia negativa: {}", a.energy);
+        for _ in 0..12 {
+            w.step();
+            let a = &w.people[0];
+            assert!(
+                a.pos >= w.tiles.len() || !is_cave(w.tiles[a.pos]),
+                "voltou para a caverna em ({}, {}) fazendo {}",
+                a.pos % 64,
+                a.pos / 64,
+                a.action
+            );
+        }
     }
     #[test]
     fn restore_adds_cave_to_old_map() {

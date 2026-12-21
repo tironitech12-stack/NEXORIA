@@ -19,7 +19,10 @@ impl Person {
             "Plantando sementes"
                 if self.home == Some(p) && self.bag[0] > 0 && self.life.garden.is_none() =>
             {
-                if let Some(q) = adjacent(p).find(|&q| m[q] == 0) {
+                if let Some(q) = adjacent(p)
+                    .find(|&q| m[q] == 0 && !projects::tile_taken(m, &self.claims, q))
+                    .or_else(|| projects::open_near(m, &self.claims, p))
+                {
                     self.bag[0] -= 1;
                     m[q] = 7;
                     self.life.plot = Some(q);
@@ -160,10 +163,14 @@ impl Person {
                     && self.stone >= 6
                     && self.goods.get("Lenha").copied().unwrap_or(0) >= 2 =>
             {
-                self.stone -= 6;
-                *self.goods.get_mut("Lenha").unwrap() -= 2;
-                self.furnace = Some(p);
-                "Fornalha pronta · −6 pedras, −2 lenha. Agora posso fundir minério."
+                if projects::fits(m, &self.claims, p, projects::FURNACE, Some(p)) {
+                    self.stone -= 6;
+                    *self.goods.get_mut("Lenha").unwrap() -= 2;
+                    self.furnace = Some(p);
+                    "Fornalha pronta · −6 pedras, −2 lenha. Agora posso fundir minério."
+                } else {
+                    "A obra foi adiada · o lugar da fornalha já está ocupado."
+                }
             }
             "Acendendo fornalha"
                 if self.furnace == Some(p)
@@ -307,11 +314,15 @@ impl Person {
                 }
             }
             "Erguendo abrigo" if self.skill && self.bag[1] >= 2 && self.bag[2] > 0 && m[p] == 0 => {
-                self.bag[1] -= 2;
-                self.bag[2] -= 1;
-                self.home = Some(p);
-                m[p] = 6;
-                "Abrigo pronto · −2 madeiras, −1 fibra."
+                if projects::fits(m, &self.claims, p, 6, Some(p)) {
+                    self.bag[1] -= 2;
+                    self.bag[2] -= 1;
+                    self.home = Some(p);
+                    m[p] = 6;
+                    "Abrigo pronto · −2 madeiras, −1 fibra."
+                } else {
+                    "O abrigo foi adiado · este lugar já tem construção."
+                }
             }
             "Lascando pedras" if !self.knife && self.stone >= 2 => {
                 self.stone -= 2;

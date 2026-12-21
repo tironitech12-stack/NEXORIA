@@ -110,6 +110,10 @@ static func knowledge(a):
 	for cell in a.get("atlas",[]):
 		if cell.get("seen",false):known+=1
 	s+="\nCélulas registradas · %d / 64"%known
+	s+="\nSaldo · %d moedas"%int(a.get("coins",0))
+	if sites.size()>=5:
+		var price=int(a.get("business",{}).get("price",0))
+		s+="\nPreço da tábua · %s"%(("%d moedas"%price) if price>0 else "ainda pensando")
 	return s
 
 static func memories(a):

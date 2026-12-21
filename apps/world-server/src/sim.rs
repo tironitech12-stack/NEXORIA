@@ -100,6 +100,8 @@ pub struct Person {
     wait: u8,
     hint: usize,
     tries: u8,
+    #[serde(skip, default)]
+    pub claims: Vec<(usize, u8)>,
 }
 #[derive(Resource, Serialize, Deserialize)]
 pub struct Land {
@@ -220,6 +222,7 @@ impl Land {
         self.guide_seeks();
         economy::notice_shops(self);
         for i in 0..self.people.len() {
+            let claims = self.holds();
             let (before, rest) = self.people.split_at_mut(i);
             let a = &mut rest[0];
             if a.hp <= 0 {
@@ -243,13 +246,14 @@ impl Land {
                 a.hearth = true;
             }
             a.burn_fuel(t);
+            a.claims = claims;
             a.think(t, &mut self.tiles, &mut self.animals);
             a.life.cause = cognition::motive(a);
             if a.hp <= 0 {
                 continue;
             }
             if cave::is_cave(self.tiles[a.pos]) && t.is_multiple_of(6) {
-                a.energy = a.energy.saturating_sub(1);
+                a.energy = (a.energy - 1).max(0);
             }
             let pos = a.pos;
             for b in before
@@ -397,6 +401,7 @@ impl Person {
     #[cfg(test)]
     fn live(&mut self, t: usize, m: &mut [u8], wolf: usize) {
         cognition::observe(self, m);
+        self.claims.clear();
         self.think(t, m, &mut [wolf]);
     }
     fn think(&mut self, t: usize, m: &mut [u8], animals: &mut [usize]) {
@@ -492,6 +497,8 @@ impl Person {
                     },
                 )
             }
+        } else if t < self.until && self.focus == "encontrar" {
+            self.seek_friend(t, m)
         } else if self.hunger >= 50 || (self.profile == 1 && self.bag[0] == 0) {
             self.seek(t, m, 2, "Procurando frutos", "Coletando", 5)
         } else if self.home.is_none() {
@@ -555,8 +562,6 @@ impl Person {
             && self.craft_work(t, m)
         {
             return;
-        } else if t < self.until && self.focus == "encontrar" {
-            self.seek_friend(t, m)
         } else if t < self.until && self.focus == "explorar" {
             self.explore(m, t)
         } else if t < self.until && self.focus == "caverna" {
@@ -587,7 +592,10 @@ impl Person {
             }
             if self.life.garden.is_none()
                 && self.life.plot.is_none_or(|q| m[q] != 8)
-                && self.home.is_some_and(|h| adjacent(h).any(|q| m[q] == 0))
+                && self.home.is_some_and(|h| {
+                    adjacent(h).any(|q| m[q] == 0 && !projects::tile_taken(m, &self.claims, q))
+                        || projects::open_near(m, &self.claims, h).is_some()
+                })
                 && (!self.life.cultivated || self.life.identity.goal == 0)
                 && self.bag[0] > 0
                 && let Some(q) = route(p, m, |q| Some(q) == self.home)
@@ -857,8 +865,8 @@ impl Person {
             let mut found = false;
             for (&q, &v) in &self.life.observed {
                 if v == kind
-                    || (kind == 2 && (v == 8 || v == cave::SHROOM))
-                    || (kind == 1 && v == cave::POOL)
+                    || (kind == 2 && (v == 8 || (self.in_cave(m) && v == cave::SHROOM)))
+                    || (kind == 1 && self.in_cave(m) && v == cave::POOL)
                 {
                     found = true;
                     if kind == 1 {
@@ -888,7 +896,11 @@ impl Person {
         }
         let terrain = if safe.is_empty() { m } else { &safe };
         match route(self.pos, terrain, |q| {
-            if kind == 0 { m[q] == 0 } else { goals[q] }
+            if kind == 0 {
+                m[q] == 0 && projects::fits(m, &self.claims, q, 6, None)
+            } else {
+                goals[q]
+            }
         }) {
             Some(q) if q == self.pos => self.start(work, d),
             Some(q) => {

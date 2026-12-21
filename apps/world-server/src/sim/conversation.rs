@@ -42,10 +42,11 @@ impl Person {
             return reply;
         }
         if ask.price {
-            if self.stage() < 5 && ask.project {
-                if let Some(reply) = self.reply_project(&ask, s, t) {
-                    return reply;
-                }
+            if self.stage() < 5
+                && ask.project
+                && let Some(reply) = self.reply_project(&ask, s, t)
+            {
+                return reply;
             }
             return self.reply_price();
         }
@@ -168,7 +169,8 @@ impl Person {
             && (s.contains("explor")
                 || s.contains("vamos")
                 || s.contains("olha")
-                || s.contains("ver"))
+                || has_word(s, "ver")
+                || has_word(s, "veja"))
         {
             self.focus = "explorar".into();
             self.until = t + 180;
@@ -755,7 +757,7 @@ impl Person {
 
     fn reply_unknown_question(&self) -> String {
         format!(
-            "Pelo que sei agora, estou {} porque {}. {} Se quiser, pergunte de fome, água, abrigo, mapa ou do próximo passo.",
+            "Pelo que sei agora, estou {} porque {}. {} Se quiser, pergunte de fome, água, abrigo, mapa, dinheiro ou do próximo passo.",
             self.action.to_lowercase(),
             self.life.cause.to_lowercase(),
             self.need_clause()
@@ -1246,6 +1248,11 @@ mod tests {
         assert!(a.chat[0].contains("Fiquei curioso"));
         assert!(a.chat[0].contains("c3"));
         assert_eq!(a.focus, "caverna");
+        assert_eq!(
+            a.target,
+            Some(atlas::cell_spot(atlas::parse_cell("c3").unwrap()))
+        );
+        assert_eq!(a.hint, 0);
     }
 
     #[test]
