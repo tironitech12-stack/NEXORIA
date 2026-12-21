@@ -26,7 +26,7 @@ impl Identity {
             && self.belief.chars().count() <= 120
     }
 }
-#[derive(Default, Debug, Serialize, Deserialize)]
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Life {
     pub identity: Identity,
@@ -97,6 +97,10 @@ impl Life {
             "Projeto",
             "Obra",
             "Fogueira",
+            "Lareira",
+            "agulha",
+            "Fornalha",
+            "martelo",
             "Costurei",
             "Fundi",
             "Forjei",
@@ -117,8 +121,17 @@ impl Life {
             "Desdobrando tora" | "Talhando cabos" | "Instalando assoalho" => "Carpintaria",
             x if x.starts_with("Construindo") => "Construção",
             "Acendendo fogueira"
+            | "Acendendo lareira"
+            | "Alimentando fogueira"
+            | "Alimentando lareira"
+            | "Montando fogueira"
+            | "Montando lareira"
+            | "Fazendo agulha de osso"
             | "Costurando couro"
+            | "Acendendo fornalha"
+            | "Alimentando fornalha"
             | "Fundindo minério"
+            | "Forjando martelo"
             | "Forjando picareta de metal" => "Artesanato",
             "Coletando" => "Coleta",
             "Testando amarras" | "Erguendo abrigo" => "Construção",

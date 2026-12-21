@@ -89,40 +89,129 @@ impl Person {
                     "Extraí minério da rocha."
                 }
             }
-            "Acendendo fogueira"
-                if !self.fire
+            "Montando fogueira" if !self.hearth && self.home == Some(p) && self.stone >= 3 => {
+                self.stone -= 3;
+                self.hearth = true;
+                "Montei a fogueira com 3 pedras. Falta acender."
+            }
+            "Montando lareira"
+                if !self.hearth
+                    && self.home == Some(p)
+                    && self.stone >= 4
+                    && self.goods.get("Tábua").copied().unwrap_or(0) >= 2 =>
+            {
+                self.stone -= 4;
+                *self.goods.get_mut("Tábua").unwrap() -= 2;
+                self.hearth = true;
+                "Montei a lareira da casa · −4 pedras, −2 tábuas."
+            }
+            "Acendendo fogueira" | "Acendendo lareira"
+                if self.hearth
+                    && !self.fire
                     && self.home == Some(p)
                     && self.goods.get("Lenha").copied().unwrap_or(0) >= 2
                     && self.goods.get("Lasca").copied().unwrap_or(0) >= 1 =>
             {
                 *self.goods.get_mut("Lenha").unwrap() -= 2;
                 *self.goods.get_mut("Lasca").unwrap() -= 1;
-                self.fire = true;
-                "Fogueira acesa · −2 lenha, −1 lasca. O abrigo fica mais quente."
+                self.light_hearth();
+                if self.action == "Acendendo lareira" {
+                    "Lareira acesa · −2 lenha, −1 lasca. A casa fica mais quente enquanto houver lenha."
+                } else {
+                    "Fogueira acesa · −2 lenha, −1 lasca. O abrigo fica mais quente enquanto houver lenha."
+                }
+            }
+            "Alimentando fogueira" | "Alimentando lareira"
+                if self.hearth
+                    && self.fire
+                    && self.home == Some(p)
+                    && self.goods.get("Lenha").copied().unwrap_or(0) >= 1 =>
+            {
+                *self.goods.get_mut("Lenha").unwrap() -= 1;
+                self.feed_hearth();
+                if self.action == "Alimentando lareira" {
+                    "Coloquei lenha na lareira · −1 lenha."
+                } else {
+                    "Coloquei lenha na fogueira · −1 lenha."
+                }
+            }
+            "Fazendo agulha de osso"
+                if !self.needle
+                    && self.goods.get("Osso").copied().unwrap_or(0) >= 1
+                    && self.bag[2] >= 1 =>
+            {
+                *self.goods.get_mut("Osso").unwrap() -= 1;
+                self.bag[2] -= 1;
+                self.needle = true;
+                "Fiz uma agulha de osso · −1 osso, −1 fibra."
             }
             "Costurando couro"
                 if !self.clothes
+                    && self.needle
                     && self.home == Some(p)
-                    && self.goods.get("Couro").copied().unwrap_or(0) >= 3
-                    && self.goods.get("Osso").copied().unwrap_or(0) >= 1 =>
+                    && self.goods.get("Couro").copied().unwrap_or(0) >= 3 =>
             {
                 *self.goods.get_mut("Couro").unwrap() -= 3;
-                *self.goods.get_mut("Osso").unwrap() -= 1;
                 self.clothes = true;
-                "Costurei roupa de couro · −3 couro, −1 osso."
+                "Costurei roupa de couro com a agulha · −3 couro."
+            }
+            "Construindo · Fornalha"
+                if self.furnace.is_none()
+                    && self.stone >= 6
+                    && self.goods.get("Lenha").copied().unwrap_or(0) >= 2 =>
+            {
+                self.stone -= 6;
+                *self.goods.get_mut("Lenha").unwrap() -= 2;
+                self.furnace = Some(p);
+                "Fornalha pronta · −6 pedras, −2 lenha. Agora posso fundir minério."
+            }
+            "Acendendo fornalha"
+                if self.furnace == Some(p)
+                    && self.furnace_fuel == 0
+                    && self.goods.get("Lenha").copied().unwrap_or(0) >= 2 =>
+            {
+                *self.goods.get_mut("Lenha").unwrap() -= 2;
+                self.furnace_fuel = projects::FURNACE_LIGHT;
+                "Fornalha acesa · −2 lenha. O fogo dura enquanto houver combustível."
+            }
+            "Alimentando fornalha"
+                if self.furnace == Some(p)
+                    && self.furnace_fuel > 0
+                    && self.goods.get("Lenha").copied().unwrap_or(0) >= 1 =>
+            {
+                *self.goods.get_mut("Lenha").unwrap() -= 1;
+                self.furnace_fuel = self
+                    .furnace_fuel
+                    .saturating_add(projects::FURNACE_FEED)
+                    .min(projects::FURNACE_CAP);
+                "Coloquei lenha na fornalha · −1 lenha."
             }
             "Fundindo minério"
-                if self.home == Some(p)
+                if self.furnace == Some(p)
+                    && self.furnace_fuel > 0
                     && self.goods.get("Minério").copied().unwrap_or(0) >= 2
                     && self.goods.get("Lenha").copied().unwrap_or(0) >= 1 =>
             {
                 *self.goods.get_mut("Minério").unwrap() -= 2;
                 *self.goods.get_mut("Lenha").unwrap() -= 1;
                 *self.goods.entry("Metal".into()).or_default() += 1;
-                "Fundi minério · −2 minério, −1 lenha, +1 metal."
+                "Fundi minério na fornalha · −2 minério, −1 lenha, +1 metal."
+            }
+            "Forjando martelo"
+                if !self.has("Martelo")
+                    && self.goods.get("Metal").copied().unwrap_or(0) >= 1
+                    && self.goods.get("Cabo").copied().unwrap_or(0) >= 1 =>
+            {
+                *self.goods.get_mut("Metal").unwrap() -= 1;
+                *self.goods.get_mut("Cabo").unwrap() -= 1;
+                self.tools.push("Martelo".into());
+                "Forjei um martelo · −1 metal, −1 cabo."
             }
             "Forjando picareta de metal"
                 if self.has("Picareta")
+                    && self.has("Martelo")
+                    && self.furnace == Some(p)
+                    && self.furnace_fuel > 0
                     && !self.has("Picareta de metal")
                     && self.goods.get("Metal").copied().unwrap_or(0) >= 1 =>
             {
@@ -133,7 +222,20 @@ impl Person {
             "Abastecendo loja" if self.boards() >= 4 => {
                 *self.goods.get_mut("Tábua").unwrap() -= 4;
                 self.business.offers = 3;
+                self.business.reprice = true;
                 "Abasteci a loja com tábuas."
+            }
+            "Definindo preço" if self.stage() == 5 => {
+                let (price, why) = economy::quote_board(self);
+                self.business.price = price;
+                self.business.price_why = why.clone();
+                self.business.reprice = false;
+                self.life.practice("Definindo preço", true);
+                self.note(
+                    t,
+                    &format!("Pensei no preço · 1 tábua por {price} moedas. {why}"),
+                );
+                return;
             }
             "Atendendo na loja" | "Negociando tábuas" => "Negociei na madeireira.",
             action if action.starts_with("Fabricando ") => {
@@ -230,7 +332,7 @@ impl Person {
                 self.axe = true;
                 "Descobri o machado · −1 pedra, −1 madeira, −1 fibra. Corte mais rápido."
             }
-            "Coletando" if m[p] == 4 && self.stone < 2 => {
+            "Coletando" if m[p] == 4 && self.stone < if self.has("Picareta") { 12 } else { 2 } => {
                 self.stone += 1;
                 m[p] = 0;
                 "Recolhi uma pedra."
@@ -306,6 +408,77 @@ mod tests {
         w.step();
         assert_eq!(w.tiles[plot], 8);
         assert!(w.people[0].life.cultivated);
+    }
+    #[test]
+    fn advanced_work_needs_artifacts() {
+        let mut a = Person {
+            pos: 128,
+            home: Some(128),
+            hearth: true,
+            stone: 6,
+            ..Default::default()
+        };
+        a.goods.insert("Lenha".into(), 3);
+        a.goods.insert("Lasca".into(), 1);
+        a.goods.insert("Minério".into(), 2);
+        a.goods.insert("Couro".into(), 3);
+        a.goods.insert("Osso".into(), 1);
+        a.bag[2] = 1;
+        let mut m = [0; 4096];
+        let mut animals = [800];
+        a.start("Fundindo minério", 1);
+        a.progress(1, &mut m, &mut animals);
+        assert_eq!(a.goods["Minério"], 2);
+        assert!(!a.goods.contains_key("Metal"));
+        a.furnace = Some(128);
+        a.start("Fundindo minério", 1);
+        a.progress(2, &mut m, &mut animals);
+        assert!(!a.goods.contains_key("Metal"));
+        a.start("Acendendo fornalha", 1);
+        a.progress(2, &mut m, &mut animals);
+        assert!(a.furnace_fuel > 0);
+        a.start("Fundindo minério", 1);
+        a.progress(2, &mut m, &mut animals);
+        assert_eq!(a.goods["Metal"], 1);
+        a.start("Costurando couro", 1);
+        a.progress(3, &mut m, &mut animals);
+        assert!(!a.clothes);
+        a.start("Fazendo agulha de osso", 1);
+        a.progress(4, &mut m, &mut animals);
+        assert!(a.needle);
+        a.start("Costurando couro", 1);
+        a.progress(5, &mut m, &mut animals);
+        assert!(a.clothes);
+        a.fire = false;
+        a.hearth = false;
+        a.stone = 3;
+        a.goods.insert("Lenha".into(), 3);
+        a.goods.insert("Lasca".into(), 1);
+        a.start("Acendendo fogueira", 1);
+        a.progress(6, &mut m, &mut animals);
+        assert!(!a.fire);
+        a.start("Montando fogueira", 1);
+        a.progress(7, &mut m, &mut animals);
+        assert!(a.hearth);
+        a.start("Acendendo fogueira", 1);
+        a.progress(8, &mut m, &mut animals);
+        assert!(a.fire);
+        assert!(a.fire_fuel > 0);
+        a.goods.insert("Lenha".into(), 1);
+        a.fire_fuel = 20;
+        a.start("Alimentando fogueira", 1);
+        a.progress(9, &mut m, &mut animals);
+        assert!(a.fire_fuel > 20);
+        for t in 10..10 + a.fire_fuel as usize {
+            a.burn_fuel(t);
+        }
+        assert!(!a.fire);
+        assert_eq!(a.fire_fuel, 0);
+        a.furnace_fuel = 3;
+        a.burn_fuel(500);
+        a.burn_fuel(501);
+        a.burn_fuel(502);
+        assert_eq!(a.furnace_fuel, 0);
     }
     #[test]
     fn practice_reduces_time() {

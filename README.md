@@ -8,7 +8,7 @@ Na criação, abra Atributos e objetivos. Depois, veja Pessoa, Ciência e Diári
 
 Protótipo em português, agora também no navegador e no celular. No Windows preparado, abra **Jogar.cmd** para o modo desktop ou **Jogar web.cmd** para o modo web. Mantenha a janela do lançador aberta. O servidor encerra quando o jogo fecha. Abra Criar habitante, digite o nome e escolha aparência e perfil. Na demo, use as setas no topo para alternar entre 12 habitantes. Os dois mundos têm estados separados.
 
-Arraste o mapa com o botão esquerdo, use a roda para aproximar, Seguir para centralizar e F11 para tela cheia. Na conversa experimente “E a água?”, “Está com fome?” ou “Como vai o abrigo?”. As respostas são locais e baseadas em regras. Um conselho de água pode mudar a prioridade temporária. Nenhuma mensagem concede itens ou técnicas.
+Arraste o mapa com o botão esquerdo, use a roda para aproximar, Seguir para centralizar e F11 para tela cheia. Na conversa experimente “Como está?”, “Por que você está fazendo isso?”, “Onde tem água?”, “O que você precisa?” ou “Quem é você?”. A IA local lê o estado real do habitante, a personalidade, o mapa conhecido e o turno anterior. Um conselho de água pode mudar a prioridade temporária. Nenhuma mensagem concede itens ou técnicas.
 
 ![Captura da demo](docs/jogo.png)
 
@@ -22,12 +22,13 @@ Arraste o mapa com o botão esquerdo, use a roda para aproximar, Seguir para cen
 - Dados — O servidor prioriza NEXORIA_DB, depois o caminho de save-path.local e por último terra.sqlite na raiz. Nesta instalação, o banco ativo está em D:/NEXORIA-Saves/terra.sqlite. O arquivo na raiz ficou como backup. Com save-path.local presente o servidor exige que o banco exista. Falhas de escrita pausam a simulação, com nova tentativa a cada três segundos. A identidade local fica em user://local.key, normalmente %APPDATA%\Godot\app_userdata\Terra Viva no Windows. Preserve a chave e o banco juntos. Há uma vida ativa por chave no mundo normal. Depois da morte, Nova vida cria outra pessoa.
 - **Reiniciar os dois mundos de desenvolvimento** — com o servidor parado, mova o banco e eventuais arquivos auxiliares para uma pasta de backup. A próxima execução começa do zero. O tempo parado não conta.
 
-## Web, celular e salas com amigos
+## Web, celular e o mesmo vale
 
 - No Windows, **Jogar web.cmd** recompila o servidor, exporta o cliente Godot para `web/` e abre `http://127.0.0.1:17342`.
 - No celular da mesma rede, abra `http://IP-DO-COMPUTADOR:17342`. Gire a tela. Arraste o mapa com o dedo e use `+` / `−` para o zoom.
-- **Criar sala com amigos** gera um código. Os outros entram com **Entrar** e o mesmo código. Cada chave cria o próprio habitante naquela sala, até 16 pessoas.
-- O mundo da sala continua enquanto o servidor estiver ligado. Publique o servidor em Fly.io, Railway ou Render com disco persistente. O `Dockerfile` e o `fly.toml` sobem o processo e o cliente web juntos. O Vercel pode hospedar só os arquivos de `web/`, desde que o cliente aponte para o servidor com `?server=wss://seu-servidor`.
+- Todos entram no mesmo mundo, até 24 habitantes. Não há salas nem código de convite. Cada chave cria o próprio personagem nesse vale.
+- O vale é dividido em setores a1–h8. Veja o setor atual no topo, a lista em Relações e os nomes no Mapa. Peça “Vá até Lia” ou “Vá para c3”, ou use **Ir até** em Relações. O personagem só interage de perto: conversa, ensino e troca acontecem quando os dois estão no mesmo trecho.
+- O mundo continua enquanto o servidor estiver ligado. Publique o servidor em Fly.io, Railway ou Render com disco persistente. O `Dockerfile` e o `fly.toml` sobem o processo e o cliente web juntos. O Vercel pode hospedar só os arquivos de `web/`, desde que o cliente aponte para o servidor com `?server=wss://seu-servidor`.
 - HTTPS exige `wss://`. Saúde do processo: `GET /health`.
 
 ## Validação
@@ -39,7 +40,7 @@ Arte original gerada por scripts/art.py com Python e Pillow. Os PNGs prontos est
 
 Jogar.cmd inicia em IA local. Na criação, use IA local / Escolher GPT e Consultar modelos. A chave digitada passa pelo WebSocket local de loopback e permanece em memória durante a sessão. Na aba Pessoa, use Editar IA e personalidade. O prompt de até 1.500 caracteres é salvo no banco local. Jogar com OpenAI.cmd aceita OPENAI_API_KEY do ambiente ou solicita entrada oculta para a sessão. Requer Python 3 e a identidade criada pelo lançamento local. Consulte a lista em Decisões durante a criação ou em Pessoa durante a partida. O seletor lista todos os IDs devolvidos pela conta, com busca. A disponibilidade na lista não garante compatibilidade com Responses ou saldo. Volte a IA local para interromper novas sugestões. A seleção do modelo persiste, a chave digitada não é gravada pelo jogo.
 
-No modo online, o servidor pode consultar o modelo uma vez a cada dois minutos reais enquanto estiver rodando, inclusive no menu. Pode haver cobrança. Envia o prompt de personalidade, perfil, traços, necessidades e inventário. A IA local interpreta termos específicos como explorar, cauteloso, mineração, vegetariano e não caçar. Ao conversar com um modelo conectado, cada envio pode gerar uma chamada adicional com nome, mensagem, dois turnos anteriores, prompt, eventos recentes e estado do personagem. O texto de resposta não altera o mundo. A origem aparece no chat e erros mantêm a resposta local. O modelo sugere uma prioridade entre explorar, coletar madeira, minerar e caçar. O motor local valida a ação, cuida da sobrevivência e continua funcionando em falhas. O chat continua local. O teste do provedor usou respostas simuladas.
+No modo online, o servidor pode consultar o modelo uma vez a cada dois minutos reais enquanto estiver rodando, inclusive no menu. Pode haver cobrança. Envia o prompt de personalidade, perfil, traços, necessidades e inventário. A IA local interpreta a pergunta, o estado do corpo, o inventário, o mapa, as memórias e o prompt, inclusive termos como explorar, cauteloso, mineração, vegetariano e não caçar. Ao conversar com um modelo conectado, cada envio pode gerar uma chamada adicional com nome, mensagem, dois turnos anteriores, prompt, eventos recentes e estado do personagem. O texto de resposta não altera o mundo. A origem aparece no chat e erros mantêm a resposta local. O modelo sugere uma prioridade entre explorar, coletar madeira, minerar e caçar. O motor local valida a ação, cuida da sobrevivência e continua funcionando em falhas. Sem modelo conectado, o chat permanece na IA local. O teste do provedor usou respostas simuladas.
 
 O inventário rolável inclui ferramentas e recursos novos. A picareta extrai minério, a lança e o arco permitem caça. Presas retornam gradualmente em terra livre, longe dos habitantes. A caça bem-sucedida rende carne, couro e osso. Ainda não há receitas para couro e osso. O sistema mantém os campos das primeiras ferramentas para compatibilidade com partidas antigas.
 
@@ -49,4 +50,4 @@ A madeira antiga representa toras. Com machado, uma árvore fornece duas toras e
 
 O vale é lido em 64 células, de a1 a h8. Cada célula cobre 8 × 8 casas. A primeira passagem registra a célula no diário e no Mapa, com árvores, pedras, frutas, fibras, rio e abrigo vistos ali. A aba Mapa lista as células visitadas.
 
-Depois das ferramentas, o habitante evolui com um projeto de vida: fogueira com lenha e lasca, casa de madeira, bancada, depósito, serraria e loja. Couro e osso viram roupa. Com a bancada, minério e lenha viram metal e depois uma picareta mais rápida.
+Depois das ferramentas, o habitante evolui com um projeto de vida: fogueira com lenha e lasca, casa de madeira, bancada, depósito, serraria e loja. Fogueira, lareira e fornalha consomem lenha enquanto estão acesas e apagam quando o combustível acaba. A casa de madeira tem paredes de tábua, porta, janelas e chaminé, distinta da cabana. Clique numa construção para ver quem fez e quem é o dono. Couro e osso viram roupa. Com a bancada, minério e lenha viram metal e depois uma picareta mais rápida.

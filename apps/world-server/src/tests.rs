@@ -165,13 +165,8 @@ fn migrate_legacy_save() {
     assert_eq!(save.rooms["LOCAL"].accounts["aa"], 0);
     assert_eq!(save.demo.unwrap().people.len(), 12);
 }
-#[test]
-fn rooms_keep_separate_people() {
-    let mut first = Land::new(518, false);
-    let mut second = Land::new(777, false);
-    let mut a = BTreeMap::new();
-    let mut b = BTreeMap::new();
-    let create = |name: &str| Request::Create {
+fn create_named(name: &str) -> Request {
+    Request::Create {
         name: name.into(),
         look: 0,
         traits: [0; 6],
@@ -179,31 +174,136 @@ fn rooms_keep_separate_people() {
         prompt: String::new(),
         profile: 0,
         identity: Default::default(),
+    }
+}
+fn session(key: &str) -> Session {
+    Session {
+        key: key.into(),
+        demo: false,
+        room: "LOCAL".into(),
+    }
+}
+#[test]
+fn two_players_share_the_vale() {
+    let mut w = Land::new(518, false);
+    let mut ids = BTreeMap::new();
+    reply(
+        &mut w,
+        &mut ids,
+        session("aa"),
+        create_named("Lia"),
+        "LOCAL",
+    );
+    reply(
+        &mut w,
+        &mut ids,
+        session("bb"),
+        create_named("Noa"),
+        "LOCAL",
+    );
+    assert_eq!(w.people.len(), 2);
+    let packet = reply(&mut w, &mut ids, session("aa"), Request::Poll {}, "LOCAL");
+    let view: serde_json::Value = serde_json::from_str(&packet).unwrap();
+    let names: Vec<_> = view["people"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p[3].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"Lia") && names.contains(&"Noa"));
+    assert_eq!(view["folk"].as_array().unwrap().len(), 2);
+    assert!(view["sector"].as_str().unwrap().len() == 2);
+    let denied = reply(
+        &mut w,
+        &mut ids,
+        session("aa"),
+        Request::CreateRoom {},
+        "LOCAL",
+    );
+    assert!(denied.contains("mesmo vale"));
+}
+#[test]
+fn leftover_rooms_join_the_vale() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE saves(id INTEGER PRIMARY KEY, body TEXT NOT NULL);")
+        .unwrap();
+    let mut extra = Land::new(777, false);
+    extra.add("Noa", 0, 0);
+    let save = Save {
+        rooms: BTreeMap::from([
+            (
+                "LOCAL".into(),
+                Room {
+                    land: solo(),
+                    accounts: BTreeMap::from([("aa".into(), 0)]),
+                },
+            ),
+            (
+                "AMIGOS".into(),
+                Room {
+                    land: extra,
+                    accounts: BTreeMap::from([("bb".into(), 0)]),
+                },
+            ),
+        ]),
+        demo: Some(Land::new(519, true)),
+        ..Default::default()
     };
-    reply(
-        &mut first,
-        &mut a,
-        Session {
-            key: "aa".into(),
-            demo: false,
-            room: "SALA1".into(),
-        },
-        create("Lia"),
-        "SALA1",
+    db.execute(
+        "INSERT INTO saves VALUES(1,?1)",
+        [serde_json::to_string(&save).unwrap()],
+    )
+    .unwrap();
+    let loaded = Save::load(&db);
+    assert_eq!(loaded.rooms.len(), 1);
+    let names: Vec<_> = loaded.rooms["LOCAL"]
+        .land
+        .people
+        .iter()
+        .map(|p| p.name.as_str())
+        .collect();
+    assert!(names.contains(&"Ana") && names.contains(&"Noa"));
+    assert_eq!(loaded.rooms["LOCAL"].accounts["aa"], 0);
+    assert_eq!(loaded.rooms["LOCAL"].accounts["bb"], 1);
+}
+fn tile_distance(a: usize, b: usize) -> usize {
+    (a % 64).abs_diff(b % 64) + (a / 64).abs_diff(b / 64)
+}
+fn open_spot(w: &Land, cell: usize) -> usize {
+    (0..4096)
+        .find(|&p| atlas::cell_id(p) == cell && w.tiles[p] != 1 && w.tiles[p] < 14)
+        .unwrap_or_else(|| atlas::cell_spot(cell))
+}
+#[test]
+fn advise_goes_to_friend_sector() {
+    let mut w = Land::new(518, false);
+    w.add("Lia", 0, 0);
+    w.add("Noa", 0, 0);
+    w.people[0].pos = open_spot(&w, 0);
+    w.people[1].pos = open_spot(&w, 63);
+    w.people[0].thirst = 10;
+    w.people[0].hunger = 10;
+    w.people[0].energy = 90;
+    w.advise_seek(0, "Vá até Noa");
+    assert_eq!(w.people[0].seek, "Noa");
+    let start = tile_distance(w.people[0].pos, w.people[1].pos);
+    for _ in 0..220 {
+        w.people[0].thirst = 10;
+        w.people[0].hunger = 10;
+        w.people[0].energy = 90;
+        w.step();
+        if tile_distance(w.people[0].pos, w.people[1].pos) <= 2 {
+            break;
+        }
+    }
+    assert!(
+        tile_distance(w.people[0].pos, w.people[1].pos) < start,
+        "Lia deveria se aproximar de Noa"
     );
-    reply(
-        &mut second,
-        &mut b,
-        Session {
-            key: "bb".into(),
-            demo: false,
-            room: "SALA2".into(),
-        },
-        create("Noa"),
-        "SALA2",
+    assert!(
+        atlas::cell_id(w.people[0].pos) == atlas::cell_id(w.people[1].pos)
+            || tile_distance(w.people[0].pos, w.people[1].pos) <= 2
+            || w.people[0].action.contains("encontrar")
+            || w.people[0].action.contains("Perto de")
     );
-    assert_eq!(first.people[0].name, "Lia");
-    assert_eq!(second.people[0].name, "Noa");
-    assert!(!a.contains_key("bb"));
-    assert!(!b.contains_key("aa"));
 }

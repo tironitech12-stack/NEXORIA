@@ -41,6 +41,6 @@ if (!$env:NEXORIA_DB -and (Test-Path 'save-path.local')) {
 }
 Write-Host 'NEXORIA web em http://127.0.0.1:17342'
 Write-Host 'No celular da mesma rede, use o IP deste computador na porta 17342.'
-Write-Host 'Crie uma sala e envie o codigo aos amigos. Ctrl+C para parar.'
+Write-Host 'Todos jogam no mesmo vale. Encontre o setor dos amigos. Ctrl+C para parar.'
 if (!$NoBrowser) { Start-Process 'http://127.0.0.1:17342' }
 & $exe

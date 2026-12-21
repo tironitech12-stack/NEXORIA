@@ -1,3 +1,4 @@
+use super::grant_purse;
 use super::*;
 
 pub const WALL: u8 = 14;
@@ -91,8 +92,22 @@ impl Land {
             self.animal_kinds.push(species(i, self.tick, self.seed));
         }
         for person in &mut self.people {
+            grant_purse(person);
             if person.pos < 4096 && blocked(self.tiles[person.pos]) {
                 person.pos = MOUTH_POS;
+            }
+            if person.fire && person.fire_fuel == 0 {
+                person.fire_fuel = if person.business.sites.is_empty() {
+                    projects::FIRE_LIGHT
+                } else {
+                    projects::HEARTH_LIGHT
+                };
+            }
+            if !person.fire {
+                person.fire_fuel = 0;
+            }
+            if person.furnace.is_none() {
+                person.furnace_fuel = 0;
             }
         }
         for (i, pos) in self.animals.iter_mut().enumerate() {
@@ -103,6 +118,7 @@ impl Land {
                 self.animal_kinds[0] = 0;
             }
         }
+        self.sync_buildings();
     }
 }
 
@@ -184,7 +200,10 @@ impl Person {
             return true;
         }
         if self.seen_cave()
-            && (self.focus == "explorar" || self.life.identity.goal == 1 || t % 17 < 6)
+            && (self.focus == "explorar"
+                || self.focus == "caverna"
+                || self.life.identity.goal == 1
+                || t % 17 < 6)
             && let Some(q) = route(p, m, |q| walk_cave(m[q]) && self.visit_count(q) == 0)
         {
             if q == p {
@@ -207,6 +226,46 @@ impl Person {
             return true;
         }
         false
+    }
+    pub(super) fn follow_cave_hint(&mut self, t: usize, m: &mut [u8]) {
+        if self.seen_cave() {
+            if self.cave_work(t, m) {
+                return;
+            }
+            self.explore(m, t);
+            return;
+        }
+        let p = self.pos;
+        if let Some(dest) = self.target {
+            let cell = atlas::cell_id(dest);
+            if atlas::cell_id(p) != cell {
+                if let Some(q) = route(p, m, |r| atlas::cell_id(r) == cell && !blocked(m[r]))
+                    && q != p
+                {
+                    self.pos = q;
+                    self.action = "Indo ver a caverna".into();
+                    return;
+                }
+            } else if self.action == "Indo ver a caverna" {
+                self.note(
+                    t,
+                    &format!("Cheguei a {} e procuro a caverna.", atlas::cell_name(cell)),
+                );
+            }
+        }
+        let anchor = self.target.unwrap_or(p);
+        if let Some(q) = route(p, m, |r| {
+            distance(r, anchor) <= 14 && self.visit_count(r) == 0 && !blocked(m[r]) && m[r] != 1
+        }) && q != p
+        {
+            self.pos = q;
+            self.action = "Procurando a caverna".into();
+            return;
+        }
+        self.explore(m, t);
+        if self.action == "Explorando o vale" {
+            self.action = "Procurando a caverna".into();
+        }
     }
 }
 
@@ -242,6 +301,55 @@ mod tests {
         a.start("Extraindo minério", 1);
         a.progress(2, &mut w.tiles, &mut w.animals);
         assert_eq!(a.goods["Minério"], 2);
+    }
+    #[test]
+    fn cave_advice_makes_him_go_look() {
+        let mut w = Land::new(518, false);
+        w.add("Tironi", 0, 0);
+        let start = w.people[0].pos;
+        {
+            let a = &mut w.people[0];
+            a.skill = true;
+            a.home = Some(start);
+            a.knife = true;
+            a.axe = true;
+            a.floor = true;
+            a.tools = vec!["Picareta".into(), "Lança".into(), "Arco".into()];
+            a.bag = [3, 5, 4];
+            a.goods.insert("Tábua".into(), 4);
+            a.goods.insert("Cabo".into(), 2);
+            a.hunger = 8;
+            a.thirst = 8;
+            a.energy = 92;
+            a.cave_seen = false;
+            a.talk("caverna esta perto de c3", w.tick);
+            assert_eq!(a.focus, "caverna");
+            assert!(a.chat[0].contains("Fiquei curioso"));
+            assert!(a.chat[0].contains("c3"));
+            eprintln!(
+                "after talk tick={} focus={} until={} target={:?} hint={} pos={}",
+                w.tick, a.focus, a.until, a.target, a.hint, a.pos
+            );
+        }
+        for i in 0..24 {
+            w.step();
+            let a = &w.people[0];
+            eprintln!(
+                "step {i} tick={} pos={} action={} focus={} until={} target={:?} hint={} thirst={}",
+                w.tick, a.pos, a.action, a.focus, a.until, a.target, a.hint, a.thirst
+            );
+        }
+        let a = &w.people[0];
+        assert_ne!(a.pos, start);
+        assert!(
+            a.action.contains("caverna") || a.focus == "caverna",
+            "ação atual: {}",
+            a.action
+        );
+        assert!(distance(a.pos, cell_spot_for_test()) < distance(start, cell_spot_for_test()));
+    }
+    fn cell_spot_for_test() -> usize {
+        (2 * 8 + 4) * 64 + 2 * 8 + 4
     }
     #[test]
     fn restore_adds_cave_to_old_map() {

@@ -13,12 +13,10 @@ use std::{
     path::{Path, PathBuf},
     sync::mpsc,
     thread,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 const LOCAL_ROOM: &str = "LOCAL";
-const MAX_ROOMS: usize = 24;
-const MAX_PEOPLE: usize = 16;
-const ROOM_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const MAX_PEOPLE: usize = 24;
 #[derive(Deserialize)]
 #[serde(tag = "op", deny_unknown_fields)]
 enum Request {
@@ -92,10 +90,11 @@ fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>) {
             if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
                 break;
             }
+            let _ = room;
             session = Some(Session {
                 key: key.clone(),
                 demo: *demo,
-                room: normalize_room(room),
+                room: LOCAL_ROOM.into(),
             });
         }
         let Some(id) = session.clone() else { break };
@@ -163,6 +162,7 @@ impl Save {
             land: Land::new(518, false),
             accounts: BTreeMap::new(),
         });
+        self.merge_rooms();
         self.worlds.clear();
         self.accounts.clear();
         for room in self.rooms.values_mut() {
@@ -170,6 +170,39 @@ impl Save {
         }
         if let Some(demo) = &mut self.demo {
             demo.restore();
+        }
+    }
+    fn merge_rooms(&mut self) {
+        let extras: Vec<_> = self
+            .rooms
+            .keys()
+            .filter(|code| code.as_str() != LOCAL_ROOM)
+            .cloned()
+            .collect();
+        for code in extras {
+            let Some(room) = self.rooms.remove(&code) else {
+                continue;
+            };
+            let local = self.rooms.get_mut(LOCAL_ROOM).unwrap();
+            for (key, idx) in room.accounts {
+                if local.accounts.contains_key(&key) || idx >= room.land.people.len() {
+                    continue;
+                }
+                if local.land.people.len() >= MAX_PEOPLE {
+                    break;
+                }
+                let person = room.land.people[idx].clone();
+                if local
+                    .land
+                    .people
+                    .iter()
+                    .any(|a| a.name.eq_ignore_ascii_case(&person.name))
+                {
+                    continue;
+                }
+                local.accounts.insert(key, local.land.people.len());
+                local.land.people.push(person);
+            }
         }
     }
 }
@@ -183,23 +216,6 @@ fn live_room(room: Room) -> LiveRoom {
         schedule,
         accounts: room.accounts,
     }
-}
-fn normalize_room(room: &str) -> String {
-    let room = room.trim().to_ascii_uppercase();
-    if room.is_empty() {
-        LOCAL_ROOM.into()
-    } else {
-        room
-    }
-}
-fn room_code(seed: u64) -> String {
-    let mut n = seed | 1;
-    (0..6)
-        .map(|_| {
-            n = n.wrapping_mul(6364136223846793005).wrapping_add(1);
-            ROOM_ALPHABET[(n as usize >> 33) % ROOM_ALPHABET.len()] as char
-        })
-        .collect()
 }
 fn reply(
     w: &mut Land,
@@ -233,7 +249,7 @@ fn reply(
             } else if demo || me.is_some_and(|i| w.people[i].hp > 0) {
                 error = "Já existe uma vida ativa."
             } else if w.people.len() >= MAX_PEOPLE {
-                error = "Esta sala já está cheia."
+                error = "O vale já está cheio."
             } else if profile > 2
                 || look > 3
                 || traits.iter().any(|&v| v > 3)
@@ -277,19 +293,24 @@ fn reply(
                 && w.people[i].hp > 0
                 && (1..=220).contains(&text.trim().chars().count())
             {
-                w.people[i].talk(text.trim(), w.tick)
+                w.people[i].talk(text.trim(), w.tick);
+                w.advise_seek(i, text.trim());
             } else {
                 error = "Conversa indisponível."
             }
         }
+        Request::CreateRoom {} => {
+            error = "Todos jogam no mesmo vale. Entre no setor onde seus amigos estão."
+        }
         _ => {}
     }
+    w.sync_buildings();
     let public: Vec<_> = w
         .people
         .iter()
         .map(|a| json!([a.pos, a.look, a.hp > 0, &a.name, &a.traits[..3]]))
         .collect();
-    let mut view = json!({"v":1,"weather":life::weather(w.tick),"subjects":demo.then_some(&w.people),"error":error,"tick":w.tick,"tiles":w.tiles,"animals":w.animals,"animal_kinds":w.animal_kinds,"people":public,"me":me.map(|i|&w.people[i]),"id":me,"demo":demo,"seed":w.seed,"room":room,"invite":(!demo && room != LOCAL_ROOM).then_some(room)});
+    let mut view = json!({"v":1,"weather":life::weather(w.tick),"subjects":demo.then_some(&w.people),"error":error,"tick":w.tick,"tiles":w.tiles,"animals":w.animals,"animal_kinds":w.animal_kinds,"people":public,"buildings":w.buildings,"folk":w.folk(),"me":me.map(|i|&w.people[i]),"id":me,"demo":demo,"seed":w.seed,"room":room,"sector":me.map(|i| atlas::pos_name(w.people[i].pos))});
     if let Some(l) = view
         .get_mut("me")
         .and_then(|a| a.get_mut("life"))
@@ -497,7 +518,6 @@ fn main() {
     let mut last_client = None;
     let mut blocked = false;
     let mut retry = Instant::now();
-    let mut room_seq = 0u64;
     loop {
         let mut dirty = false;
         if !blocked && Instant::now() >= next {
@@ -522,40 +542,10 @@ fn main() {
             demo_on |= session.demo;
             dirty |= matches!(
                 req,
-                Request::Talk { .. }
-                    | Request::Create { .. }
-                    | Request::Personality { .. }
-                    | Request::CreateRoom {}
+                Request::Talk { .. } | Request::Create { .. } | Request::Personality { .. }
             );
-            let mut created = None;
-            let mut req = req;
-            if matches!(req, Request::CreateRoom {}) && !session.demo && !blocked {
-                if rooms.len() >= MAX_ROOMS {
-                    let packet = json!({"v":1,"error":"Limite de salas atingido.","room":session.room,"demo":false,"tiles":[],"animals":[],"people":[],"tick":0});
-                    pending.push((out, packet, blocked));
-                    continue;
-                }
-                room_seq += 1;
-                let stamp = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map(|v| v.as_nanos() as u64)
-                    .unwrap_or(room_seq);
-                let mut code = room_code(stamp ^ room_seq.wrapping_mul(0x9E37));
-                while rooms.contains_key(&code) {
-                    room_seq += 1;
-                    code = room_code(stamp ^ room_seq);
-                }
-                let seed = (stamp as u32) ^ (room_seq as u32).wrapping_mul(97);
-                rooms.insert(
-                    code.clone(),
-                    live_room(Room {
-                        land: Land::new(seed.max(1), false),
-                        accounts: BTreeMap::new(),
-                    }),
-                );
-                created = Some(code);
-                req = Request::Poll {};
-            }
+            let mut session = session;
+            session.room = LOCAL_ROOM.into();
             if session.demo {
                 let mut land = demo_world.0.resource_mut::<Land>();
                 let mut accounts = BTreeMap::new();
@@ -570,12 +560,7 @@ fn main() {
                 pending.push((out, packet, blocked));
                 continue;
             }
-            if !rooms.contains_key(&session.room) {
-                let packet = json!({"v":1,"error":"Sala não encontrada. Confira o código.","room":session.room,"demo":false,"invite":session.room,"tiles":[],"animals":[],"people":[],"tick":0,"me":null});
-                pending.push((out, packet, blocked));
-                continue;
-            }
-            let room_code = session.room.clone();
+            let room_code = LOCAL_ROOM.to_string();
             let live = rooms.get_mut(&room_code).unwrap();
             if let Request::Connect { token } = &req
                 && room_code == LOCAL_ROOM
@@ -612,10 +597,6 @@ fn main() {
                 &room_code,
             ))
             .unwrap();
-            if let Some(code) = created {
-                packet["created"] = json!(code);
-                packet["invite"] = json!(code);
-            }
             if packet["error"] == ""
                 && let Some(text) = chat
                 && let Some(i) = owner_index

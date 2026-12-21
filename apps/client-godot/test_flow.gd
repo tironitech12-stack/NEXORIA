@@ -50,6 +50,7 @@ func run():
 			child.pressed.emit()
 	await create_timer(1).timeout
 	assert(game.screen=="world" and game.data.me.name=="Tainá")
+	assert(game.reason.text.contains("Fazendo") and game.reason.text.contains("Objetivo") and game.reason.text.contains("Por quê"))
 	assert(game.data.me.traits[0]==3 and game.data.me.look==1)
 	assert(game.data.me.prompt==game.personality)
 	assert(game.data.me.life.identity.points[0]==4 and game.data.me.life.identity.goal==2)

@@ -1,6 +1,78 @@
 use super::*;
 
-#[derive(Default, Serialize, Deserialize, Debug)]
+pub const FIRE_LIGHT: u16 = 420;
+pub const FIRE_FEED: u16 = 240;
+pub const FIRE_LOW: u16 = 90;
+pub const FIRE_CAP: u16 = 840;
+pub const HEARTH_LIGHT: u16 = 600;
+pub const HEARTH_FEED: u16 = 300;
+pub const HEARTH_CAP: u16 = 1080;
+pub const FURNACE_LIGHT: u16 = 240;
+pub const FURNACE_FEED: u16 = 120;
+pub const FURNACE_LOW: u16 = 40;
+pub const FURNACE_CAP: u16 = 480;
+
+#[derive(Clone, Default, Serialize, Deserialize, Debug)]
+#[serde(default)]
+pub struct Building {
+    pub pos: usize,
+    pub kind: u8,
+    pub builder: String,
+    pub owner: String,
+    pub work: String,
+}
+pub fn is_building(tile: u8) -> bool {
+    matches!(tile, 6 | 9..=13)
+}
+impl Land {
+    pub fn sync_buildings(&mut self) {
+        if self.tiles.len() != 4096 {
+            return;
+        }
+        let mut next = Vec::new();
+        for pos in 0..4096 {
+            let kind = self.tiles[pos];
+            if !is_building(kind) {
+                continue;
+            }
+            let owner = self
+                .people
+                .iter()
+                .find(|a| {
+                    (matches!(kind, 6 | 9) && a.home == Some(pos))
+                        || a.business.sites.contains(&pos)
+                })
+                .map(|a| a.name.clone())
+                .unwrap_or_default();
+            let work = self
+                .people
+                .iter()
+                .find(|a| {
+                    a.hp > 0
+                        && a.pos == pos
+                        && (a.action.starts_with("Construindo · ") || a.action == "Erguendo abrigo")
+                })
+                .map(|a| a.name.clone())
+                .unwrap_or_default();
+            let prev = self.buildings.iter().find(|b| b.pos == pos);
+            let builder = match prev {
+                Some(b) if b.kind == kind && !b.builder.is_empty() => b.builder.clone(),
+                _ if !owner.is_empty() => owner.clone(),
+                Some(b) => b.builder.clone(),
+                None => String::new(),
+            };
+            next.push(Building {
+                pos,
+                kind,
+                builder,
+                owner,
+                work,
+            });
+        }
+        self.buildings = next;
+    }
+}
+#[derive(Clone, Default, Serialize, Deserialize, Debug)]
 #[serde(default)]
 pub struct Enterprise {
     pub goal: usize,
@@ -15,6 +87,10 @@ pub struct Enterprise {
     pub last_deal: usize,
     pub neighbor: bool,
     pub intention: String,
+    pub price: u8,
+    pub price_why: String,
+    pub seen_price: u8,
+    pub reprice: bool,
 }
 #[derive(Serialize)]
 pub struct Plan {
@@ -61,6 +137,56 @@ impl Person {
     }
     fn stock(&self, name: &str) -> u32 {
         self.goods.get(name).copied().unwrap_or(0)
+    }
+    pub(super) fn burn_fuel(&mut self, t: usize) {
+        if self.fire {
+            if self.fire_fuel == 0 {
+                self.fire_fuel = if self.stage() >= 1 {
+                    HEARTH_LIGHT
+                } else {
+                    FIRE_LIGHT
+                };
+            }
+            self.fire_fuel -= 1;
+            if self.fire_fuel == 0 {
+                self.fire = false;
+                self.note(
+                    t,
+                    if self.stage() >= 1 {
+                        "A lareira apagou · a lenha acabou."
+                    } else {
+                        "A fogueira apagou · a lenha acabou."
+                    },
+                );
+            }
+        } else {
+            self.fire_fuel = 0;
+        }
+        if self.furnace.is_some() && self.furnace_fuel > 0 {
+            self.furnace_fuel -= 1;
+            if self.furnace_fuel == 0 {
+                self.note(t, "A fornalha apagou · a lenha acabou.");
+            }
+        } else if self.furnace.is_none() {
+            self.furnace_fuel = 0;
+        }
+    }
+    pub(super) fn light_hearth(&mut self) {
+        self.fire = true;
+        self.fire_fuel = if self.stage() >= 1 {
+            HEARTH_LIGHT
+        } else {
+            FIRE_LIGHT
+        };
+    }
+    pub(super) fn feed_hearth(&mut self) {
+        let (add, cap) = if self.stage() >= 1 {
+            (HEARTH_FEED, HEARTH_CAP)
+        } else {
+            (FIRE_FEED, FIRE_CAP)
+        };
+        self.fire = true;
+        self.fire_fuel = self.fire_fuel.saturating_add(add).min(cap);
     }
     pub fn stage(&self) -> usize {
         self.business.sites.len()
@@ -118,8 +244,11 @@ impl Person {
         };
         let recipe = &PLANS[goal - 1];
         if self.stage() >= goal {
+            if goal == 5 {
+                return Some(self.reply_shop());
+            }
             return Some(format!(
-                "Já terminei a construção de {}. Tenho {} vendas registradas.",
+                "A {} já está pronta. Já registrei {} vendas.",
                 recipe.title, self.business.sales
             ));
         }
@@ -138,19 +267,22 @@ impl Person {
             self.propose(goal, "Conversa", t);
         }
         let intent = if self.business.goal >= goal {
-            "Está nos meus planos."
+            format!("A {} está nos meus planos.", recipe.title)
         } else if inquiry {
-            "Posso considerar esse projeto."
+            format!("Posso considerar a {}.", recipe.title)
         } else {
-            "Prefiro não assumir esse projeto agora."
+            format!("Ainda não vou assumir a {}.", recipe.title)
         };
         Some(format!(
-            "{intent} {} exige {} tábuas, {} toras, {} fibras e {} cabos. Já concluí {} etapa(s).",
-            recipe.title,
+            "{intent} Preciso de {} tábuas, {} toras, {} fibras e {} cabos. Tenho {} tábuas, {} toras, {} fibras e {} cabos. Já concluí {} etapa(s).",
             recipe.boards,
             recipe.logs,
             recipe.fiber,
             recipe.handles,
+            self.boards(),
+            self.bag[1],
+            self.bag[2],
+            self.handles(),
             self.stage()
         ))
     }
@@ -179,24 +311,112 @@ impl Person {
             false
         }
     }
-    pub(super) fn craft_work(&mut self, _t: usize, m: &[u8]) -> bool {
+    fn furnace_plot(&self, m: &[u8]) -> Option<usize> {
+        let home = self.home?;
+        adjacent(home)
+            .find(|&q| m[q] == 0)
+            .or_else(|| (0..4096).find(|&q| m[q] == 0 && (2..=6).contains(&distance(q, home))))
+    }
+    fn go_to(&mut self, m: &[u8], dest: usize, walk: &str) -> bool {
+        if let Some(q) = route(self.pos, m, |q| q == dest) {
+            if q != self.pos {
+                self.pos = q;
+                self.action = walk.into();
+            }
+            true
+        } else {
+            false
+        }
+    }
+    pub(super) fn craft_work(&mut self, t: usize, m: &[u8]) -> bool {
         if !self.floor || self.home.is_none() {
             return false;
         }
-        if !self.fire
+        let house = self.stage() >= 1;
+        let settled = self.business.goal == 0 || self.business.sites.len() >= self.business.goal;
+        if settled && !self.hearth && self.stone < if house { 4 } else { 3 } {
+            self.seek(t, m, 4, "Buscando pedras", "Coletando", 8);
+            return true;
+        }
+        if self.hearth && self.fire && self.fire_fuel > 0 && self.fire_fuel < FIRE_LOW {
+            if self.stock("Lenha") < 1 {
+                if settled {
+                    self.seek(t, m, 3, "Buscando madeira", "Coletando", 4);
+                    return true;
+                }
+            } else if self.go_home(
+                m,
+                if house {
+                    "Levando lenha à lareira"
+                } else {
+                    "Levando lenha à fogueira"
+                },
+            ) {
+                if self.home == Some(self.pos) {
+                    self.start(
+                        if house {
+                            "Alimentando lareira"
+                        } else {
+                            "Alimentando fogueira"
+                        },
+                        6,
+                    );
+                }
+                return true;
+            }
+        }
+        if self.hearth
+            && !self.fire
+            && settled
+            && (self.stock("Lenha") < 2 || self.stock("Lasca") < 1)
+        {
+            self.seek(t, m, 3, "Buscando madeira", "Coletando", 4);
+            return true;
+        }
+        if !self.hearth {
+            if house
+                && self.stone >= 4
+                && self.boards() >= 2
+                && self.go_home(m, "Levando pedras à casa")
+            {
+                if self.home == Some(self.pos) {
+                    self.start("Montando lareira", 16);
+                }
+                return true;
+            }
+            if !house && self.stone >= 3 && self.go_home(m, "Levando pedras ao abrigo") {
+                if self.home == Some(self.pos) {
+                    self.start("Montando fogueira", 12);
+                }
+                return true;
+            }
+        }
+        if self.hearth
+            && !self.fire
             && self.stock("Lenha") >= 2
             && self.stock("Lasca") >= 1
             && self.go_home(m, "Levando lenha ao abrigo")
         {
             if self.home == Some(self.pos) {
-                self.start("Acendendo fogueira", 10);
+                self.start(
+                    if house {
+                        "Acendendo lareira"
+                    } else {
+                        "Acendendo fogueira"
+                    },
+                    10,
+                );
             }
+            return true;
+        }
+        if !self.needle && self.stock("Osso") >= 1 && self.bag[2] >= 1 {
+            self.start("Fazendo agulha de osso", 8);
             return true;
         }
         if self.stage() >= 1
             && !self.clothes
+            && self.needle
             && self.stock("Couro") >= 3
-            && self.stock("Osso") >= 1
             && self.go_home(m, "Levando couro ao abrigo")
         {
             if self.home == Some(self.pos) {
@@ -204,20 +424,88 @@ impl Person {
             }
             return true;
         }
+        if settled && self.stage() >= 2 && self.furnace.is_none() && self.stone < 6 {
+            self.seek(t, m, 4, "Buscando pedras", "Coletando", 8);
+            return true;
+        }
+        if settled && self.stage() >= 2 && self.furnace.is_none() && self.stock("Lenha") < 2 {
+            self.seek(t, m, 3, "Buscando madeira", "Coletando", 4);
+            return true;
+        }
         if self.stage() >= 2
-            && self.stock("Minério") >= 2
-            && self.stock("Lenha") >= 1
-            && self.stock("Metal") < 4
-            && self.go_home(m, "Levando minério à bancada")
+            && self.furnace.is_none()
+            && self.stone >= 6
+            && self.stock("Lenha") >= 2
+            && let Some(plot) = self.furnace_plot(m)
+            && self.go_to(m, plot, "Levando pedras à fornalha")
         {
-            if self.home == Some(self.pos) {
-                self.start("Fundindo minério", 16);
+            if self.pos == plot {
+                self.start("Construindo · Fornalha", 20);
             }
             return true;
         }
-        if self.stock("Metal") >= 1 && self.has("Picareta") && !self.has("Picareta de metal") {
-            self.start("Forjando picareta de metal", 18);
+        if let Some(plot) = self.furnace
+            && self.stock("Minério") >= 2
+            && self.stock("Metal") < 4
+        {
+            if self.furnace_fuel == 0 {
+                if self.stock("Lenha") < 2 {
+                    if settled {
+                        self.seek(t, m, 3, "Buscando madeira", "Coletando", 4);
+                        return true;
+                    }
+                } else if self.go_to(m, plot, "Levando lenha à fornalha") {
+                    if self.pos == plot {
+                        self.start("Acendendo fornalha", 10);
+                    }
+                    return true;
+                }
+            } else if self.furnace_fuel < FURNACE_LOW && self.stock("Lenha") >= 1 {
+                if self.go_to(m, plot, "Levando lenha à fornalha") {
+                    if self.pos == plot {
+                        self.start("Alimentando fornalha", 6);
+                    }
+                    return true;
+                }
+            } else if self.stock("Lenha") >= 1 && self.go_to(m, plot, "Levando minério à fornalha")
+            {
+                if self.pos == plot {
+                    self.start("Fundindo minério", 16);
+                }
+                return true;
+            }
+        }
+        if self.stock("Metal") >= 1
+            && self.goods.get("Cabo").copied().unwrap_or(0) >= 1
+            && !self.has("Martelo")
+        {
+            self.start("Forjando martelo", 12);
             return true;
+        }
+        if self.has("Martelo")
+            && self.stock("Metal") >= 1
+            && self.has("Picareta")
+            && !self.has("Picareta de metal")
+            && let Some(plot) = self.furnace
+        {
+            if self.furnace_fuel == 0 {
+                if self.stock("Lenha") < 2 {
+                    if settled {
+                        self.seek(t, m, 3, "Buscando madeira", "Coletando", 4);
+                        return true;
+                    }
+                } else if self.go_to(m, plot, "Levando lenha à fornalha") {
+                    if self.pos == plot {
+                        self.start("Acendendo fornalha", 10);
+                    }
+                    return true;
+                }
+            } else if self.go_to(m, plot, "Levando metal à fornalha") {
+                if self.pos == plot {
+                    self.start("Forjando picareta de metal", 18);
+                }
+                return true;
+            }
         }
         false
     }
@@ -231,6 +519,18 @@ impl Person {
         };
         if stage == 5 {
             let store = self.business.sites[4];
+            if self.business.price == 0 || self.business.reprice {
+                if let Some(q) = route(self.pos, m, |q| q == store) {
+                    if q == self.pos {
+                        self.start("Definindo preço", 6)
+                    } else {
+                        self.pos = q;
+                        self.action = "Indo à loja".into()
+                    }
+                    return true;
+                }
+                return false;
+            }
             if self.business.offers < 3 {
                 if self.load_wood(t, m, 4, 0) {
                     return true;
@@ -327,6 +627,9 @@ impl Person {
         m[self.pos] = 9 + stage as u8;
         self.business.sites.push(self.pos);
         self.business.plot = None;
+        if self.stage() == 5 {
+            self.business.reprice = true;
+        }
         self.life.practice("Instalando assoalho", true);
         format!(
             "Obra concluída · {}. Usei {} tábuas, {} toras, {} fibras e {} cabos.",
@@ -336,7 +639,6 @@ impl Person {
     pub(super) fn buy(&mut self, t: usize, m: &[u8]) -> bool {
         if self.stage() == 5
             || self.boards() >= 4
-            || self.bag[0] == 0
             || self.hunger >= 40
             || t < self.business.last_deal + 90
         {
@@ -345,6 +647,21 @@ impl Person {
         let Some(shop) = self.business.order else {
             return false;
         };
+        let price = self.business.seen_price.max(1);
+        if !economy::willing_to_pay(self, price) {
+            if distance(self.pos, shop) <= 2 {
+                self.note(
+                    t,
+                    &format!(
+                        "Pensei em comprar tábua, mas {} moedas pesam no saldo de {}.",
+                        price, self.coins
+                    ),
+                );
+                self.business.order = None;
+                self.business.last_deal = t;
+            }
+            return false;
+        }
         if let Some(q) = route(self.pos, m, |q| distance(q, shop) <= 1) {
             if q == self.pos {
                 self.start("Negociando tábuas", 5)
@@ -358,7 +675,9 @@ impl Person {
     }
 }
 pub(super) fn sale(seller: &mut Person, buyer: &mut Person, t: usize) {
+    let price = seller.business.price;
     if seller.business.offers == 0
+        || price == 0
         || seller.hp <= 0
         || buyer.hp <= 0
         || seller.business.sites.get(4) != Some(&seller.pos)
@@ -366,27 +685,32 @@ pub(super) fn sale(seller: &mut Person, buyer: &mut Person, t: usize) {
         || distance(seller.pos, buyer.pos) > 1
         || buyer.action != "Negociando tábuas"
         || buyer.wait > 0
-        || buyer.bag[0] == 0
         || buyer.hunger >= 45
-        || seller.bag[0] >= 15
         || buyer.boards() >= 4
         || t < buyer.business.last_deal + 90
+        || !economy::willing_to_pay(buyer, price)
     {
         return;
     }
-    buyer.bag[0] -= 1;
-    seller.bag[0] += 1;
+    buyer.coins -= price as u32;
+    seller.coins += price as u32;
     seller.business.offers -= 1;
     *buyer.goods.entry("Tábua".into()).or_default() += 1;
     seller.business.sales += 1;
     buyer.business.purchases += 1;
     buyer.business.last_deal = t;
     buyer.business.order = None;
+    buyer.business.seen_price = price;
+    if seller.business.sales.is_multiple_of(3) {
+        seller.business.reprice = true;
+    }
     let line = format!(
-        "D{} · {} → {} · 1 tábua por 1 fruta",
+        "D{} · {} → {} · 1 tábua por {} moedas · saldo {}",
         1 + t / 1440,
         seller.name,
-        buyer.name
+        buyer.name,
+        price,
+        seller.coins
     );
     for a in [seller, buyer] {
         a.business.ledger.push_front(line.clone());
@@ -439,5 +763,80 @@ mod tests {
         assert_eq!(a.stage(), 1);
         assert_eq!(a.boards(), 0);
         assert_eq!(m[12], 9);
+    }
+    #[test]
+    fn house_keeps_builder_and_owner() {
+        let mut w = Land::new(518, false);
+        w.add("Tironi", 0, 0);
+        let a = &mut w.people[0];
+        a.home = Some(12);
+        a.business.sites.push(12);
+        w.tiles[12] = 9;
+        w.sync_buildings();
+        assert_eq!(w.buildings.len(), 1);
+        assert_eq!(w.buildings[0].kind, 9);
+        assert_eq!(w.buildings[0].builder, "Tironi");
+        assert_eq!(w.buildings[0].owner, "Tironi");
+    }
+    #[test]
+    fn shop_sale_moves_coins_and_board() {
+        let mut seller = Person {
+            name: "Tironi".into(),
+            hp: 100,
+            pos: 20,
+            coins: 12,
+            purse: true,
+            ..Default::default()
+        };
+        seller.business.sites = vec![1, 2, 3, 4, 20];
+        seller.business.offers = 2;
+        seller.business.price = 3;
+        let mut buyer = Person {
+            name: "Lia".into(),
+            hp: 100,
+            pos: 21,
+            coins: 10,
+            purse: true,
+            hunger: 10,
+            action: "Negociando tábuas".into(),
+            wait: 0,
+            ..Default::default()
+        };
+        buyer.business.order = Some(20);
+        sale(&mut seller, &mut buyer, 40);
+        assert_eq!(buyer.coins, 7);
+        assert_eq!(seller.coins, 15);
+        assert_eq!(buyer.boards(), 1);
+        assert_eq!(seller.business.offers, 1);
+        assert!(seller.business.ledger[0].contains("3 moedas"));
+    }
+    #[test]
+    fn broke_buyer_keeps_coins() {
+        let mut seller = Person {
+            name: "Tironi".into(),
+            hp: 100,
+            pos: 20,
+            coins: 12,
+            purse: true,
+            ..Default::default()
+        };
+        seller.business.sites = vec![1, 2, 3, 4, 20];
+        seller.business.offers = 2;
+        seller.business.price = 3;
+        let mut buyer = Person {
+            name: "Lia".into(),
+            hp: 100,
+            pos: 21,
+            coins: 2,
+            purse: true,
+            hunger: 10,
+            action: "Negociando tábuas".into(),
+            ..Default::default()
+        };
+        buyer.business.order = Some(20);
+        sale(&mut seller, &mut buyer, 40);
+        assert_eq!(buyer.coins, 2);
+        assert_eq!(seller.coins, 12);
+        assert_eq!(buyer.boards(), 0);
     }
 }

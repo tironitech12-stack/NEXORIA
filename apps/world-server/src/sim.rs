@@ -1,7 +1,7 @@
-mod atlas;
+pub(crate) mod atlas;
 mod cave;
 mod economy;
-use economy::trade;
+use economy::{grant_purse, trade};
 mod actions;
 mod cognition;
 mod conversation;
@@ -12,7 +12,7 @@ use bevy_ecs::prelude::*;
 use navigation::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
-#[derive(Serialize, Deserialize, Default, Debug)]
+#[derive(Clone, Serialize, Deserialize, Default, Debug)]
 pub struct Person {
     #[serde(default)]
     pub life: life::Life,
@@ -68,7 +68,17 @@ pub struct Person {
     #[serde(default)]
     pub fire: bool,
     #[serde(default)]
+    pub fire_fuel: u16,
+    #[serde(default)]
+    pub hearth: bool,
+    #[serde(default)]
     pub clothes: bool,
+    #[serde(default)]
+    pub needle: bool,
+    #[serde(default)]
+    pub furnace: Option<usize>,
+    #[serde(default)]
+    pub furnace_fuel: u16,
     #[serde(default)]
     pub atlas: Vec<atlas::Cell>,
     #[serde(default)]
@@ -76,7 +86,15 @@ pub struct Person {
     #[serde(default)]
     pub business: projects::Enterprise,
     #[serde(default)]
+    pub coins: u32,
+    #[serde(default)]
+    pub purse: bool,
+    #[serde(default)]
     pub cave_seen: bool,
+    #[serde(default)]
+    pub seek: String,
+    #[serde(default)]
+    pub seek_cell: Option<usize>,
     #[serde(default)]
     pub duration: u8,
     wait: u8,
@@ -92,6 +110,8 @@ pub struct Land {
     #[serde(default)]
     pub animal_kinds: Vec<u8>,
     pub seed: u32,
+    #[serde(default)]
+    pub buildings: Vec<projects::Building>,
 }
 impl Land {
     pub fn new(seed: u32, demo: bool) -> Self {
@@ -126,6 +146,7 @@ impl Land {
             animals: vec![1427, 1943, 2326, 2130, 1753, 2457, 1680],
             animal_kinds: vec![],
             seed,
+            buildings: vec![],
         };
         w.restore();
         if demo {
@@ -157,6 +178,7 @@ impl Land {
             ..Default::default()
         };
         a.life.born(name, self.tick);
+        economy::grant_purse(&mut a);
         a.note(self.tick, "Cheguei ao vale.");
         self.people.push(a)
     }
@@ -195,6 +217,8 @@ impl Land {
         for i in born {
             self.animal_kinds[i] = cave::species(i, t, self.seed);
         }
+        self.guide_seeks();
+        economy::notice_shops(self);
         for i in 0..self.people.len() {
             let (before, rest) = self.people.split_at_mut(i);
             let a = &mut rest[0];
@@ -215,6 +239,10 @@ impl Land {
             }
             cognition::observe(a, &self.tiles);
             a.survey(t, &self.tiles);
+            if a.fire {
+                a.hearth = true;
+            }
+            a.burn_fuel(t);
             a.think(t, &mut self.tiles, &mut self.animals);
             a.life.cause = cognition::motive(a);
             if a.hp <= 0 {
@@ -244,6 +272,113 @@ impl Land {
                 projects::sale(b, a, t);
             }
         }
+        self.sync_buildings();
+    }
+    fn guide_seeks(&mut self) {
+        let snapshot: Vec<_> = self
+            .people
+            .iter()
+            .map(|p| (p.name.clone(), p.pos, p.hp > 0))
+            .collect();
+        let t = self.tick;
+        let tiles = self.tiles.clone();
+        for a in &mut self.people {
+            if a.hp <= 0 || !a.guide_ready() {
+                continue;
+            }
+            if !a.seek.is_empty() {
+                if let Some((_, pos, true)) = snapshot
+                    .iter()
+                    .find(|(name, _, alive)| *alive && name.eq_ignore_ascii_case(&a.seek))
+                {
+                    a.target = Some(*pos);
+                    a.seek_cell = Some(atlas::cell_id(*pos));
+                    a.focus = "encontrar".into();
+                    a.until = t + 40;
+                } else {
+                    a.seek.clear();
+                }
+            } else if let Some(cell) = a.seek_cell {
+                if atlas::cell_id(a.pos) == cell {
+                    a.seek_cell = None;
+                } else if let Some(dest) = a.walkable_in_cell(&tiles, cell) {
+                    a.target = Some(dest);
+                    a.focus = "encontrar".into();
+                    a.until = t + 40;
+                }
+            }
+        }
+    }
+    pub fn advise_seek(&mut self, i: usize, text: &str) {
+        let folded = text.to_lowercase();
+        let going = [
+            "vá até",
+            "va ate",
+            "vá para",
+            "va para",
+            "procure",
+            "encontre",
+            "encontrar",
+            "setor",
+            "célula",
+            "celula",
+            "vá ao",
+            "va ao",
+        ]
+        .iter()
+        .any(|k| folded.contains(k));
+        if !going {
+            return;
+        }
+        let others: Vec<_> = self
+            .people
+            .iter()
+            .enumerate()
+            .filter(|(j, p)| *j != i && p.hp > 0)
+            .map(|(_, p)| p.name.clone())
+            .collect();
+        let person = &mut self.people[i];
+        if let Some(name) = others
+            .into_iter()
+            .find(|name| folded.contains(&name.to_lowercase()))
+        {
+            person.seek = name;
+            person.seek_cell = None;
+            person.focus = "encontrar".into();
+            person.until = self.tick + 180;
+            person.note(
+                self.tick,
+                &format!("Recebi o conselho de ir até {}.", person.seek),
+            );
+            return;
+        }
+        if let Some(cell) = atlas::parse_cell(&folded) {
+            person.seek.clear();
+            person.seek_cell = Some(cell);
+            person.focus = "encontrar".into();
+            person.until = self.tick + 180;
+            person.note(
+                self.tick,
+                &format!(
+                    "Recebi o conselho de ir ao setor {}.",
+                    atlas::cell_name(cell)
+                ),
+            );
+        }
+    }
+    pub fn folk(&self) -> Vec<serde_json::Value> {
+        self.people
+            .iter()
+            .map(|a| {
+                serde_json::json!({
+                    "name": a.name,
+                    "pos": a.pos,
+                    "cell": atlas::pos_name(a.pos),
+                    "alive": a.hp > 0,
+                    "action": a.action,
+                })
+            })
+            .collect()
     }
 }
 const RECIPES: [(&str, u8, u8, u8); 3] =
@@ -412,8 +547,20 @@ impl Person {
             }
         } else if t < self.until && self.focus == "madeira" && self.bag[1] < 7 {
             self.seek(t, m, 3, "Buscando madeira", "Coletando", 4)
+        } else if (self.focus != "caverna" || t >= self.until)
+            && self.floor
+            && self.home.is_some()
+            && self.axe
+            && self.has("Picareta")
+            && self.craft_work(t, m)
+        {
+            return;
+        } else if t < self.until && self.focus == "encontrar" {
+            self.seek_friend(t, m)
         } else if t < self.until && self.focus == "explorar" {
             self.explore(m, t)
+        } else if t < self.until && self.focus == "caverna" {
+            self.follow_cave_hint(t, m)
         } else if let Some(&(tool, w, f, k)) = RECIPES.iter().find(|r| !self.has(r.0)) {
             if self.stone < k {
                 self.seek(t, m, 4, "Buscando pedras", "Coletando", 7)
@@ -607,6 +754,56 @@ impl Person {
             }
         }
         self.best_explore_target(&dist, 1, 128, false)
+    }
+    fn guide_ready(&self) -> bool {
+        self.thirst < 55 && self.hunger < 50 && self.energy >= 18
+    }
+    fn seek_friend(&mut self, t: usize, m: &[u8]) {
+        let Some(dest) = self.target.filter(|&p| p < 4096) else {
+            self.action = "Procurando alguém no vale".into();
+            return;
+        };
+        let same_cell = atlas::cell_id(self.pos) == atlas::cell_id(dest);
+        if distance(self.pos, dest) <= 2 || (self.seek.is_empty() && same_cell) {
+            let cell = atlas::pos_name(self.pos);
+            if !self.seek.is_empty() {
+                self.note(
+                    t,
+                    &format!("Cheguei perto de {} no setor {cell}.", self.seek),
+                );
+                self.action = format!("Perto de {}", self.seek);
+            } else {
+                self.note(t, &format!("Cheguei ao setor {cell}."));
+                self.action = format!("No setor {cell}");
+            }
+            self.seek.clear();
+            self.seek_cell = None;
+            self.focus.clear();
+            self.until = 0;
+            self.target = None;
+            return;
+        }
+        let goal = if cave::blocked(m[dest]) {
+            self.walkable_in_cell(m, atlas::cell_id(dest))
+                .unwrap_or(dest)
+        } else {
+            dest
+        };
+        if let Some(q) = route(self.pos, m, |r| r == goal) {
+            self.pos = q;
+            self.action = if self.seek.is_empty() {
+                format!("Indo ao setor {}", atlas::pos_name(dest))
+            } else {
+                format!("Indo encontrar {}", self.seek)
+            };
+        } else {
+            self.action = "Procurando caminho até o setor".into();
+        }
+    }
+    fn walkable_in_cell(&self, m: &[u8], cell: usize) -> Option<usize> {
+        (0..4096)
+            .filter(|&p| atlas::cell_id(p) == cell && !cave::blocked(m[p]))
+            .min_by_key(|&p| distance(self.pos, p))
     }
     fn explore(&mut self, m: &[u8], t: usize) {
         self.touch_visit();

@@ -67,7 +67,7 @@ impl Advisor {
             return;
         }
         let Some(entry) = a.chat.front() else { return };
-        let task = json!({"chat":text,"model":a.model,"personalidade":a.prompt,"nome":a.name,"atividade":a.action,"motivo":a.life.cause,"saúde":a.hp,"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"frutas":a.bag[0],"madeira":a.bag[1],"fibras":a.bag[2],"pedras":a.stone,"itens":a.goods,"faca":a.knife,"machado":a.axe,"ferramentas":a.tools,"cabana":a.home.is_some(),"assoalho":a.floor,"memórias":a.log.iter().take(4).collect::<Vec<_>>(),"histórico":a.chat.iter().skip(1).take(2).collect::<Vec<_>>()});
+        let task = json!({"chat":text,"model":a.model,"personalidade":a.prompt,"nome":a.name,"atividade":a.action,"motivo":a.life.cause,"saúde":a.hp,"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"saldo":a.coins,"preço":a.business.price,"frutas":a.bag[0],"madeira":a.bag[1],"fibras":a.bag[2],"pedras":a.stone,"itens":a.goods,"faca":a.knife,"machado":a.axe,"ferramentas":a.tools,"cabana":a.home.is_some(),"assoalho":a.floor,"memórias":a.log.iter().take(4).collect::<Vec<_>>(),"histórico":a.chat.iter().skip(1).take(2).collect::<Vec<_>>()});
         if self.tx.try_send(task).is_ok() {
             self.chat_pending = Some((entry.clone(), a.born));
             self.status = format!("{} respondendo…", a.model);

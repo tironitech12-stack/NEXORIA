@@ -9,7 +9,8 @@ var model=""
 var personality=""
 
 const FX=preload("res://effects.gd")
-var stock: Label
+var stock: VBoxContainer
+var stock_sig=""
 var project_label: Label
 var tools_label: Label
 var feedback: Label
@@ -28,14 +29,18 @@ func track(packet):
 	if packet.me.knife and not data.me.knife:diff.append("+1 Faca")
 	if packet.me.axe and not data.me.axe:diff.append("+1 Machado")
 	if packet.me.home!=null and data.me.home==null:diff.append("Cabana pronta")
+	var old_sites=data.me.get("business",{}).get("sites",[])
+	var new_sites=packet.me.get("business",{}).get("sites",[])
+	if new_sites.size()>old_sites.size():
+		var titles=["Casa de madeira","Bancada","Depósito","Serraria manual","Loja de madeira"]
+		var stage=new_sites.size()-1
+		if stage<titles.size():diff.append(titles[stage]+" pronta")
 	if not diff.is_empty():
 		feedback_text="   ".join(diff)
 		feedback_until=elapsed+3.5
 
 var ws := WebSocketPeer.new()
 var key := ""
-var room := "LOCAL"
-var join_code := ""
 var demo := false
 var subject := 0
 var data := {}
@@ -68,6 +73,11 @@ var waiting := false
 var elapsed := 0.0
 var smoke := false
 var page := 0
+var inspect_pos := -1
+var inspect_title: Label
+var inspect_body: Label
+var press_at := Vector2.ZERO
+var panning := false
 const GOLD="ffcf79"
 const LIGHT="fff4d9"
 const PALE="b2d6be"
@@ -75,7 +85,7 @@ const PROFILES=["Inventivo","Cauteloso","Coletor"]
 
 func _ready():
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
-	for n in ["vale","tree0","tree1","tree2","tree3","tree4","tree5","stump","fruit","berry","stone","reed","fern","flower","mushroom","bush","hut","animal0","animal1","animal2","animal3","animal4","animal5","person0","person1","person2","person3","cave","rock","ore","pool","glowshroom","crystal"]:
+	for n in ["vale","tree0","tree1","tree2","tree3","tree4","tree5","stump","fruit","berry","stone","reed","fern","flower","mushroom","bush","hut","house","bench","depot","sawmill","shop","campfire","fireplace","furnace","animal0","animal1","animal2","animal3","animal4","animal5","person0","person1","person2","person3","cave","rock","ore","pool","glowshroom","crystal","ico_fruta","ico_tora","ico_fibra","ico_pedra","ico_tabua","ico_cabo","ico_carne","ico_couro","ico_lasca","ico_lenha","ico_metal","ico_minerio","ico_osso","ico_faca","ico_machado","ico_picareta","ico_lanca","ico_arco","ico_martelo","ico_agulha","ico_roupa"]:
 		art[n]=load("res://art/"+n+".png")
 	add_child(ui)
 	if FileAccess.file_exists("user://local.key"):
@@ -84,13 +94,7 @@ func _ready():
 		key=Crypto.new().generate_random_bytes(32).hex_encode()
 		var file=FileAccess.open("user://local.key",FileAccess.WRITE)
 		file.store_string(key)
-	if FileAccess.file_exists("user://room.code"):
-		room=FileAccess.get_file_as_string("user://room.code").strip_edges().to_upper()
-	if room.is_empty():
-		room="LOCAL"
 	smoke="--smoke" in OS.get_cmdline_user_args()
-	if smoke or OS.has_environment("NEXORIA_TEST"):
-		room="LOCAL"
 	demo=smoke
 	build()
 	connect_local()
@@ -106,13 +110,6 @@ func server_url():
 	if OS.has_environment("NEXORIA_WS"):
 		return OS.get_environment("NEXORIA_WS")
 	return "ws://127.0.0.1:17343" if OS.has_environment("NEXORIA_TEST") else "ws://127.0.0.1:17342"
-
-func remember_room(code):
-	room=code.strip_edges().to_upper()
-	if room.is_empty():
-		room="LOCAL"
-	var file=FileAccess.open("user://room.code",FileAccess.WRITE)
-	file.store_string(room)
 
 func connect_local():
 	ws=WebSocketPeer.new()
@@ -135,19 +132,11 @@ func _process(dt):
 	if ws.get_ready_state()==WebSocketPeer.STATE_OPEN:
 		if not ready_ws:
 			ready_ws=true
-			send({"op":"Hello","key":key,"demo":demo,"room":room})
+			send({"op":"Hello","key":key,"demo":demo,"room":"LOCAL"})
 		while ws.get_available_packet_count()>0:
 			var packet=JSON.parse_string(ws.get_packet().get_string_from_utf8())
 			waiting=false
 			if packet is Dictionary and packet.demo==demo:
-				if packet.get("created","")!="":
-					remember_room(str(packet.created))
-					data={}
-					positions.clear()
-					send({"op":"Hello","key":key,"demo":false,"room":room})
-					screen="create"
-					build()
-					continue
 				if demo:
 					packet.me=packet.subjects[subject]
 					packet.id=subject
@@ -200,6 +189,10 @@ func watch_world(packet):
 				bursts.append({"kind":"fell","pos":point(i),"t":elapsed,"art":tree_name(i,seen_tiles)})
 			elif int(seen_tiles[i]) in [14,15,16,17,18,19] and int(packet.tiles[i])==15 and int(seen_tiles[i]) in [17,19]:
 				bursts.append({"kind":"mine","pos":point(i),"t":elapsed})
+			elif int(seen_tiles[i])==6 and int(packet.tiles[i])==9:
+				bursts.append({"kind":"house","pos":point(i),"t":elapsed})
+			elif int(seen_tiles[i])==0 and int(packet.tiles[i]) in [10,11,12,13]:
+				bursts.append({"kind":"house","pos":point(i),"t":elapsed})
 	if seen_animals.size()==packet.get("animals",[]).size():
 		for i in packet.animals.size():
 			if int(seen_animals[i])<4096 and int(packet.animals[i])==4096:
@@ -273,7 +266,9 @@ func _draw():
 		elif k==2 or k==8:n=plant_name(i,k)
 		elif k==4:n="stone"
 		elif k==5 or k==7:n=plant_name(i,k)
-		elif k==14:n="rock";s=0.95
+		elif k==14:
+			if (i*7)%4==0:n="rock";s=0.72
+			else:continue
 		elif k==16:n="cave";s=1.15
 		elif k==17:n="ore";s=0.9
 		elif k==18:n="pool";s=1.0
@@ -281,7 +276,9 @@ func _draw():
 		elif k==15:
 			if (i*11)%5==0:n="crystal";s=0.7
 			else:continue
-		elif k>=6:n="hut";s=1.05 if k>=9 else 0.88
+		elif k==6 or (k>=9 and k<=13):
+			n=building_art(k)
+			s=building_scale(k)
 		objects.append([p.y,p,n,s])
 	for i in data.animals.size():
 		if data.animals[i]==4096:continue
@@ -298,17 +295,28 @@ func _draw():
 	objects.sort_custom(func(a,b):return a[0]<b[0])
 	for o in objects:
 		var alpha=1.0
-		if o[2].begins_with("tree") or o[2]=="hut" or o[2]=="cave":
+		if o[2].begins_with("tree") or o[2] in ["hut","house","depot","sawmill","shop","cave"]:
 			for i in data.people.size():
 				var diff=o[1]-positions.get(i,Vector2.ZERO)
 				if abs(diff.x)<22 and diff.y>=0 and diff.y<67:alpha=0.20
 		if o.size()==6:
 			FX.person(self,o[1],o[4],o[5])
+		elif o[2].begins_with("tree") and chopping_tree(o[1]):
+			var tex=art[o[2]]
+			var sz=tex.get_size()*o[3]
+			var shake=sin(elapsed*28)*3.2
+			draw_texture_rect(tex,Rect2(o[1]+Vector2(shake-sz.x/2,-sz.y),sz),false,Color(1,1,1,0.78))
+			for j in 5:
+				var u=fposmod(elapsed*2.6+j*0.18,1)
+				draw_rect(Rect2(o[1]+Vector2(shake+sin(j+elapsed*5)*10*u,-18-u*22),Vector2(3,2)),Color("7dcc68") if j%2==0 else Color("d7a15a"))
 		elif alpha<1:
 			var tex=art[o[2]]
 			var sz=tex.get_size()*o[3]
 			draw_texture_rect(tex,Rect2(o[1]-Vector2(sz.x/2,sz.y),sz),false,Color(1,1,1,alpha))
 		else:sprite(o[2],o[1],o[3])
+	draw_works()
+	draw_labor()
+	draw_action()
 	draw_bursts()
 	draw_set_transform(Vector2.ZERO)
 	if data.get("weather",[false])[0]:
@@ -380,18 +388,6 @@ func back():
 	connect_local()
 	build()
 
-func enter_room(code):
-	remember_room(code)
-	demo=false
-	data={}
-	positions.clear()
-	screen="menu"
-	connect_local()
-	build()
-
-func leave_room():
-	enter_room("LOCAL")
-
 func open_world():
 	screen="world"
 	follow=true
@@ -402,6 +398,7 @@ func open_world():
 func show_tab(n):
 	tab="" if tab==n else n
 	page=0
+	inspect_pos=-1
 	build()
 
 func build():
@@ -412,60 +409,66 @@ func build():
 		label("N E X O R I A     /     01",106,72,15,GOLD)
 		label(ProjectSettings.get_setting("application/config/name"),104,104,48)
 		label("Vale das Águas",107,168,24,PALE)
-		label("Jogue no navegador ou no celular.\nCrie uma sala e mande o código aos amigos.",107,214,16)
-		label("Sala atual   ·   "+("mundo local" if room=="LOCAL" else room),107,278,16,GOLD)
-		button("Continuar" if data.get("me")!=null else "Criar habitante",106,318,448,func():
+		label("Todos jogam no mesmo vale.\nNão há salas: encontre o setor dos amigos.",107,214,16)
+		label("Vale compartilhado   ·   setores a1–h8",107,278,16,GOLD)
+		button("Continuar" if data.get("me")!=null else "Criar habitante",106,330,448,func():
 			if data.get("me")!=null: open_world()
 			else:
 				screen="create"
 				build(),true)
-		button("Criar sala com amigos",106,370,448,func():
-			send({"op":"CreateRoom"}))
-		entry=field(106,424,250,"Código da sala")
-		entry.max_length=8
-		entry.text=join_code
-		entry.text_changed.connect(func(s):join_code=s)
-		entry.text_submitted.connect(func(s):enter_room(s))
-		button("Entrar",366,424,188,func():enter_room(join_code),true)
-		button("Sociedade experimental",106,478,448,func():
+		button("Sociedade experimental",106,390,448,func():
 			demo=true
 			data={}
 			positions.clear()
 			connect_local())
-		if room!="LOCAL":
-			button("Voltar ao mundo local",106,530,448,leave_room)
-		else:
-			button("Tela cheia   ·   F11",106,530,448,toggle_window)
+		button("Tela cheia   ·   F11",106,450,448,toggle_window)
+		label("Peça ao personagem para ir até o amigo e interagir de perto.",107,530,14,PALE)
 		label("No celular, gire a tela e use o dedo para mover o mapa.",107,590,14,PALE)
 	elif screen=="create":
 		Custom.create(self)
 	else:
-		panel(20,18,409,126)
-		stats=label("",40,26,17)
-		reason=label("",40,113,14,PALE)
-		panel(20,154,300,453)
-		label("RECURSOS  /  EQUIPAMENTO",40,170,15,GOLD)
+		panel(20,18,409,206)
+		stats=label("",40,24,16)
+		stats.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		stats.size=Vector2(370,50)
+		stats.clip_text=true
+		reason=label("",40,76,14,PALE)
+		reason.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		reason.size=Vector2(370,140)
+		reason.clip_text=true
+		panel(20,232,340,380)
+		label("RECURSOS  /  EQUIPAMENTO",40,244,15,GOLD)
+		var inventory_clip=Control.new()
+		inventory_clip.position=Vector2(32,270)
+		inventory_clip.size=Vector2(316,220)
+		inventory_clip.clip_contents=true
+		inventory_clip.mouse_filter=Control.MOUSE_FILTER_STOP
+		ui.add_child(inventory_clip)
 		var inventory_scroll=ScrollContainer.new()
-		inventory_scroll.position=Vector2(40,203)
-		inventory_scroll.size=Vector2(265,238)
-		ui.add_child(inventory_scroll)
-		stock=Label.new()
-		stock.custom_minimum_size.x=237
-		stock.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		stock.add_theme_color_override("font_color",Color(LIGHT))
+		inventory_scroll.position=Vector2.ZERO
+		inventory_scroll.size=Vector2(316,220)
+		inventory_scroll.custom_minimum_size=Vector2(316,220)
+		inventory_scroll.clip_contents=true
+		inventory_clip.add_child(inventory_scroll)
+		stock=VBoxContainer.new()
+		stock.custom_minimum_size.x=292
+		stock.add_theme_constant_override("separation",3)
 		inventory_scroll.add_child(stock)
-		project_label=label("",40,457,16,PALE)
-		feedback=label("",40,522,15,GOLD)
+		stock_sig=""
+		project_label=label("",40,500,14,PALE)
+		project_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		project_label.size=Vector2(300,36)
+		project_label.clip_text=true
+		feedback=label("",40,544,13,GOLD)
 		feedback.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		feedback.size=Vector2(255,75)
+		feedback.size=Vector2(300,58)
+		feedback.clip_text=true
 		panel(943,18,317,80)
 		clock_label=label("",963,32,16,GOLD)
 		button("+",1210,110,50,func():
 			zoom=clampf(zoom*1.16,0.39,5))
 		button("−",1210,160,50,func():
 			zoom=clampf(zoom*0.86,0.39,5))
-		if data.get("invite",null)!=null:
-			button("Copiar código "+str(data.invite),943,214,317,copy_invite)
 		panel(125,624,1030,64)
 		var x=136
 		for n in ["Conversa","Diário","Pessoa","Ciência","Relações"]:
@@ -482,7 +485,7 @@ func build():
 			button("×",1194,124,47,show_tab.bind(tab))
 			var scroll=ScrollContainer.new()
 			scroll.position=Vector2(860,187)
-			scroll.size=Vector2(375,334)
+			scroll.size=Vector2(375,250 if tab=="Relações" else 334)
 			ui.add_child(scroll)
 			body=Label.new()
 			body.custom_minimum_size.x=350
@@ -490,10 +493,12 @@ func build():
 			body.add_theme_color_override("font_color",Color(LIGHT))
 			scroll.add_child(body)
 			if tab=="Conversa" and not demo and data.me.hp>0:
-				entry=field(858,543,279,"Escreva um conselho…")
+				entry=field(858,543,279,"Vá até um amigo ou setor…")
 				entry.text_submitted.connect(talk)
 				button("Enviar",1144,543,96,func():talk(entry.text),true)
 				entry.grab_focus()
+			if tab=="Relações" and not demo and data.me.hp>0:
+				fill_seek_buttons()
 			if tab=="Pessoa" and not demo:
 				Custom.models(self,858,544,360,true)
 			if tab=="Memórias":
@@ -502,6 +507,14 @@ func build():
 				button("Memórias",1038,124,140,show_tab.bind("Memórias"))
 				button("Recentes",858,544,160,flip.bind(-1))
 				button("Anteriores",1030,544,200,flip.bind(1))
+		if inspect_pos>=0:
+			panel(838,113,422,248)
+			inspect_title=label("",860,130,23,GOLD)
+			button("×",1194,124,47,close_inspect)
+			inspect_body=label("",860,178,16)
+			inspect_body.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			inspect_body.size=Vector2(375,160)
+			fill_inspect()
 		if demo:
 			button("‹",449,36,48,observe.bind(-1))
 			button("Habitante %02d / 12   ›"%(subject+1),505,36,185,observe.bind(1))
@@ -532,28 +545,28 @@ func cycle(n):
 func talk(s):
 	if ready_ws and not data.get("chat_pending",false) and not data.get("paused",false) and not s.strip_edges().is_empty():
 		send({"op":"Talk","text":s})
-		entry.clear()
+		if entry!=null:
+			entry.clear()
 
 func refresh():
 	if ready_ws and (status.text.begins_with("Reconectando") or (status.text.begins_with("Simulação pausada") and not data.get("paused",false))):status.text=""
 	if screen!="world" or data.get("me")==null:return
 	var a=data.me
 	var t=int(data.tick)
-	var inventory=FX.inventory(a)
-	var rows=[]
-	for item in inventory:rows.append("%d   %s"%[inventory[item],item])
-	var equipment=FX.gear(a)
-	rows.append("\nFerramentas  ·  %d"%equipment.size())
-	rows.append("  /  ".join(equipment) if equipment.size() else "Nenhuma descoberta")
-	stock.text="\n".join(rows)
+	fill_stock(a)
+	var plan=FX.outlook(a,data.tiles)
 	var project=FX.project(a)
 	project_label.text=project[0]+"\n"+project[1]
+	var sites=a.get("business",{}).get("sites",[])
 	feedback.text=feedback_text if elapsed<feedback_until else ("Cabana construída" if a.home!=null else "Sem abrigo")
 	if a.floor and elapsed>=feedback_until:feedback.text="Cabana com assoalho"
-	var cell="%s%d"%[char(97+(int(a.pos)%64)/8),(int(a.pos)/64)/8+1]
-	stats.text="%s   ·   %d anos     ♥  %d%%\nFome %d%%     Sede %d%%     Energia %d%%\n%s   ·   célula %s"%[a.name,a.life.age,a.hp,a.hunger,a.thirst,a.energy,FX.describe(a,data.tiles) if a.hp>0 else "Fim da vida · "+a.action,cell]
-	reason.text=a.life.cause
-	clock_label.text="DIA %02d     %02d:%02d      •   Conectado\n%s"%[1+t/1440,t/60%24,t%60,"Demo 2×   ·   12 habitantes sintéticos" if demo else (("Sala "+str(data.get("invite",room))+"   ·   ") if data.get("invite",null)!=null else "")+("Chuva" if data.weather[0] else "Vale das Águas")+"   ·   %d °C"%data.weather[1]]
+	if sites.size()>=1 and elapsed>=feedback_until:feedback.text="Casa de madeira"
+	var cell=str(data.get("sector",cell_name(a.pos)))
+	stats.text="%s   ·   %d anos     ♥  %d%%\nFome %d%%     Sede %d%%     Energia %d%%"%[a.name,a.life.age,a.hp,a.hunger,a.thirst,a.energy]
+	reason.text="Fazendo · %s   ·   setor %s\nObjetivo · %s\nPor quê · %s"%[plan.doing,cell,plan.goal,plan.why]
+	if plan.progress!="":
+		reason.text+="\nEstoque · "+plan.progress
+	clock_label.text="DIA %02d     %02d:%02d      •   Conectado\n%s"%[1+t/1440,t/60%24,t%60,"Demo 2×   ·   12 habitantes sintéticos" if demo else (("Setor "+cell+"   ·   ") if cell!="" else "")+("Chuva" if data.weather[0] else "Vale das Águas")+"   ·   %d °C"%data.weather[1]]
 	match tab:
 		"Conversa":
 			var info="IA local"
@@ -563,12 +576,13 @@ func refresh():
 			var messages=a.chat.duplicate()
 			if data.get("chat_pending",false) and not messages.is_empty():
 				messages[0]=messages[0].get_slice("\n",0)+"\nAguardando resposta de "+a.model+"…"
-			body.text+="A demo é apenas para observação." if demo else ("Pergunte sobre fome, água ou abrigo." if messages.is_empty() else "\n\n".join(messages))
+			body.text+="A demo é apenas para observação." if demo else ("Peça para ir até um amigo ou um setor, por exemplo “Vá até Lia” ou “Vá para c3”. Perto dela, os personagens podem conversar, ensinar ou trocar." if messages.is_empty() else "\n\n".join(messages))
 		"Memórias":body.text=Life.memories(a)
 		"Diário":body.text="\n\n".join(a.log.slice(page*12,page*12+12))
 		"Pessoa":
-			body.text="Perfil   ·   "+PROFILES[int(a.profile)]+"\n\n"+a.action+"\n"
-			body.text+="\n"+Life.describe(a)+"\n"
+			body.text="Perfil   ·   "+PROFILES[int(a.profile)]+"\n\nFazendo · "+plan.doing+"\nObjetivo · "+plan.goal+"\nPor quê · "+plan.why
+			if plan.progress!="":body.text+="\nEstoque · "+plan.progress
+			body.text+="\n\n"+Life.describe(a)+"\n"
 			for i in 6:body.text+="\n"+Custom.FIELDS[i]+"   ·   "+Custom.LEVELS[i][int(a.traits[i])]
 			body.text+="\n\n"+(data.get("ai_status","IA local") if a.model!="" else "IA local")
 			if a.model!="":body.text+="\nModelo escolhido · "+a.model
@@ -580,11 +594,10 @@ func refresh():
 			for tool in a.tools:body.text+="\n\n"+tool+" · fabricação aprendida"
 			body.text+=Life.knowledge(a)
 		"Relações":
-			body.text="Encontros e confiança\n\n" if a.ties.size() else "Ainda não encontrou outra pessoa."
-			if a.life.partners.size():body.text+="Parcerias · "+", ".join(a.life.partners)+"\n"
-			for n in a.ties:body.text+=n+"    ·    "+str(int(a.ties[n]))+"\n"
+			body.text=relations_text(a)
 		"Mapa":
 			body.text=atlas_text(a)
+	if inspect_pos>=0:fill_inspect()
 
 func cell_name(p):
 	return "%s%d"%[char(97+(int(p)%64)/8),(int(p)/64)/8+1]
@@ -610,7 +623,50 @@ func atlas_text(a):
 		lines.append("%s  ·  %d passagens  ·  %s"%[("%s%d"%[char(97+i%8),i/8+1]),int(cell.get("visits",0)),", ".join(bits)])
 	lines.insert(2,"Registradas · %d / 64"%known)
 	if known==0:lines.append("Ainda não registrou nenhuma célula.")
+	lines.append("")
+	lines.append("Pessoas no vale")
+	var folk=data.get("folk",[])
+	if folk.is_empty():
+		lines.append("Ninguém mais está visível agora.")
+	for person in folk:
+		if not person.get("alive",true):continue
+		var mark="você" if person.name==a.name else "habitante"
+		lines.append("%s  ·  setor %s  ·  %s"%[person.name,person.get("cell","?"),mark])
 	return "\n".join(lines)
+
+func relations_text(a):
+	var lines=["Todos estão no mesmo vale. Vá até o setor do amigo para interagir.",""]
+	if a.ties.size():
+		lines.append("Encontros e confiança")
+		if a.life.partners.size():lines.append("Parcerias · "+", ".join(a.life.partners))
+		for n in a.ties:lines.append(n+"    ·    "+str(int(a.ties[n])))
+		lines.append("")
+	else:
+		lines.append("Ainda não encontrou outra pessoa de perto.")
+		lines.append("")
+	lines.append("Habitantes e setores")
+	var folk=data.get("folk",[])
+	if folk.is_empty():
+		lines.append("Ninguém mais no vale agora.")
+	for person in folk:
+		if not person.get("alive",true):continue
+		var mine=person.name==a.name
+		lines.append("%s  ·  setor %s%s"%[person.name,person.get("cell","?"),"  ·  você" if mine else ""])
+	return "\n".join(lines)
+
+func fill_seek_buttons():
+	var folk=data.get("folk",[])
+	var y=448
+	var shown=0
+	for person in folk:
+		if person.name==data.me.name or not person.get("alive",true):continue
+		var who=str(person.name)
+		button("Ir até %s  ·  %s"%[who,person.get("cell","?")],858,y,362,talk.bind("Vá até "+who),true)
+		y+=46
+		shown+=1
+		if shown>=3:break
+	if shown==0:
+		label("Quando um amigo criar um habitante, o setor dele aparece aqui.",860,500,14,PALE)
 
 func draw_atlas():
 	if screen!="world" or data.get("me")==null:return
@@ -628,6 +684,12 @@ func draw_atlas():
 			draw_string(font,origin,"%s%d"%[char(97+i%8),i/8+1],0,-1,16,Color("fff4d9cc" if seen else "fff4d966"))
 	var here=int(data.me.pos)
 	draw_rect(Rect2(((here%64)/8)*192,((here/64)/8)*192,192,192),Color("ffcf7944"),false,2)
+	if zoom<=1.15 or tab=="Mapa":
+		for person in data.get("folk",[]):
+			if not person.get("alive",true):continue
+			var pos=int(person.pos)
+			var origin=Vector2(((pos%64)/8)*192+8,((pos/64)/8)*192+40)
+			draw_string(font,origin,str(person.name),0,-1,14,Color("ffcf79ee" if person.name==data.me.name else "d7f0c4ee"))
 
 func draw_ground(near):
 	for i in 4096:
@@ -635,10 +697,12 @@ func draw_ground(near):
 		if k<14:continue
 		var p=point(i)
 		if not near.has_point(p):continue
-		var col=Color("1a1d22") if k==14 else Color("2a2420") if k==18 else Color("3a342c")
-		draw_rect(Rect2(p-Vector2(12,12),Vector2(24,24)),col)
+		var col=Color("2a2e34") if k==14 else Color("1a4254") if k==18 else Color("4a4034")
+		draw_rect(Rect2(p-Vector2(14,14),Vector2(28,28)),col)
 		if k==15 or k==16:
-			draw_rect(Rect2(p-Vector2(10,10),Vector2(20,20)),Color("4a4338"))
+			draw_circle(p+Vector2((i%5)-2,(i*3)%5-2),2,Color("5a4c3c"))
+		elif k==14:
+			draw_circle(p+Vector2((i%7)-3,(i%5)-2),4,Color("3a4048"))
 
 func draw_bursts():
 	var origin=(Vector2(640,360)-cam*zoom).round()
@@ -668,6 +732,14 @@ func draw_bursts():
 				draw_circle(spark,2.4*(1.0-age),Color("f3ddb0") if j%2==0 else Color("e08962"))
 			draw_arc(p+Vector2(0,-10),7+age*18,0,TAU,18,Color(1,0.93,0.72,1.0-age),2)
 			draw_circle(p+Vector2(0,-8),3+age*4,Color(1,0.95,0.8,0.45*(1.0-age)))
+		elif b.kind=="house":
+			var tex=art.house
+			var sz=tex.get_size()*building_scale(9)
+			draw_texture_rect(tex,Rect2(p-Vector2(sz.x/2,sz.y-age*4),sz),false,Color(1,1,1,0.35+0.65*(1.0-age)))
+			for j in 16:
+				var chip=p+Vector2(sin(j*1.3)*age*28,-18+cos(j*0.9)*age*16-age*10)
+				draw_rect(Rect2(chip,Vector2(3,2)),Color("e0a05a") if j%2==0 else Color("8a5428"))
+			draw_arc(p+Vector2(0,-18),8+age*22,0,TAU,20,Color(1,0.86,0.52,1.0-age),2)
 		else:
 			for j in 9:
 				var dust=p+Vector2(sin(j+age*6)*age*18,-age*20+j)
@@ -695,26 +767,329 @@ func recenter():
 func toggle_window():
 	get_window().mode=Window.MODE_WINDOWED if get_window().mode==Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
 
-func copy_invite():
-	var code=str(data.get("invite",room))
-	DisplayServer.clipboard_set(code)
-	if OS.has_feature("web"):
-		JavaScriptBridge.eval("navigator.clipboard&&navigator.clipboard.writeText(%s)"%JSON.stringify(code))
-	status.text="Código copiado · "+code
+const ICONS={"Fruta":"ico_fruta","Tora":"ico_tora","Fibra":"ico_fibra","Pedra":"ico_pedra","Tábua":"ico_tabua","Cabo":"ico_cabo","Carne":"ico_carne","Couro":"ico_couro","Lasca":"ico_lasca","Lenha":"ico_lenha","Metal":"ico_metal","Minério":"ico_minerio","Osso":"ico_osso","Faca":"ico_faca","Machado":"ico_machado","Picareta":"ico_picareta","Picareta de metal":"ico_picareta","Lança":"ico_lanca","Arco":"ico_arco","Martelo":"ico_martelo","Agulha de osso":"ico_agulha","Roupa de couro":"ico_roupa"}
+
+func stock_row(icon,title,qty,tint="fff4d9"):
+	var box=PanelContainer.new()
+	var style=StyleBoxFlat.new()
+	style.bg_color=Color("16352e")
+	style.set_corner_radius_all(4)
+	style.content_margin_left=6
+	style.content_margin_right=6
+	style.content_margin_top=2
+	style.content_margin_bottom=2
+	box.add_theme_stylebox_override("panel",style)
+	var row=HBoxContainer.new()
+	row.add_theme_constant_override("separation",8)
+	box.add_child(row)
+	var pic=TextureRect.new()
+	pic.texture=art.get(icon)
+	pic.custom_minimum_size=Vector2(22,22)
+	pic.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pic.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	row.add_child(pic)
+	var name=Label.new()
+	name.text=title
+	name.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	name.add_theme_font_size_override("font_size",14)
+	name.add_theme_color_override("font_color",Color(tint))
+	row.add_child(name)
+	if str(qty)!="":
+		var n=Label.new()
+		n.text=str(qty)
+		n.custom_minimum_size.x=28
+		n.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+		n.add_theme_font_size_override("font_size",14)
+		n.add_theme_color_override("font_color",Color(GOLD if str(qty)!="0" else PALE))
+		row.add_child(n)
+	return box
+
+func stock_head(text):
+	var l=Label.new()
+	l.text=text
+	l.add_theme_font_size_override("font_size",12)
+	l.add_theme_color_override("font_color",Color(GOLD))
+	return l
+
+func fill_stock(a):
+	if stock==null:return
+	var inventory=FX.inventory(a)
+	var gear=FX.gear(a)
+	if a.get("needle",false):gear.append("Agulha de osso")
+	if a.get("clothes",false):gear.append("Roupa de couro")
+	var house=a.get("business",{}).get("sites",[]).size()>=1
+	var sig="%s|%s|%s|%s|%s|%s|%s"%[inventory,gear,a.get("hearth",false),a.get("fire",false),a.get("fire_fuel",0),a.get("furnace"),a.get("furnace_fuel",0)]
+	if sig==stock_sig and stock.get_child_count()>0:return
+	stock_sig=sig
+	for child in stock.get_children():child.queue_free()
+	var groups=[
+		["Alimento",["Fruta","Carne"]],
+		["Madeira e fibra",["Tora","Tábua","Cabo","Lenha","Lasca","Fibra"]],
+		["Pedra e metal",["Pedra","Minério","Metal"]],
+		["Caça",["Couro","Osso"]]
+	]
+	for group in groups:
+		stock.add_child(stock_head(group[0]))
+		for item in group[1]:
+			var qty=int(inventory.get(item,0))
+			stock.add_child(stock_row(ICONS.get(item,"ico_pedra"),item,qty,LIGHT if qty>0 else PALE))
+	stock.add_child(stock_head("Equipamento"))
+	if gear.is_empty():
+		stock.add_child(stock_row("ico_faca","Nenhuma ferramenta","",PALE))
+	for item in gear:
+		stock.add_child(stock_row(ICONS.get(item,"ico_martelo"),item,""))
+	stock.add_child(stock_head("Abrigo e oficina"))
+	if a.get("hearth",false) or a.get("fire",false):
+		var title="Lareira acesa" if house and a.get("fire",false) else ("Lareira apagada" if house else ("Fogueira acesa" if a.get("fire",false) else "Fogueira apagada"))
+		var fuel=""
+		if a.get("fire",false) and a.get("fire_fuel")!=null and int(a.get("fire_fuel"))>0:
+			var left=int(a.get("fire_fuel"))
+			fuel="%dh"%maxi(1,left/60) if left>=60 else "%d min"%left
+		stock.add_child(stock_row("fireplace" if house else "campfire",title,fuel))
+	else:
+		stock.add_child(stock_row("campfire","Sem fogo","",PALE))
+	if a.get("furnace")!=null:
+		var lit=int(a.get("furnace_fuel",0))>0
+		var furnace_fuel=""
+		if lit:
+			var furnace_left=int(a.get("furnace_fuel",0))
+			furnace_fuel="%dh"%maxi(1,furnace_left/60) if furnace_left>=60 else "%d min"%furnace_left
+		stock.add_child(stock_row("furnace","Fornalha acesa" if lit else "Fornalha apagada",furnace_fuel,LIGHT if lit else PALE))
+	else:
+		stock.add_child(stock_row("furnace","Sem fornalha","",PALE))
+
+func draw_hearths():
+	if data.get("me")==null:return
+	var people=[data.me]
+	if demo:people=data.subjects
+	for a in people:
+		if a==null:continue
+		var house=a.get("business",{}).get("sites",[]).size()>=1
+		var act=str(a.get("action",""))
+		var mounting=act.begins_with("Montando")
+		var lighting=act=="Acendendo fogueira" or act=="Acendendo lareira"
+		if a.get("home")!=null and (a.get("hearth",false) or a.get("fire",false) or mounting or lighting):
+			var spot=point(int(a.home))+Vector2(-24 if house else 20,16 if house else 12)
+			var art_name="fireplace" if house else "campfire"
+			if art.get(art_name)!=null:
+				sprite(art_name,spot,1.2 if house else 1.1)
+			else:
+				FX.hearth_fire(self,spot,house,a.get("fire",false) or lighting,elapsed)
+			var lit=a.get("fire",false) or lighting
+			if lit:
+				var power=0.45+0.25*sin(elapsed*8)
+				if lighting and int(a.get("duration",0))>0:
+					power=0.2+0.55*(1.0-float(a.get("wait",0))/float(a.duration))
+				if not house or lighting:
+					FX.flame(self,spot+Vector2(0,-8),power)
+				draw_circle(spot+Vector2(0,-8),8+power*3,Color(1.0,0.55,0.18,0.14+0.08*power))
+		if a.get("furnace")!=null and art.get("furnace")!=null:
+			var plot=point(int(a.furnace))+Vector2(26,12)
+			sprite("furnace",plot,1.05)
+			var furnace_lit=int(a.get("furnace_fuel",0))>0 or act=="Acendendo fornalha" or act=="Alimentando fornalha"
+			if furnace_lit or act=="Fundindo minério" or act.begins_with("Forjando"):
+				FX.flame(self,plot+Vector2(0,-16),0.75+0.25*sin(elapsed*9))
+				if act=="Fundindo minério" or act.begins_with("Forjando"):
+					FX.sparks(self,plot+Vector2(8,-10),elapsed)
+		elif act=="Construindo · Fornalha" and art.get("furnace")!=null:
+			var done=0.4
+			if int(a.get("duration",0))>0:done=1.0-float(a.get("wait",0))/float(a.duration)
+			sprite("furnace",point(int(a.pos)),0.55+0.4*done)
+
+func building_art(k):
+	return {6:"hut",9:"house",10:"bench",11:"depot",12:"sawmill",13:"shop"}.get(int(k),"hut")
+
+func building_scale(k):
+	return {6:0.88,9:1.0,10:0.95,11:1.0,12:1.0,13:1.0}.get(int(k),0.88)
+
+func building_title(k):
+	return {6:"Cabana",9:"Casa de madeira",10:"Bancada",11:"Depósito",12:"Serraria manual",13:"Loja de madeira"}.get(int(k),"Construção")
+
+func world_buildings():
+	var list=data.get("buildings",[])
+	if list.size():return list
+	var out=[]
+	if data.get("tiles",[]).size()!=4096:return out
+	for i in 4096:
+		var k=int(data.tiles[i])
+		if k==6 or (k>=9 and k<=13):
+			out.append({"pos":i,"kind":k,"builder":"","owner":"","work":""})
+	return out
+
+func world_from_screen(screen):
+	var offset=(Vector2(640,360)-cam*zoom).round()
+	return (screen-offset)/zoom
+
+func pick_building(world):
+	var best=null
+	for b in world_buildings():
+		var p=point(int(b.pos))
+		var tex=art[building_art(b.kind)]
+		var sz=tex.get_size()*building_scale(b.kind)
+		var rect=Rect2(p-Vector2(sz.x/2.0,sz.y),sz).grow(4)
+		if rect.has_point(world) and (best==null or p.y>=point(int(best.pos)).y):
+			best=b
+	return best
+
+func fill_inspect():
+	if inspect_pos<0 or not is_instance_valid(inspect_title):return
+	var found=null
+	for b in world_buildings():
+		if int(b.pos)==inspect_pos:found=b
+	if found==null:
+		close_inspect()
+		return
+	var title=building_title(found.kind)
+	if str(found.get("work",""))!="":
+		title="Obra · "+("Casa de madeira" if int(found.kind)==6 else title)
+	inspect_title.text=title
+	var builder=str(found.get("builder",""))
+	var owner=str(found.get("owner",""))
+	var work=str(found.get("work",""))
+	inspect_body.text="Célula   ·   %s\n\nQuem fez   ·   %s\nDono   ·   %s"%[cell_name(inspect_pos),builder if builder!="" else "sem registro",owner if owner!="" else "sem registro"]
+	if work!="":
+		inspect_body.text+="\n\nConstruindo agora   ·   "+work
+	if int(found.kind)==6 and work!="":
+		inspect_body.text+="\nA cabana está sendo elevada a casa de madeira."
+
+func close_inspect():
+	inspect_pos=-1
+	if screen=="world":build()
+
+func inspect_click(screen):
+	var hit=pick_building(world_from_screen(screen))
+	if hit==null:
+		if inspect_pos>=0:close_inspect()
+		return
+	inspect_pos=int(hit.pos)
+	tab=""
+	build()
+
+func worker():
+	if data.get("me")==null:return null
+	return data.me
+
+func chopping_tree(at):
+	var a=worker()
+	if a==null or not FX.busy(a):return false
+	if str(a.action)!="Coletando":return false
+	return at.distance_to(point(int(a.pos)))<8 and int(data.tiles[int(a.pos)])==3
+
+func draw_works():
+	if data.get("tiles",[]).size()!=4096:return
+	var origin=(Vector2(640,360)-cam*zoom).round()
+	draw_set_transform(origin,0,Vector2(zoom,zoom))
+	var a=worker()
+	if a!=null and FX.busy(a) and (str(a.action).begins_with("Construindo") or str(a.action)=="Erguendo abrigo"):
+		var site=int(a.pos)
+		var plot=a.get("business",{}).get("plot",null)
+		if plot!=null:site=int(plot)
+		var done=0.35
+		if int(a.get("duration",0))>0:done=1.0-float(a.get("wait",0))/float(a.duration)
+		scaffold(point(site),done,str(a.action))
+	for b in world_buildings():
+		if str(b.get("work",""))=="":continue
+		if a!=null and int(b.pos)==int(a.pos):continue
+		scaffold(point(int(b.pos)),0.45+0.15*sin(elapsed*3),str(b.work))
+
+func rising_art(title):
+	if title.contains("Serraria"):return "sawmill"
+	if title.contains("Bancada"):return "bench"
+	if title.contains("Depósito"):return "depot"
+	if title.contains("Loja"):return "shop"
+	if title.contains("Fornalha"):return "furnace"
+	if title.contains("Casa") or title=="Erguendo abrigo":return "house" if title.contains("Casa") else "hut"
+	return ""
+
+func scaffold(p,done,title):
+	done=clampf(done,0.12,1)
+	var piece=rising_art(title)
+	if piece!="" and art.get(piece)!=null:
+		var tex=art[piece]
+		var sz=tex.get_size()
+		var shown=maxf(8,sz.y*done)
+		draw_texture_rect_region(tex,Rect2(p+Vector2(-sz.x/2,-shown-2),Vector2(sz.x,shown)),Rect2(0,sz.y-shown,sz.x,shown),Color(1,1,1,0.55+0.4*done))
+	var h=12+28*done
+	for x in [-22,20]:
+		draw_line(p+Vector2(x,2),p+Vector2(x,-h),Color("6a3a1c"),3)
+		draw_line(p+Vector2(x,-h),p+Vector2(x+(-6 if x<0 else 6),-h-8),Color("c48952"),2)
+	for j in range(1+int(done*5)):
+		var y=-5*j
+		draw_line(p+Vector2(-22,y),p+Vector2(22,y),Color("e0b06a") if j%2==0 else Color("8a5428"),2)
+	if title.contains("Serraria"):
+		var spin=elapsed*8
+		draw_circle(p+Vector2(16,-14),8,Color("dfe4e8"))
+		draw_line(p+Vector2(16,-14),p+Vector2(16+cos(spin)*8,-14+sin(spin)*8),Color("6d767c"),2)
+	var beat=0.5+0.5*sin(elapsed*11)
+	draw_circle(p+Vector2(-16,-6-beat*8),2,Color("f0d7a0"))
+
+func draw_labor():
+	var a=worker()
+	if a==null or not FX.busy(a) or data.get("id")==null:return
+	var origin=(Vector2(640,360)-cam*zoom).round()
+	draw_set_transform(origin,0,Vector2(zoom,zoom))
+	var i=int(data.id)
+	var p=positions.get(i,point(int(a.pos)))
+	p.y-=sin(elapsed*3)*0.45
+	FX.person(self,p,i,false)
+
+func draw_action():
+	draw_hearths()
+	var a=worker()
+	if a==null or not FX.busy(a):return
+	var origin=(Vector2(640,360)-cam*zoom).round()
+	draw_set_transform(origin,0,Vector2(zoom,zoom))
+	var p=positions.get(int(data.id),point(int(a.pos)))
+	var act=str(a.action)
+	var target=point(int(a.pos))
+	if act.begins_with("Caçando") and a.get("prey")!=null:
+		var prey=int(a.prey)
+		if prey>=0 and prey<seen_animals.size() and int(data.animals[prey])<4096:
+			target=positions.get(data.people.size()+prey,point(int(data.animals[prey])))
+			var hit=0.5+0.5*sin(elapsed*12)
+			draw_arc(target+Vector2(0,-10),8+hit*10,0,TAU,16,Color(1,0.9,0.65,0.8),2)
+			draw_circle(target+Vector2(0,-12),3+hit*2,Color(1,0.82,0.55,0.55))
+	elif act=="Coletando" and int(data.tiles[int(a.pos)])==3:
+		for j in 8:
+			var u=fposmod(elapsed*2.2+j*0.13,1)
+			var chip=target+Vector2(sin(j*1.4+elapsed*6)*14*u,-20-u*18)
+			draw_rect(Rect2(chip,Vector2(3,2)),Color("d7a15a") if j%2==0 else Color("7dcc68"))
+	elif act.begins_with("Construindo") or act=="Erguendo abrigo":
+		for j in 6:
+			var u=fposmod(elapsed*1.8+j*0.2,1)
+			draw_rect(Rect2(p+Vector2(10+j*2,-6-u*16),Vector2(3,2)),Color(0.88,0.7,0.4,1.0-u))
 
 func _unhandled_input(e):
 	if e is InputEventKey and e.pressed:
 		if e.keycode==KEY_F11:toggle_window()
 		if e.keycode==KEY_ESCAPE:
-			if tab!="" and screen=="world":show_tab("")
+			if inspect_pos>=0 and screen=="world":close_inspect()
+			elif tab!="" and screen=="world":show_tab("")
 			else:back()
 	if screen!="world":return
+	if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
+		if e.pressed:
+			press_at=e.position
+			panning=false
+		elif not panning:
+			inspect_click(e.position)
+	if e is InputEventScreenTouch:
+		if e.pressed:
+			press_at=e.position
+			panning=false
+		elif not panning:
+			inspect_click(e.position)
 	if e is InputEventMouseMotion and e.button_mask&MOUSE_BUTTON_MASK_LEFT:
-		follow=false
-		cam=(cam-e.relative/zoom).clamp(Vector2.ZERO,Vector2(1536,1536))
+		if e.position.distance_to(press_at)>8:panning=true
+		if panning:
+			follow=false
+			cam=(cam-e.relative/zoom).clamp(Vector2.ZERO,Vector2(1536,1536))
 	if e is InputEventScreenDrag:
-		follow=false
-		cam=(cam-e.relative/zoom).clamp(Vector2.ZERO,Vector2(1536,1536))
+		if e.position.distance_to(press_at)>10:panning=true
+		if panning:
+			follow=false
+			cam=(cam-e.relative/zoom).clamp(Vector2.ZERO,Vector2(1536,1536))
 	if e is InputEventMouseButton and e.pressed and e.button_index in [4,5]:
 		zoom=clampf(zoom*(1.16 if e.button_index==4 else 0.86),0.39,5)
 	if e is InputEventMagnifyGesture:

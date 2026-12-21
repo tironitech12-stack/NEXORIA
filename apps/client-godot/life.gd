@@ -98,7 +98,9 @@ static func knowledge(a):
 	if a.life.teacher!=null:s+="\nAmarras ensinadas por "+a.life.teacher
 	if a.life.cultivated:s+="\nCultivo observado no abrigo"
 	if a.life.specialty!="":s+="\nEspecialidade praticada · "+a.life.specialty
-	if a.get("fire",false):s+="\nFogueira no abrigo"
+	if a.get("hearth",false) or a.get("fire",false):s+="\n"+("Lareira" if a.get("business",{}).get("sites",[]).size()>=1 else "Fogueira")+(" acesa" if a.get("fire",false) else " apagada")
+	if a.get("needle",false):s+="\nAgulha de osso"
+	if a.get("furnace")!=null:s+="\n"+("Fornalha acesa" if int(a.get("furnace_fuel",0))>0 else "Fornalha apagada")
 	if a.get("clothes",false):s+="\nRoupa de couro"
 	var sites=a.get("business",{}).get("sites",[])
 	var titles=["Casa de madeira","Bancada","Depósito","Serraria manual","Loja de madeira"]

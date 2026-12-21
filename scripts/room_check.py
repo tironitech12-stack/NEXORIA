@@ -84,11 +84,8 @@ def main():
     key_a = "aa" * 32
     hello = rpc(a, {"op": "Hello", "key": key_a, "demo": False, "room": "LOCAL"})
     assert hello["error"] == "", hello
-    created = rpc(a, {"op": "CreateRoom"})
-    assert created.get("created"), created
-    code = created["created"]
-    joined = rpc(a, {"op": "Hello", "key": key_a, "demo": False, "room": code})
-    assert joined["error"] == "" and joined["room"] == code, joined
+    denied = rpc(a, {"op": "CreateRoom"})
+    assert "mesmo vale" in denied.get("error", ""), denied
     made = rpc(
         a,
         {
@@ -104,8 +101,8 @@ def main():
 
     b = ws_connect()
     key_b = "bb" * 32
-    hello_b = rpc(b, {"op": "Hello", "key": key_b, "demo": False, "room": code})
-    assert hello_b["error"] == "", hello_b
+    hello_b = rpc(b, {"op": "Hello", "key": key_b, "demo": False, "room": "OUTRA"})
+    assert hello_b["error"] == "" and hello_b["room"] == "LOCAL", hello_b
     made_b = rpc(
         b,
         {
@@ -120,7 +117,12 @@ def main():
     assert made_b["error"] == "" and made_b["me"]["name"] == "Noa", made_b
     names = [p[3] for p in made_b["people"]]
     assert "Lia" in names and "Noa" in names, names
-    print("ROOM OK", code)
+    folk = {p["name"]: p["cell"] for p in made_b.get("folk", [])}
+    assert "Lia" in folk and "Noa" in folk, folk
+    seek = rpc(b, {"op": "Talk", "text": "Vá até Lia"})
+    assert seek["error"] == "", seek
+    assert seek["me"].get("seek") == "Lia" or "Lia" in seek["me"].get("action", ""), seek["me"]
+    print("VALE OK", folk)
     a.close()
     b.close()
 

@@ -514,4 +514,132 @@ canvas(16, 18)
 poly([(8, 1), (13, 8), (8, 17), (3, 8)], "4ad0d8")
 poly([(8, 4), (11, 8), (8, 14), (5, 8)], "b8f4f0")
 save("crystal")
+
+
+def plank_wall(x0, y0, x1, y1, dark="6a3a1c", mid="b56a32", light="e0a05a"):
+    d.rectangle((x0, y0, x1, y1), "#" + mid)
+    for y in range(y0 + 1, y1, 3):
+        line(x0, y, x1, y, dark)
+        line(x0, y + 1, x1, y + 1, light)
+    line(x0, y0, x0, y1, "3a2010", 2)
+    line(x1, y0, x1, y1, "3a2010", 2)
+
+
+def shingle_roof(left, peak, right, base, dark="3a2218", mid="6a3a22", light="c4783a"):
+    poly([left, peak, right], dark)
+    span = right[0] - left[0]
+    for i, y in enumerate(range(peak[1] + 3, base, 3)):
+        t = (y - peak[1]) / max(1, base - peak[1])
+        x0 = int(peak[0] - (peak[0] - left[0]) * t) + 1
+        x1 = int(peak[0] + (right[0] - peak[0]) * t) - 1
+        line(x0, y, x1, y, mid if i % 2 == 0 else light)
+        if span > 20 and i % 2 == 0:
+            for x in range(x0 + 3, x1 - 2, 6):
+                d.point((x, y + 1), "#" + dark)
+
+
+def window(x, y, glow=True):
+    d.rectangle((x, y, x + 8, y + 8), "#2a1a10")
+    d.rectangle((x + 1, y + 1, x + 7, y + 7), "#7ec8d8" if glow else "#3a5a68")
+    line(x + 4, y + 1, x + 4, y + 7, "2a1a10")
+    line(x + 1, y + 4, x + 7, y + 4, "2a1a10")
+    d.point((x + 2, y + 2), "#e8f8ff")
+
+
+def house():
+    canvas(72, 60)
+    poly([(6, 54), (66, 54), (68, 58), (4, 58)], "4a463e")
+    poly([(8, 52), (64, 52), (66, 55), (6, 55)], "7a7468")
+    plank_wall(12, 28, 60, 52)
+    shingle_roof((3, 30), (36, 5), (69, 30), 30)
+    poly([(4, 30), (36, 8), (68, 30), (60, 30), (36, 14), (12, 30)], "2a1810")
+    line(4, 30, 36, 6, "e0a05a", 2)
+    line(36, 6, 68, 30, "8a4a24", 2)
+    d.rectangle((50, 8, 57, 22), "#5a3428")
+    d.rectangle((51, 9, 56, 21), "#8a5840")
+    d.rectangle((49, 7, 58, 10), "#3a2418")
+    d.rectangle((31, 36, 43, 52), "#2a160c")
+    d.rectangle((32, 37, 42, 52), "#6a3418")
+    line(37, 37, 37, 52, "3a2010")
+    d.point((40, 45), "#e0c070")
+    window(16, 34)
+    window(48, 34)
+    line(12, 52, 60, 52, "3a2010")
+    save("house")
+
+
+def bench():
+    canvas(52, 36)
+    for x in (8, 40):
+        line(x, 18, x, 33, "3a2010", 3)
+        line(x + 1, 18, x + 1, 33, "8a5428", 2)
+    d.rectangle((4, 14, 48, 20), "#6a3a1c")
+    d.rectangle((5, 15, 47, 18), "#d0924a")
+    line(6, 16, 46, 16, "f0c070")
+    d.rectangle((10, 8, 22, 14), "#c4a060")
+    d.rectangle((11, 9, 21, 13), "#e8d090")
+    line(26, 6, 34, 14, "8a9098", 2)
+    line(34, 6, 26, 14, "c8d0d4", 2)
+    d.rectangle((36, 9, 44, 14), "#7a4a28")
+    save("bench")
+
+
+def depot():
+    canvas(64, 50)
+    poly([(6, 44), (58, 44), (60, 48), (4, 48)], "4a463e")
+    plank_wall(10, 22, 54, 44, "5a3018", "9a5a2c", "c88848")
+    shingle_roof((4, 24), (32, 6), (60, 24), 24, "2c241c", "5a4030", "8a6840")
+    line(4, 24, 32, 7, "c8a060", 2)
+    d.rectangle((26, 28, 40, 44), "#2a1810")
+    d.rectangle((27, 29, 39, 44), "#5a3018")
+    line(33, 29, 33, 44, "3a2010")
+    d.rectangle((12, 32, 22, 42), "#c4a060")
+    d.rectangle((13, 33, 21, 41), "#e0c080")
+    d.rectangle((42, 32, 52, 42), "#b89050")
+    d.rectangle((43, 33, 51, 41), "#d8b870")
+    save("depot")
+
+
+def sawmill():
+    canvas(68, 52)
+    poly([(6, 46), (62, 46), (64, 50), (4, 50)], "4a463e")
+    for x in (10, 56):
+        line(x, 16, x, 46, "3a2010", 3)
+        line(x + 1, 16, x + 1, 46, "8a5428", 2)
+    shingle_roof((4, 20), (34, 4), (64, 20), 20, "2a2218", "5a3a24", "a07038")
+    d.rectangle((14, 34, 54, 40), "#6a3a1c")
+    d.rectangle((15, 35, 53, 38), "#d0924a")
+    oval(34, 28, 8, 8, "8a9098")
+    oval(34, 28, 5, 5, "d0d4d8")
+    oval(34, 28, 2, 2, "3a4048")
+    line(34, 20, 34, 36, "c8d0d4")
+    line(26, 28, 42, 28, "c8d0d4")
+    d.rectangle((16, 40, 28, 46), "#8a5a30")
+    d.rectangle((40, 40, 52, 46), "#7a4a28")
+    save("sawmill")
+
+
+def shop():
+    canvas(70, 56)
+    poly([(6, 50), (64, 50), (66, 54), (4, 54)], "4a463e")
+    plank_wall(12, 26, 58, 50, "5a3018", "a06030", "d09048")
+    shingle_roof((4, 28), (35, 6), (66, 28), 28, "3a2018", "7a3a22", "d07038")
+    line(4, 28, 35, 7, "f0b060", 2)
+    poly([(10, 28), (60, 28), (62, 36), (8, 36)], "c43a2a")
+    for x in range(12, 58, 6):
+        poly([(x, 28), (x + 3, 28), (x + 4, 36), (x + 1, 36)], "f0d8a0")
+    d.rectangle((30, 36, 42, 50), "#2a160c")
+    d.rectangle((31, 37, 41, 50), "#6a3418")
+    window(16, 38, True)
+    window(48, 38, True)
+    d.rectangle((22, 18, 48, 25), "#2a1810")
+    d.rectangle((23, 19, 47, 24), "#e8c070")
+    save("shop")
+
+
+house()
+bench()
+depot()
+sawmill()
+shop()
 print("art written to", out)

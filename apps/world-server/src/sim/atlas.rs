@@ -35,6 +35,24 @@ pub fn pos_name(p: usize) -> String {
     cell_name(cell_id(p))
 }
 
+pub fn cell_spot(id: usize) -> usize {
+    let col = id % COLS;
+    let row = id / COLS;
+    (row * SPAN + SPAN / 2) * 64 + col * SPAN + SPAN / 2
+}
+
+pub fn parse_cell(s: &str) -> Option<usize> {
+    let bytes = s.as_bytes();
+    for i in 0..bytes.len().saturating_sub(1) {
+        let col = bytes[i];
+        let row = bytes[i + 1];
+        if (b'a'..=b'h').contains(&col) && (b'1'..=b'8').contains(&row) {
+            return Some((row - b'1') as usize * COLS + (col - b'a') as usize);
+        }
+    }
+    None
+}
+
 pub fn summary(cell: &Cell) -> String {
     let mut parts = vec![];
     if cell.wood > 0 {
