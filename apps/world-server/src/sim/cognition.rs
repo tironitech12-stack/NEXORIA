@@ -6,6 +6,9 @@ pub fn observe(a: &mut Person, m: &[u8]) {
     for row in y.saturating_sub(r)..=(y + r).min(63) {
         for col in x.saturating_sub(r)..=(x + r).min(63) {
             let p = row * 64 + col;
+            if m[p] != cave::MOUTH && cave::is_cave(m[p]) != a.in_cave(m) {
+                continue;
+            }
             if distance(a.pos, p) <= r {
                 if m[p] > 0 {
                     a.life.observed.insert(p, m[p]);

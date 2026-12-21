@@ -240,6 +240,9 @@ func _draw():
 	draw_set_transform(offset,0,Vector2(z,z))
 	draw_texture(art.vale,Vector2.ZERO)
 	if data.is_empty() or data.get("tiles",[]).size()!=4096:return
+	if inside_view():
+		draw_interior(offset,z)
+		return
 	draw_atlas()
 	for i in 145:
 		var y=fmod(i*63.7+elapsed*4,1536)
@@ -247,12 +250,18 @@ func _draw():
 		var x=(35.5+6*sin(v/6)+2*cos(v/3.7))*24+sin(i*16.4)*48
 		draw_line(Vector2(x,y),Vector2(x+3+sin(i+elapsed)*3,y),Color("bafaff87"),1)
 	var near=Rect2(-offset/z,Vector2(1280,720)/z).grow(90)
-	draw_ground(near)
+
 	var objects=[]
 	for i in 4096:
 		var k=int(data.tiles[i])
 		var p=point(i)
 		if not near.has_point(p):continue
+		if k>=14:
+			if k==16 and i==1036:
+				objects.append([p.y,p+Vector2(12,6),"cave",1.65])
+			elif k!=16 and ((i*73)^(i>>2)^(i*7>>3))%5==0:
+				objects.append([p.y,p,tree_name(i),0.78+(i%5)*0.06])
+			continue
 		if k==0 and (i*19+i/64)%7==0:
 			var deco=["flower","fern","bush","mushroom"][(i*5)%4]
 			objects.append([p.y-2,p+Vector2((i%5)-2,2),deco,0.7])
@@ -266,16 +275,6 @@ func _draw():
 		elif k==2 or k==8:n=plant_name(i,k)
 		elif k==4:n="stone"
 		elif k==5 or k==7:n=plant_name(i,k)
-		elif k==14:
-			if (i*7)%4==0:n="rock";s=0.72
-			else:continue
-		elif k==16:n="cave";s=1.15
-		elif k==17:n="ore";s=0.9
-		elif k==18:n="pool";s=1.0
-		elif k==19:n="glowshroom";s=0.85
-		elif k==15:
-			if (i*11)%5==0:n="crystal";s=0.7
-			else:continue
 		elif k==6 or (k>=9 and k<=13):
 			n=building_art(k)
 			s=building_scale(k)
@@ -287,7 +286,7 @@ func _draw():
 		var n=animal_name(i)
 		objects.append([p.y,p,n,1.05 if n=="animal1" else (0.95 if n=="animal2" else 0.82)])
 	for i in data.people.size():
-		if not data.people[i][2]:continue
+		if not data.people[i][2] or underground(int(data.people[i][0])):continue
 		var p=positions.get(i,point(data.people[i][0]))
 		var moving=p.distance_to(point(data.people[i][0]))>1
 		p.y-=abs(sin(elapsed*12))*2 if moving else sin(elapsed*3)*0.45
@@ -318,7 +317,7 @@ func _draw():
 			draw_texture_rect(tex,Rect2(o[1]-Vector2(sz.x/2,sz.y),sz),false,Color(1,1,1,alpha))
 		else:sprite(o[2],o[1],o[3])
 	draw_works()
-	draw_labor()
+	if worker()==null or not underground(int(worker().pos)):draw_labor()
 	draw_action()
 	draw_bursts()
 	draw_set_transform(Vector2.ZERO)
@@ -335,8 +334,7 @@ func _draw():
 					draw_line(q,q+Vector2(side,1),Color(0.75,0.92,1,0.52*(1-ripple)),1)
 	var night=clampf(-sin((data.tick/1440.0+0.08)*TAU)*0.46,0,0.46)
 	draw_rect(Rect2(0,0,1280,720),Color(0.035,0.07,0.26,night))
-	draw_cave_light(offset,z)
-	if screen=="world" and data.me!=null and data.me.hp>0:
+	if screen=="world" and data.me!=null and data.me.hp>0 and not underground(int(data.me.pos)):
 		var pos=positions.get(int(data.id),point(data.me.pos))*z+offset
 		pos.y-=30*z+8+sin(elapsed*3)*3
 		if zoom>0.8:FX.caption(self,data.me,pos)
@@ -698,25 +696,106 @@ func draw_atlas():
 		for person in data.get("folk",[]):
 			if not person.get("alive",true):continue
 			var pos=int(person.pos)
+			if underground(pos):continue
 			var origin=Vector2(((pos%64)/8)*192+8,((pos/64)/8)*192+40)
 			draw_string(font,origin,str(person.name),0,-1,14,Color("ffcf79ee" if person.name==data.me.name else "d7f0c4ee"))
 
-func draw_ground(near):
-	for i in 4096:
-		var k=int(data.tiles[i])
-		if k<14:continue
-		var p=point(i)
-		if not near.has_point(p):continue
-		var col=Color("2a2e34") if k==14 else Color("1a4254") if k==18 else Color("4a4034")
-		draw_rect(Rect2(p-Vector2(14,14),Vector2(28,28)),col)
-		if k==15 or k==16:
-			draw_circle(p+Vector2((i%5)-2,(i*3)%5-2),2,Color("5a4c3c"))
-		elif k==14:
-			draw_circle(p+Vector2((i%7)-3,(i%5)-2),4,Color("3a4048"))
+func underground(i):
+	if i<0 or i>=4096:return false
+	var tile=int(data.tiles[i])
+	return tile>=14 and tile<=19
 
-func draw_bursts():
+func inside_view():
+	return screen=="world" and follow and data.get("me")!=null and data.get("id")!=null and data.me.hp>0 and underground(int(data.me.pos))
+
+var cave_shade:GradientTexture2D
+
+func draw_interior(offset,z):
+	draw_set_transform(Vector2.ZERO)
+	draw_rect(Rect2(0,0,1280,720),Color("060911"))
+	draw_set_transform(offset,0,Vector2(z,z))
+	var here=int(data.me.pos)
+	var center=positions.get(int(data.id),point(here))
+	var things=[]
+	for row in range(maxi(0,here/64-9),mini(64,here/64+10)):
+		for col in range(maxi(0,here%64-9),mini(64,here%64+10)):
+			var i=row*64+col
+			if not underground(i):continue
+			var p=point(i)
+			var k=int(data.tiles[i])
+			var seed_id=(i*37+row*11)%17
+			var rect=Rect2(p-Vector2(12,12),Vector2(24,24))
+			if k==14:
+				draw_rect(rect,Color("121a29"))
+				if i+64<4096 and int(data.tiles[i+64]) in [15,16,17,18,19]:
+					for j in 4:
+						var foot=p+Vector2(j*6-12,12)
+						var height=12+(seed_id+j*7)%9
+						draw_rect(Rect2(foot-Vector2(0,height),Vector2(6,height)),Color("34445b").darkened(0.08*((seed_id+j)%4)))
+						draw_rect(Rect2(foot-Vector2(0,height),Vector2(6,2)),Color("58718a"))
+						draw_line(foot-Vector2(0,height),foot,Color("202940"),1)
+					if seed_id%3==0:things.append([p.y,p+Vector2(0,11),"crystal",0.72])
+				continue
+			draw_rect(rect,Color("414052").darkened(seed_id*0.005))
+			for j in 3:
+				var q=p+Vector2((seed_id*5+j*9)%21-10,(seed_id+j*7)%19-9)
+				draw_rect(Rect2(q,Vector2(2+j,1)),Color("635e6a") if j==1 else Color("302f40"))
+			for delta in [-1,1,-64,64]:
+				if not underground(i+delta) or int(data.tiles[i+delta])==14:
+					var edge=Vector2(sign(delta),0) if abs(delta)==1 else Vector2(0,sign(delta))
+					draw_line(p+edge*10-edge.orthogonal()*12,p+edge*10+edge.orthogonal()*12,Color("141b2b99"),4)
+			if k==16:
+				draw_rect(rect,Color("f8cc7533"))
+				if i==972:draw_string(ThemeDB.fallback_font,p+Vector2(0,11),"Saída",0,-1,10,GOLD)
+			elif k in [17,18,19]:
+				var tint=Color("ffc774") if k==17 else Color("46d7ec") if k==18 else Color("69ffbc")
+				for j in 4:draw_circle(p+Vector2(0,-6),9+j*5,Color(tint,0.045+0.012*sin(elapsed*3+i)))
+				things.append([p.y,p+Vector2(0,9),{17:"ore",18:"pool",19:"glowshroom"}[k],0.88])
+				if k==19:
+					for j in 4:
+						var u=fposmod(elapsed*0.37+j*0.25,1)
+						draw_circle(p+Vector2(sin(i+j+u*4)*9,-u*26),1,Color(tint,sin(u*PI)))
+	for i in data.people.size():
+		var cell=int(data.people[i][0])
+		if data.people[i][2] and underground(cell):
+			var p=positions.get(i,point(cell))
+			things.append([p.y,p,"",i])
+	things.sort_custom(func(a,b):return a[0]<b[0])
+	for obj in things:
+		var p=obj[1]
+		if obj[2]=="":
+			var id=int(obj[3])
+			FX.person(self,p,id,p.distance_to(point(int(data.people[id][0])))>1)
+		else:
+			sprite(obj[2],p,obj[3])
+			if obj[2]=="pool":
+				var u=fposmod(elapsed*0.72+p.x,1)
+				draw_arc(p-Vector2(0,8),2+7*u,0,PI,12,Color(0.55,0.94,1,1-u),1)
+	draw_bursts(true)
+	draw_set_transform(Vector2.ZERO)
+	if cave_shade==null:
+		cave_shade=GradientTexture2D.new()
+		cave_shade.width=512
+		cave_shade.height=512
+		cave_shade.fill=GradientTexture2D.FILL_RADIAL
+		cave_shade.fill_from=Vector2(0.5,0.5)
+		cave_shade.fill_to=Vector2(1,0.5)
+		var grad=Gradient.new()
+		grad.offsets=PackedFloat32Array([0,0.25,0.58,0.86,1])
+		grad.colors=PackedColorArray([Color("ffb25328"),Color("ffbc630e"),Color("09112c4a"),Color("060911da"),Color("060911")])
+		cave_shade.gradient=grad
+	var radius=(177+sin(elapsed*4)*2+sin(elapsed*9))*z
+	var light=center*z+offset-Vector2(0,10*z)
+	var area=Rect2(light-Vector2.ONE*radius,Vector2.ONE*radius*2)
+	draw_texture_rect(cave_shade,area,false)
+	for part in [Rect2(-30000,-30000,60000,30000+area.position.y),Rect2(-30000,area.end.y,60000,30000-area.end.y),Rect2(-30000,area.position.y,30000+area.position.x,area.size.y),Rect2(area.end.x,area.position.y,30000-area.end.x,area.size.y)]:
+		draw_rect(part,Color("060911"))
+	if z>0.8:FX.caption(self,data.me,light-Vector2(0,20*z+8))
+
+func draw_bursts(inside=false):
 	var origin=(Vector2(640,360)-cam*zoom).round()
 	for b in bursts:
+		if (b.kind=="mine")!=inside:continue
 		var age=clampf((elapsed-b.t)/1.2,0,1)
 		var p=b.pos
 		if b.kind=="fell":
@@ -756,21 +835,14 @@ func draw_bursts():
 				draw_rect(Rect2(dust,Vector2(2,2)),Color("e0cc96"))
 	bursts=bursts.filter(func(b):return elapsed-b.t<1.35)
 
-func draw_cave_light(offset,z):
-	if data.get("me")==null:return
-	var tile=int(data.tiles[int(data.me.pos)])
-	if tile<14:return
-	var pos=positions.get(int(data.id),point(data.me.pos))*z+offset
-	draw_rect(Rect2(0,0,1280,720),Color(0.02,0.02,0.04,0.55))
-	draw_circle(pos+Vector2(0,-10*z),78*z,Color(1.0,0.82,0.45,0.10))
-	draw_circle(pos+Vector2(0,-10*z),42*z,Color(1.0,0.88,0.55,0.08))
-
 func map_view():
 	follow=false
 	cam=Vector2(768,768)
 	zoom=0.39
 
 func recenter():
+	if data.get("me")!=null and underground(int(data.me.pos)):
+		cam=positions.get(int(data.id),point(int(data.me.pos)))
 	follow=true
 	zoom=2.35
 
@@ -973,6 +1045,7 @@ func close_inspect():
 	if screen=="world":build()
 
 func inspect_click(screen):
+	if inside_view():return
 	var hit=pick_building(world_from_screen(screen))
 	if hit==null:
 		if inspect_pos>=0:close_inspect()

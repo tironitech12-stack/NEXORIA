@@ -102,7 +102,7 @@ impl Person {
                 4 => counts[id].stone = counts[id].stone.saturating_add(1),
                 5 => counts[id].fiber = counts[id].fiber.saturating_add(1),
                 6 | 9..=13 => counts[id].homes = counts[id].homes.saturating_add(1),
-                14..=19 => counts[id].cave = counts[id].cave.saturating_add(1),
+                16 => counts[id].cave = counts[id].cave.saturating_add(1),
                 _ => {}
             }
         }

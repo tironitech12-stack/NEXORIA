@@ -71,6 +71,59 @@ pub fn present(tiles: &[u8]) -> bool {
 }
 
 impl Land {
+    fn expand_cave(&mut self) {
+        // Each gallery can be added independently without rebuilding depleted veins.
+        let claims = self.holds();
+        for (left, right, gate, y, pond, vein) in [(2, 8, 8, 9, 4, 6), (17, 24, 17, 11, 22, 19)] {
+            if self.tiles[y * 64 + gate] != WALL {
+                continue;
+            }
+            let occupied = |q: usize| {
+                let (x, row) = (q % 64, q / 64);
+                (left..=right).contains(&x) && (5..=14).contains(&row)
+            };
+            if claims.iter().any(|&(q, _)| occupied(q))
+                || self
+                    .people
+                    .iter()
+                    .any(|a| occupied(a.pos) || a.life.plot.is_some_and(occupied))
+                || self
+                    .tiles
+                    .iter()
+                    .enumerate()
+                    .any(|(i, k)| occupied(i) && matches!(k, 1 | 6..=13))
+            {
+                continue;
+            }
+            for row in 5..=14 {
+                for x in left..=right {
+                    let edge = x == left || x == right || row == 5 || row == 14;
+                    let corner = (x == left + 1 || x == right - 1) && (row == 6 || row == 13);
+                    put(
+                        &mut self.tiles,
+                        x,
+                        row,
+                        if edge || corner { WALL } else { FLOOR },
+                    );
+                }
+            }
+            for row in y..=y + 1 {
+                put(&mut self.tiles, gate, row, FLOOR);
+            }
+            for (x, row, k) in [
+                (pond, 7, POOL),
+                (pond, 8, POOL),
+                (pond, 12, ORE),
+                (vein, 7, ORE),
+                (vein, 12, SHROOM),
+                (pond, 10, WALL),
+                (vein, 9, SHROOM),
+            ] {
+                put(&mut self.tiles, x, row, k);
+            }
+        }
+    }
+
     pub fn restore(&mut self) {
         if self.tiles.len() != 4096 {
             return;
@@ -78,6 +131,7 @@ impl Land {
         if !present(&self.tiles) {
             carve(&mut self.tiles);
         }
+        self.expand_cave();
         if self.animal_kinds.len() != self.animals.len() {
             self.animal_kinds = self
                 .animals
@@ -292,6 +346,18 @@ mod tests {
         assert!(route(start, &w.tiles, |q| q == MOUTH_POS).is_some());
         assert!(route(MOUTH_POS, &w.tiles, |q| w.tiles[q] == ORE).is_some());
         assert!(route(start, &w.tiles, |q| w.tiles[q] == WALL).is_none());
+    }
+    #[test]
+    fn galleries_are_reachable_and_stay_depleted() {
+        let mut w = Land::new(518, false);
+        for x in [4, 22] {
+            let target = 12 * 64 + x;
+            assert_eq!(w.tiles[target], ORE);
+            assert!(route(MOUTH_POS, &w.tiles, |q| q == target).is_some());
+            w.tiles[target] = FLOOR;
+            w.restore();
+            assert_eq!(w.tiles[target], FLOOR);
+        }
     }
     #[test]
     fn cave_ore_is_finite() {
