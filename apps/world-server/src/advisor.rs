@@ -1,0 +1,227 @@
+use super::*;
+use serde_json::Value;
+use std::{
+    io::Write,
+    process::{Command, Stdio},
+};
+pub struct Advisor {
+    pub models: Vec<String>,
+    pub status: String,
+    owner: Option<String>,
+    tx: mpsc::SyncSender<Value>,
+    rx: mpsc::Receiver<(Value, Value)>,
+    next: Instant,
+    chat_pending: Option<(String, usize)>,
+}
+impl Advisor {
+    pub fn new() -> Self {
+        let owner = std::env::var("NEXORIA_OWNER")
+            .ok()
+            .filter(|_| std::env::var_os("OPENAI_API_KEY").is_some());
+        Self::worker(owner, None)
+    }
+    pub fn can_connect(&self, key: &str) -> bool {
+        self.owner.as_deref().is_none_or(|v| v == key)
+    }
+    pub fn session(owner: String, token: String) -> Self {
+        Self::worker(Some(owner), Some(token))
+    }
+    fn worker(owner: Option<String>, token: Option<String>) -> Self {
+        let (tx, jobs) = mpsc::sync_channel::<Value>(1);
+        let (out, rx) = mpsc::channel();
+        let mut status = "IA local".to_string();
+        if owner.is_some() {
+            status = "Consultando modelos…".into();
+            thread::spawn(move || {
+                while let Ok(task) = jobs.recv() {
+                    let answer = call(&task, token.as_deref()).unwrap_or(Value::Null);
+                    if out.send((task, answer)).is_err() {
+                        break;
+                    }
+                }
+            });
+            let _ = tx.send(json!({}));
+        }
+        Self {
+            models: vec![],
+            owner,
+            tx,
+            rx,
+            next: Instant::now(),
+            chat_pending: None,
+            status,
+        }
+    }
+    pub fn allowed(&self, key: &str) -> bool {
+        self.owner.as_deref() == Some(key)
+    }
+    pub fn pending(&self) -> bool {
+        self.chat_pending.is_some()
+    }
+    pub fn chat(&mut self, a: &Person, text: &str) {
+        if a.model.is_empty() || !self.models.contains(&a.model) {
+            return;
+        }
+        if self.chat_pending.is_some() {
+            self.status = "Consulta em andamento · resposta local".into();
+            return;
+        }
+        let Some(entry) = a.chat.front() else { return };
+        let task = json!({"chat":text,"model":a.model,"personalidade":a.prompt,"nome":a.name,"atividade":a.action,"motivo":a.life.cause,"saúde":a.hp,"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"frutas":a.bag[0],"madeira":a.bag[1],"fibras":a.bag[2],"pedras":a.stone,"itens":a.goods,"faca":a.knife,"machado":a.axe,"ferramentas":a.tools,"cabana":a.home.is_some(),"assoalho":a.floor,"memórias":a.log.iter().take(4).collect::<Vec<_>>(),"histórico":a.chat.iter().skip(1).take(2).collect::<Vec<_>>()});
+        if self.tx.try_send(task).is_ok() {
+            self.chat_pending = Some((entry.clone(), a.born));
+            self.status = format!("{} respondendo…", a.model);
+        } else {
+            self.status = "Fila ocupada · resposta local".into()
+        }
+    }
+    pub fn update(&mut self, w: &mut Land, accounts: &BTreeMap<String, usize>) {
+        let Some(key) = &self.owner else { return };
+        let id = accounts.get(key).copied();
+        while let Ok((task, result)) = self.rx.try_recv() {
+            if task.get("chat").is_some() {
+                let Some((entry, born)) = self.chat_pending.take() else {
+                    continue;
+                };
+                let Some(i) = id else { continue };
+                let a = &mut w.people[i];
+                if a.hp <= 0
+                    || a.born != born
+                    || task["model"] != a.model
+                    || task["personalidade"] != a.prompt
+                {
+                    self.status = "Resposta descartada · perfil alterado".into();
+                    continue;
+                }
+                if let Some(answer) = result.as_str().filter(|v| !v.trim().is_empty()) {
+                    if let Some(line) = a.chat.iter_mut().find(|l| **l == entry) {
+                        let question = entry.split_once('\n').map(|v| v.0).unwrap_or("");
+                        *line = format!(
+                            "{question}\n{}  ·  {}  ·  {}",
+                            a.name,
+                            a.model,
+                            answer.chars().take(700).collect::<String>()
+                        );
+                        self.status = format!("{} respondeu", a.model);
+                    }
+                } else {
+                    self.status = format!("{} · resposta local", failure(&result));
+                }
+                continue;
+            }
+            if task.get("model").is_none() {
+                if !result.is_array() {
+                    self.status = failure(&result).into();
+                    continue;
+                }
+                self.models = serde_json::from_value(result).unwrap_or_default();
+                self.status = if self.models.is_empty() {
+                    "Sem modelos disponíveis · IA local"
+                } else {
+                    "Modelos disponíveis"
+                }
+                .into();
+            } else if let Some(i) = id
+                && task["model"] == w.people[i].model
+                && task["personalidade"] == w.people[i].prompt
+            {
+                let a = &mut w.people[i];
+                if let Some(goal @ ("explorar" | "minerar" | "caçar" | "madeira")) = result.as_str()
+                {
+                    if a.hp > 0 && w.tick >= a.until {
+                        a.focus = goal.into();
+                        a.until = w.tick + 90;
+                    }
+                    self.status = format!("Sugestão · {goal}");
+                } else {
+                    self.status = format!("{} · IA local", failure(&result))
+                }
+            }
+        }
+        if let Some(i) = id
+            && self.chat_pending.is_none()
+            && Instant::now() >= self.next
+        {
+            let a = &w.people[i];
+            if a.hp > 0 && self.models.contains(&a.model) && a.until <= w.tick {
+                let task = json!({"model":a.model,"personalidade":a.prompt,"perfil":a.profile,"curiosidade":a.traits[3],"cautela":a.traits[4],"estoque":a.traits[5],"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"madeira":a.bag[1],"itens":a.goods,"ferramentas":a.tools});
+                let _ = self.tx.try_send(task);
+                self.next = Instant::now() + Duration::from_secs(120);
+            }
+        }
+    }
+}
+fn call(task: &Value, token: Option<&str>) -> Option<Value> {
+    let mut cmd = Command::new(if cfg!(windows) { "python" } else { "python3" });
+    if let Some(t) = token {
+        cmd.env("OPENAI_API_KEY", t);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    let mut child = cmd
+        .arg("scripts/advisor.py")
+        .env_remove("NEXORIA_OWNER")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    child
+        .stdin
+        .take()?
+        .write_all(task.to_string().as_bytes())
+        .ok()?;
+    serde_json::from_slice(&child.wait_with_output().ok()?.stdout).ok()
+}
+
+fn failure(v: &Value) -> &'static str {
+    match v["http"].as_u64() {
+        Some(401) => "Chave recusada (401)",
+        Some(403) => "Acesso negado (403)",
+        Some(429) => "Limite ou saldo da API (429)",
+        Some(400 | 404) => "Modelo incompatível ou indisponível",
+        _ => "Falha de conexão ou de resposta",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn model_chat_and_fallback() {
+        let mut world = Land::new(518, false);
+        world.add("Ana", 0, 0);
+        world.people[0].model = "gpt-4.1".into();
+        let accounts = BTreeMap::from([("owner".into(), 0)]);
+        let (tx, jobs) = mpsc::sync_channel(1);
+        let (out, rx) = mpsc::channel();
+        let mut advisor = Advisor {
+            models: vec!["gpt-4.1".into()],
+            status: String::new(),
+            owner: Some("owner".into()),
+            tx,
+            rx,
+            next: Instant::now() + Duration::from_secs(90),
+            chat_pending: None,
+        };
+        for (result, source) in [
+            (json!("Resposta de teste"), "gpt-4.1"),
+            (json!({"http":429}), "IA local"),
+        ] {
+            let a = &mut world.people[0];
+            a.talk("Como está?", 1);
+            advisor.chat(a, "Como está?");
+            let task = jobs.try_recv().unwrap();
+            assert_eq!(task["model"], "gpt-4.1");
+            world.step();
+            out.send((task, result)).unwrap();
+            advisor.update(&mut world, &accounts);
+            assert!(world.people[0].chat[0].contains(source));
+            assert!(!advisor.pending());
+        }
+        assert!(advisor.status.contains("429"));
+    }
+}

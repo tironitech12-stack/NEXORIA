@@ -1,0 +1,12 @@
+target/
+*.sqlite*
+.godot/
+*.exe
+llvm-mingw*/
+tool.zip
+*.log
+__pycache__/
+.env*
+
+
+save-path.local

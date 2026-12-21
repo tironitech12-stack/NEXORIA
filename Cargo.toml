@@ -1,0 +1,5 @@
+[workspace]
+members=["apps/world-server"]
+resolver="2"
+[profile.dev]
+debug=0

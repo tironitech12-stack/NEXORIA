@@ -1,0 +1,108 @@
+extends Window
+const NAMES=["Força","Resistência","Destreza","Inteligência","Criatividade","Ambição","Coragem","Empatia","Sociabilidade","Agressividade","Memória","Atenção"]
+const EFFECT=["Tempo de construção e coleta","Consumo de energia","Precisão na fabricação","Tempo dos experimentos","Sucesso das amarras","Interesse por mineração","Controle do medo","Disposição para ensinar","Trocas de conhecimento","Preferência pela caça","Locais recentes lembrados","Alcance da percepção"]
+const VALUES=["Segurança","Liberdade","Riqueza","Solidariedade"]
+const GOALS=["Cultivar alimentos","Explorar o vale","Investigar minerais","Aprender a caçar"]
+var points=[]
+var counters=[]
+var total:Label
+var confirm=Button.new()
+var game
+var belief=LineEdit.new()
+var value=OptionButton.new()
+var goal=OptionButton.new()
+
+func place(c,x,y,w,h=34):
+	c.position=Vector2(x,y)
+	c.size=Vector2(w,h)
+	add_child(c)
+	return c
+
+func caption(s,x,y,w=245,color="fff3de",sz=16):
+	var l=Label.new()
+	l.text=s
+	l.add_theme_color_override("font_color",Color(color))
+	l.add_theme_font_size_override("font_size",sz)
+	return place(l,x,y,w)
+
+func open(c):
+	game=c
+	points=c.identity.points.duplicate()
+	title="Atributos e objetivos"
+	size=Vector2i(850,608)
+	transient=true
+	exclusive=true
+	close_requested.connect(queue_free)
+	c.add_child(self)
+	var bg=ColorRect.new()
+	bg.color=Color("102622")
+	place(bg,0,0,850,608)
+	caption("O que move seu habitante?",26,13,450,"fff3de",24)
+	total=caption("",568,13,265,"ffcf79",18)
+	for i in 12:
+		var x=26+410*int(i/6)
+		var y=58+(i%6)*56
+		caption(NAMES[i],x,y)
+		caption(EFFECT[i],x,y+21,260,"b2d6be",13)
+		for sign in [-1,1]:
+			var b=place(Button.new(),x+300+sign*49,y+7,38)
+			b.text="+" if sign==1 else "−"
+			b.pressed.connect(adjust.bind(i,sign))
+		counters.append(caption("",x+313,y+7,30,"ffcf79",18))
+	for s in VALUES:value.add_item(s)
+	for s in GOALS:goal.add_item(s)
+	caption("Valor principal",26,395)
+	caption("Objetivo inicial",436,395)
+	place(value,26,428,380,38)
+	place(goal,436,428,380,38)
+	value.select(c.identity.value)
+	goal.select(c.identity.goal)
+	belief.max_length=120
+	belief.text=c.identity.belief
+	belief.placeholder_text="Crença pessoal, por exemplo: compartilhar o alimento fortalece o grupo."
+	place(belief,26,480,790,40)
+	place(confirm,600,539,216,44)
+	confirm.text="Aplicar atributos"
+	confirm.pressed.connect(save)
+	caption("De 0 a 5 por atributo. Redistribua os pontos como preferir.",26,543,555,"b2d6be")
+	adjust(0,0)
+	popup_centered()
+
+func adjust(i,n):
+	points[i]=clampi(points[i]+n,0,5)
+	var spent=0
+	for j in points.size():
+		spent+=points[j]
+		counters[j].text=str(points[j])
+	total.text="%d / 30 pontos usados"%spent
+	confirm.disabled=spent>30
+
+func save():
+	if confirm.disabled:return
+	game.identity={"points":points.duplicate(),"value":value.selected,"goal":goal.selected,"belief":belief.text}
+	queue_free()
+
+static func describe(a):
+	var l=a.life
+	var id=l.identity
+	var s="Objetivo  ·  "+GOALS[int(id.goal)]+"\nValor  ·  "+VALUES[int(id.value)]+"\n"+id.belief
+	s+="\n\nCorpo   ·   %d cm   ·   %d anos\nSono %d%%   ·   Higiene %d%%\nTemperatura %.1f °C   ·   Dor %d%%\nDigestão %d min   ·   Excreção %d%%\nImunidade %d%%   ·   %s"%[l.height,l.age,l.sleep,l.hygiene,l.temperature/10.0,l.pain,l.digestion*4,l.waste,l.immunity,"Infecção" if a.sick else ("Ferimento" if l.wound else "Sem ferimentos")]
+	s+="\n\nEmoções\nMedo %d   ·   Alegria %d\nEstresse %d   ·   Confiança %d\nFrustração %d"%[l.fear,l.joy,l.stress,l.confidence,l.frustration]
+	s+="\n\nAtributos de nascimento"
+	for i in 12:s+="\n%s   %d / 5"%[NAMES[i],id.points[i]]
+	return s
+
+static func knowledge(a):
+	var s="\n\nPrática bem-sucedida"
+	for k in a.life.skills:s+="\n%s   ·   %d vezes"%[k,a.life.skills[k]]
+	if a.life.teacher!=null:s+="\nAmarras ensinadas por "+a.life.teacher
+	if a.life.cultivated:s+="\nCultivo observado no abrigo"
+	if a.life.specialty!="":s+="\nEspecialidade praticada · "+a.life.specialty
+	return s
+
+static func memories(a):
+	var s="Experiências marcantes\n"
+	for e in a.life.milestones:
+		var t=int(e[0])
+		s+="\nD%d  %02d:%02d    ·    (%d, %d)\n%s\n"%[1+t/1440,t/60%24,t%60,int(e[1])%64,int(e[1])/64,e[2]]
+	return s

@@ -1,0 +1,815 @@
+mod economy;
+use economy::trade;
+mod actions;
+mod cognition;
+mod conversation;
+pub mod life;
+mod navigation;
+use bevy_ecs::prelude::*;
+use navigation::*;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, VecDeque};
+#[derive(Serialize, Deserialize, Default, Debug)]
+pub struct Person {
+    #[serde(default)]
+    pub life: life::Life,
+    pub name: String,
+    pub pos: usize,
+    pub look: usize,
+    pub profile: usize,
+    pub hp: i32,
+    pub hunger: i32,
+    pub thirst: i32,
+    pub energy: i32,
+    pub bag: [u8; 3],
+    pub skill: bool,
+    pub home: Option<usize>,
+    pub action: String,
+    pub log: VecDeque<String>,
+    pub chat: VecDeque<String>,
+    pub ties: BTreeMap<String, u32>,
+    pub born: usize,
+    pub sick: bool,
+    #[serde(default)]
+    pub stone: u8,
+    #[serde(default)]
+    pub goods: BTreeMap<String, u32>,
+    #[serde(default)]
+    pub tools: Vec<String>,
+    #[serde(default)]
+    pub traits: [u8; 6],
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub prompt: String,
+    #[serde(default)]
+    pub focus: String,
+    #[serde(default)]
+    pub until: usize,
+    #[serde(default)]
+    pub target: Option<usize>,
+    #[serde(default)]
+    pub prey: Option<usize>,
+    #[serde(default)]
+    pub recent: VecDeque<usize>,
+    #[serde(default)]
+    pub visits: Vec<u16>,
+    #[serde(default)]
+    visit_at: Option<usize>,
+    #[serde(default)]
+    pub knife: bool,
+    #[serde(default)]
+    pub axe: bool,
+    #[serde(default)]
+    pub floor: bool,
+    #[serde(default)]
+    pub duration: u8,
+    wait: u8,
+    hint: usize,
+    tries: u8,
+}
+#[derive(Resource, Serialize, Deserialize)]
+pub struct Land {
+    pub tick: usize,
+    pub tiles: Vec<u8>,
+    pub people: Vec<Person>,
+    pub animals: Vec<usize>,
+    pub seed: u32,
+}
+impl Land {
+    pub fn new(seed: u32, demo: bool) -> Self {
+        let mut n = seed;
+        let mut tiles = vec![];
+        for p in 0..4096 {
+            let (x, y) = ((p % 64) as f64, (p / 64) as f64);
+            let d = (x - 35. - 6. * (y / 6.).sin() - 2. * (y / 3.7).cos()).abs();
+            n = n.wrapping_mul(1664525).wrapping_add(1013904223);
+            let r = n >> 24;
+            let forest = (x / 3.).sin() + (y / 4.).cos();
+            tiles.push(if d < 2.6 {
+                1
+            } else if d < 3.5 {
+                0
+            } else if r < 12 {
+                2
+            } else if r < 21 {
+                4
+            } else if r < 31 {
+                5
+            } else if r < if forest > 0.4 { 107 } else { 48 } {
+                3
+            } else {
+                0
+            });
+        }
+        let mut w = Land {
+            tick: 0,
+            tiles,
+            people: vec![],
+            animals: vec![1427, 1943, 2326, 2130, 1753, 2457, 1680],
+            seed,
+        };
+        if demo {
+            for (i, name) in [
+                "Iara", "Luan", "Cora", "Tomé", "Sol", "Nilo", "Bia", "Yuri", "Mira", "Kai", "Lia",
+                "Raul",
+            ]
+            .iter()
+            .enumerate()
+            {
+                w.add(name, i % 3, i % 4);
+            }
+        }
+        w
+    }
+    pub fn add(&mut self, name: &str, profile: usize, look: usize) {
+        let i = self.people.len();
+        let mut a = Person {
+            name: name.into(),
+            profile,
+            look,
+            pos: 32 * 64 + 22 + i % 4 + 64 * (i / 4 % 3),
+            hp: 100,
+            energy: 95,
+            hunger: 48,
+            thirst: 58,
+            born: self.tick,
+            action: "Observando a margem".into(),
+            ..Default::default()
+        };
+        a.life.born(name, self.tick);
+        a.note(self.tick, "Cheguei ao vale.");
+        self.people.push(a)
+    }
+    pub fn step(&mut self) {
+        self.tick += 1;
+        let t = self.tick;
+        while self.animals.len() < 25 {
+            self.animals.push(4096)
+        }
+        for (i, p) in self.animals.iter_mut().enumerate() {
+            if *p == 4096 {
+                if (t + i).is_multiple_of(43) {
+                    let q = (t * 71 + i * 193 + self.seed as usize) % 4096;
+                    if self.tiles[q] == 0 && self.people.iter().all(|a| distance(q, a.pos) > 6) {
+                        *p = q
+                    }
+                }
+                continue;
+            }
+            if (t + i).is_multiple_of(4) {
+                let choices: Vec<_> = adjacent(*p).filter(|q| self.tiles[*q] != 1).collect();
+                if !choices.is_empty() {
+                    *p = choices[((t * 71 + i * 17) ^ (t / 8)) % choices.len()]
+                }
+            }
+        }
+        for i in 0..self.people.len() {
+            let (before, rest) = self.people.split_at_mut(i);
+            let a = &mut rest[0];
+            if a.hp <= 0 {
+                continue;
+            }
+            if let Some(due) = a.life.garden
+                && due <= t
+            {
+                if let Some(q) = a.life.plot
+                    && self.tiles[q] == 7
+                {
+                    self.tiles[q] = 8;
+                    a.life.cultivated = true;
+                    a.note(t, "Colheita disponível perto do abrigo.")
+                }
+                a.life.garden = None;
+            }
+            cognition::observe(a, &self.tiles);
+            a.think(t, &mut self.tiles, &mut self.animals);
+            a.life.cause = cognition::motive(a);
+            if a.hp <= 0 {
+                continue;
+            }
+            let pos = a.pos;
+            for b in before
+                .iter_mut()
+                .filter(|b| b.hp > 0 && distance(pos, b.pos) <= 2)
+            {
+                if !a.ties.contains_key(&b.name) {
+                    a.note(t, &format!("Conheci {}.", b.name));
+                    b.note(t, &format!("Conheci {}.", a.name));
+                    a.ties.insert(b.name.clone(), 1);
+                    b.ties.insert(a.name.clone(), 1);
+                }
+                cognition::contact(a, b, t);
+                cognition::contact(b, a, t);
+                if t.is_multiple_of(3) {
+                    trade(a, b, t);
+                    trade(b, a, t);
+                }
+            }
+        }
+    }
+}
+const RECIPES: [(&str, u8, u8, u8); 3] =
+    [("Picareta", 0, 1, 2), ("Lança", 0, 1, 1), ("Arco", 2, 2, 0)];
+impl Person {
+    fn note(&mut self, t: usize, msg: &str) {
+        self.life.record(t, self.pos, msg);
+        self.log.push_front(format!(
+            "D{} · {:02}:{:02}   {msg}",
+            t / 1440 + 1,
+            t / 60 % 24,
+            t % 60
+        ));
+        self.log.truncate(150)
+    }
+    #[cfg(test)]
+    fn live(&mut self, t: usize, m: &mut [u8], wolf: usize) {
+        cognition::observe(self, m);
+        self.think(t, m, &mut [wolf]);
+    }
+    fn think(&mut self, t: usize, m: &mut [u8], animals: &mut [usize]) {
+        let wolf = animals[0];
+        life::physiology(self, t);
+        if self.hp <= 0 {
+            self.action = if self.sick {
+                "Doença"
+            } else if self.thirst == 100 {
+                "Desidratação"
+            } else if self.hunger == 100 {
+                "Inanição"
+            } else {
+                "Velhice"
+            }
+            .into();
+            self.note(t, &format!("Fim da vida · {}", self.action));
+            return;
+        }
+        self.touch_visit();
+        let p = self.pos;
+        if distance(p, wolf)
+            < 3 + self.traits[4] as usize
+                + if self.prompt.to_lowercase().contains("cautel") {
+                    2
+                } else {
+                    0
+                }
+        {
+            self.life.danger = Some(wolf);
+            self.target = None;
+            self.life.fear = 95 - self.life.identity.points[6] * 10;
+            self.wait = 0;
+            self.duration = 0;
+            self.action = "Fugindo do lobo".into();
+            if let Some(q) = adjacent(p)
+                .filter(|&q| m[q] != 1)
+                .max_by_key(|&q| distance(q, wolf))
+            {
+                self.pos = q
+            }
+            if distance(p, wolf) == 0 {
+                self.life.wound = t;
+                self.life.pain = 55;
+                self.hp = (self.hp - 10).max(1);
+                self.note(t, "Mordida de lobo.")
+            }
+            return;
+        }
+        if self.wait > 0 {
+            self.progress(t, m, animals);
+            return;
+        }
+        if self.thirst >= 55 || (self.hint > t && self.thirst >= 25) {
+            self.seek(t, m, 1, "Indo ao rio", "Bebendo água", 5)
+        } else if self.hunger >= 50 && self.goods.get("Carne").copied().unwrap_or(0) > 0 {
+            self.start("Preparando caça", 6)
+        } else if self.hunger >= 50 && self.bag[0] > 0 {
+            self.start("Comendo fruta", 5)
+        } else if self.life.waste >= 60 {
+            self.start("Buscando privacidade", 6)
+        } else if self.life.hygiene < 25 || (self.life.wound > 0 && self.life.hygiene < 50) {
+            self.seek(t, m, 1, "Indo se lavar", "Lavando-se", 8)
+        } else if self.energy < 18
+            || self.life.sleep > 85
+            || (self.life.temperature < 362 && self.energy < 55)
+        {
+            if let Some(h) = self.home
+                && h != p
+                && let Some(q) = route(p, m, |q| q == h)
+            {
+                self.pos = q;
+                self.action = "Voltando ao abrigo".into()
+            } else {
+                self.start(
+                    "Descansando",
+                    if self.floor {
+                        9
+                    } else if self.home.is_some() {
+                        12
+                    } else {
+                        24
+                    },
+                )
+            }
+        } else if self.hunger >= 50 || (self.profile == 1 && self.bag[0] == 0) {
+            self.seek(t, m, 2, "Procurando frutos", "Coletando", 5)
+        } else if self.home.is_none() {
+            if self.profile == 2 && self.bag[2] == 0 {
+                self.seek(t, m, 5, "Buscando fibras", "Coletando", 6)
+            } else if self.bag[1] < if self.skill { 2 } else { 1 } {
+                self.seek(t, m, 3, "Buscando madeira", "Coletando", 7)
+            } else if self.bag[2] == 0 {
+                self.seek(t, m, 5, "Buscando fibras", "Coletando", 6)
+            } else if !self.skill {
+                self.start("Testando amarras", 14)
+            } else {
+                self.seek(t, m, 0, "Buscando clareira", "Erguendo abrigo", 24)
+            }
+        } else if !self.knife {
+            if self.stone < 2 {
+                self.seek(t, m, 4, "Buscando pedras", "Coletando", 8)
+            } else {
+                self.start("Lascando pedras", 18)
+            }
+        } else if !self.axe {
+            if self.stone == 0 {
+                self.seek(t, m, 4, "Buscando pedras", "Coletando", 8)
+            } else if self.bag[1] == 0 {
+                self.seek(t, m, 3, "Buscando madeira", "Coletando", 7)
+            } else if self.bag[2] == 0 {
+                self.seek(t, m, 5, "Buscando fibras", "Coletando", 3)
+            } else {
+                self.start("Encaixando lâmina", 20)
+            }
+        } else if (!self.has("Picareta") || !self.has("Lança"))
+            && self.goods.get("Cabo").copied().unwrap_or(0) == 0
+            && self.goods.get("Tábua").copied().unwrap_or(0) > 0
+        {
+            self.start("Talhando cabos", 8)
+        } else if self.goods.get("Tábua").copied().unwrap_or(0) < 2
+            && (!self.floor || !self.has("Lança") || self.focus == "madeira" && t < self.until)
+        {
+            if self.bag[1] > 0 {
+                self.start("Desdobrando tora", 12)
+            } else {
+                self.seek(t, m, 3, "Buscando madeira", "Coletando", 4)
+            }
+        } else if !self.floor
+            && let Some(h) = self.home
+            && let Some(q) = route(p, m, |q| q == h)
+        {
+            if q == p {
+                self.start("Instalando assoalho", 18)
+            } else {
+                self.action = "Levando tábuas ao abrigo".into();
+                self.pos = q
+            }
+        } else if t < self.until && self.focus == "madeira" && self.bag[1] < 7 {
+            self.seek(t, m, 3, "Buscando madeira", "Coletando", 4)
+        } else if t < self.until && self.focus == "explorar" {
+            self.explore(m, t)
+        } else if let Some(&(tool, w, f, k)) = RECIPES.iter().find(|r| !self.has(r.0)) {
+            if self.stone < k {
+                self.seek(t, m, 4, "Buscando pedras", "Coletando", 7)
+            } else if self.bag[1] < w {
+                self.seek(t, m, 3, "Buscando madeira", "Coletando", 4)
+            } else if self.bag[2] < f {
+                self.seek(t, m, 5, "Buscando fibras", "Coletando", 3)
+            } else {
+                self.start(&format!("Fabricando {tool}"), 16)
+            }
+        } else if self.bag[1] < 3 {
+            self.seek(t, m, 3, "Buscando madeira", "Coletando", 4)
+        } else if self.bag[2] < 2 {
+            self.seek(t, m, 5, "Buscando fibras", "Coletando", 3)
+        } else if self.bag[0] == 0 {
+            self.seek(t, m, 2, "Procurando frutos", "Coletando", 5)
+        } else {
+            if self.life.garden.is_none()
+                && self.life.plot.is_none_or(|q| m[q] != 8)
+                && self.home.is_some_and(|h| adjacent(h).any(|q| m[q] == 0))
+                && (!self.life.cultivated || self.life.identity.goal == 0)
+                && self.bag[0] > 0
+                && let Some(q) = route(p, m, |q| Some(q) == self.home)
+            {
+                if q == p {
+                    self.start("Plantando sementes", 15)
+                } else {
+                    self.pos = q;
+                    self.action = "Levando sementes ao abrigo".into()
+                }
+                return;
+            }
+            let personality = self.prompt.to_lowercase();
+            let interest = cognition::priority(self, t);
+            let mine = self.goods.get("Minério").copied().unwrap_or(0);
+            let food = self.goods.get("Carne").copied().unwrap_or(0);
+            if interest == "explorar" {
+                self.explore(m, t)
+            } else if self.has("Picareta")
+                && mine
+                    < if interest == "minerar" {
+                        9
+                    } else {
+                        2 + self.traits[5] as u32
+                            + if personality.contains("miner") { 4 } else { 0 }
+                    }
+                && interest != "caçar"
+            {
+                self.seek(t, m, 4, "Buscando minério", "Extraindo minério", 10)
+            } else if self.has("Lança")
+                && !personality.contains("vegetarian")
+                && !personality.contains("não caçar")
+                && food < if interest == "caçar" { 8 } else { 2 }
+            {
+                let range = if self.has("Arco") { 5 } else { 1 };
+                let visible: Vec<_> = animals
+                    .iter()
+                    .skip(1)
+                    .copied()
+                    .filter(|&r| {
+                        r < 4096 && distance(p, r) <= 8 + self.life.identity.points[11] as usize
+                    })
+                    .collect();
+                let q = if visible.is_empty() {
+                    None
+                } else {
+                    route(p, m, |q| visible.iter().any(|&r| distance(q, r) <= range))
+                };
+                match q {
+                    Some(q) if q == p => {
+                        self.prey = animals
+                            .iter()
+                            .enumerate()
+                            .skip(1)
+                            .filter(|(_, r)| **r < 4096 && distance(p, **r) <= range)
+                            .min_by_key(|(_, r)| distance(p, **r))
+                            .map(|(i, _)| i);
+                        self.start(
+                            if range == 5 && self.prey.is_some_and(|i| distance(p, animals[i]) > 1)
+                            {
+                                "Caçando com arco"
+                            } else {
+                                "Caçando com lança"
+                            },
+                            5,
+                        )
+                    }
+                    Some(q) => {
+                        self.pos = q;
+                        self.action = "Rastreando presa".into()
+                    }
+                    None => self.explore(m, t),
+                }
+            } else {
+                self.explore(m, t)
+            }
+        }
+    }
+    fn has(&self, name: &str) -> bool {
+        self.tools.iter().any(|s| s == name)
+    }
+    fn touch_visit(&mut self) {
+        if self.visit_at == Some(self.pos) {
+            return;
+        }
+        if self.visits.len() != 4096 {
+            self.visits.clear();
+            self.visits.resize(4096, 0);
+        }
+        self.visits[self.pos] = self.visits[self.pos].saturating_add(1);
+        self.visit_at = Some(self.pos);
+    }
+    fn visit_count(&self, q: usize) -> u16 {
+        self.visits.get(q).copied().unwrap_or(0)
+    }
+    fn remember_step(&mut self) {
+        let cap = 20 + 8 * self.life.identity.points[10] as usize;
+        self.recent.push_back(self.pos);
+        while self.recent.len() > cap {
+            self.recent.pop_front();
+        }
+    }
+    fn explore_radius(&self) -> usize {
+        8 + 4 * self.traits[3] as usize
+            + if self.prompt.to_lowercase().contains("explor") {
+                6
+            } else {
+                0
+            }
+    }
+    fn best_explore_target(
+        &self,
+        dist: &[u16],
+        min_d: usize,
+        max_d: usize,
+        skip_recent: bool,
+    ) -> Option<usize> {
+        let mut best: Option<(u16, u16, usize, usize)> = None;
+        for (q, &steps) in dist.iter().enumerate() {
+            let steps = steps as usize;
+            if steps < min_d || steps > max_d || steps == u16::MAX as usize {
+                continue;
+            }
+            if skip_recent && self.recent.contains(&q) {
+                continue;
+            }
+            let key = (
+                self.visit_count(q),
+                steps as u16,
+                (q.wrapping_mul(73) + self.look.wrapping_mul(29)) % 997,
+                q,
+            );
+            if best.is_none_or(|current| key < current) {
+                best = Some(key);
+            }
+        }
+        best.map(|(_, _, _, q)| q)
+    }
+    fn choose_explore_target(&self, m: &[u8]) -> Option<usize> {
+        let dist = walk_steps(self.pos, m);
+        let radius = self.explore_radius();
+        for skip_recent in [true, false] {
+            let local = self.best_explore_target(&dist, 6, radius, skip_recent);
+            let wide = self.best_explore_target(&dist, 6, 128, skip_recent);
+            match (local, wide) {
+                (Some(local), Some(wide)) if self.visit_count(local) <= self.visit_count(wide) => {
+                    return Some(local);
+                }
+                (_, Some(wide)) => return Some(wide),
+                (Some(local), None) => return Some(local),
+                (None, None) => {}
+            }
+        }
+        self.best_explore_target(&dist, 1, 128, false)
+    }
+    fn explore(&mut self, m: &[u8], t: usize) {
+        self.touch_visit();
+        let p = self.pos;
+        self.remember_step();
+        if self.target == Some(p) {
+            self.target = None;
+            if self.visit_count(p) <= 1 {
+                self.note(t, "Reconheci uma nova área do vale.")
+            }
+        }
+        if self.target.is_none() {
+            self.target = self.choose_explore_target(m);
+        }
+        if let Some(dest) = self.target
+            && let Some(q) = route(p, m, |r| r == dest)
+        {
+            self.pos = q;
+            self.action = "Explorando o vale".into()
+        } else {
+            self.target = None;
+            self.action = "Avaliando terreno".into()
+        }
+    }
+    fn start(&mut self, s: &str, d: u8) {
+        self.action = s.into();
+        let points = self.life.identity.points;
+        let gain = match s {
+            "Coletando" => {
+                u8::from(points[0] >= 4)
+                    + u8::from(self.life.skills.get("Coleta").copied().unwrap_or(0) >= 8)
+            }
+            "Testando amarras" => points[3].saturating_sub(2),
+            "Erguendo abrigo" => points[0].saturating_sub(2),
+            x if x.starts_with("Fabricando") => points[2].saturating_sub(2),
+            _ => 0,
+        };
+        self.duration = d.saturating_sub(gain).max(1);
+        self.wait = self.duration
+    }
+    fn seek(&mut self, t: usize, m: &[u8], kind: u8, walk: &str, work: &str, d: u8) {
+        let mut goals = [false; 4096];
+        if kind != 0 {
+            let mut found = false;
+            for (&q, &v) in &self.life.observed {
+                if v == kind || (kind == 2 && v == 8) {
+                    found = true;
+                    if kind == 1 {
+                        for r in adjacent(q) {
+                            goals[r] = true
+                        }
+                    } else {
+                        goals[q] = true
+                    }
+                }
+            }
+            if !found {
+                self.explore(m, t);
+                return;
+            }
+        }
+        let mut safe = Vec::new();
+        if let Some(d) = self.life.danger
+            && self.life.fear > 0
+        {
+            safe = m.to_vec();
+            for (i, tile) in safe.iter_mut().enumerate() {
+                if distance(i, d) < 3 && i != self.pos {
+                    *tile = 1;
+                }
+            }
+        }
+        let terrain = if safe.is_empty() { m } else { &safe };
+        match route(self.pos, terrain, |q| {
+            if kind == 0 { m[q] == 0 } else { goals[q] }
+        }) {
+            Some(q) if q == self.pos => self.start(work, d),
+            Some(q) => {
+                self.pos = q;
+                self.action = walk.into()
+            }
+            None => self.explore(m, t),
+        }
+    }
+}
+pub fn advance(mut land: ResMut<Land>) {
+    land.step()
+}
+#[cfg(test)]
+mod checks {
+    use super::*;
+    fn person() -> Person {
+        Person {
+            pos: 128,
+            hp: 100,
+            energy: 90,
+            ..Default::default()
+        }
+    }
+    #[test]
+    fn tools_and_pace() {
+        let mut w = Land::new(518, false);
+        w.add("Tironi", 0, 0);
+        for _ in 0..380 {
+            w.step()
+        }
+        let a = &w.people[0];
+        assert!(a.knife && a.axe && a.home.is_some());
+        assert!(a.energy >= 63 && a.thirst < 25 && a.hunger < 16);
+        assert!(a.floor && a.goods["Lasca"] > 0);
+        for _ in 0..420 {
+            w.step()
+        }
+        let a = &w.people[0];
+        assert_eq!(a.stone, 0);
+        assert!(a.has("Picareta") && a.has("Lança") && a.has("Arco"));
+    }
+    #[test]
+    fn exploring_far_from_home() {
+        let mut a = person();
+        a.home = Some(1024);
+        a.pos = 2200;
+        for t in 1..60 {
+            let prev = a.pos;
+            a.explore(&[0; 4096], t);
+            assert_eq!(distance(prev, a.pos), 1)
+        }
+    }
+    #[test]
+    fn recent_keeps_latest_steps() {
+        let mut a = person();
+        a.life.identity.points[10] = 0;
+        let mut before = vec![];
+        for t in 1..30 {
+            before.push(a.pos);
+            a.explore(&[0; 4096], t);
+        }
+        assert_eq!(a.recent.len(), 20);
+        assert_eq!(Vec::from(a.recent.clone()), before[10..].to_vec());
+        assert_ne!(before[0], before[10]);
+    }
+    #[test]
+    fn explores_less_visited_ground() {
+        let mut a = person();
+        a.pos = 32 * 64 + 32;
+        a.visits = vec![4; 4096];
+        for q in 0..4096 {
+            if q / 64 > 40 {
+                a.visits[q] = 0;
+            }
+        }
+        a.explore(&[0; 4096], 1);
+        let dest = a.target.expect("destino de exploração");
+        assert_eq!(a.visit_count(dest), 0);
+        assert!(dest / 64 > 40);
+    }
+    #[test]
+    fn notes_new_area_once() {
+        let mut a = person();
+        a.pos = 100;
+        a.target = Some(100);
+        a.explore(&[0; 4096], 8);
+        assert_eq!(a.log.iter().filter(|s| s.contains("Reconheci")).count(), 1);
+        a.explore(&[0; 4096], 9);
+        a.pos = 100;
+        a.target = Some(100);
+        a.explore(&[0; 4096], 20);
+        assert_eq!(a.log.iter().filter(|s| s.contains("Reconheci")).count(), 1);
+    }
+    #[test]
+    fn hunt_once() {
+        let mut a = person();
+        a.tools.push("Lança".into());
+        a.prey = Some(1);
+        a.start("Caçando com lança", 1);
+        let mut animals = [700, 129];
+        a.think(1, &mut [0; 4096], &mut animals);
+        assert_eq!(animals[1], 4096);
+        assert_eq!(a.goods["Carne"], 2);
+        a.prey = Some(1);
+        a.start("Caçando com lança", 1);
+        a.think(2, &mut [0; 4096], &mut animals);
+        assert_eq!(a.goods["Carne"], 2)
+    }
+    #[test]
+    fn tool_costs() {
+        let mut a = person();
+        let mut m = [0; 4096];
+        a.stone = 1;
+        a.start("Lascando pedras", 1);
+        a.live(1, &mut m, 800);
+        assert!(!a.knife);
+        a.stone = 2;
+        a.start("Lascando pedras", 2);
+        a.live(2, &mut m, 800);
+        assert!(!a.knife);
+        a.live(3, &mut m, 800);
+        assert!(a.knife);
+        assert_eq!(a.stone, 0);
+        a.skill = true;
+        a.stone = 1;
+        a.bag = [0, 1, 0];
+        a.start("Encaixando lâmina", 1);
+        a.live(4, &mut m, 800);
+        assert!(!a.axe);
+        a.bag[2] = 1;
+        a.start("Encaixando lâmina", 1);
+        a.live(5, &mut m, 800);
+        assert!(a.axe);
+        assert_eq!(a.bag, [0; 3]);
+        assert_eq!(a.stone, 0);
+    }
+    #[test]
+    fn danger_interrupts() {
+        let mut a = person();
+        a.start("Descansando", 10);
+        a.live(1, &mut [0; 4096], 129);
+        assert_eq!(a.wait, 0);
+        assert_eq!(a.action, "Fugindo do lobo");
+        assert_ne!(a.pos, 128);
+    }
+    #[test]
+    fn profiles() {
+        let mut a = person();
+        let mut b = person();
+        b.profile = 2;
+        let mut m = [0; 4096];
+        m[129] = 3;
+        m[192] = 5;
+        a.live(1, &mut m, 800);
+        b.live(1, &mut m, 800);
+        assert_eq!((a.pos, b.pos), (129, 192));
+    }
+    #[test]
+    fn research() {
+        let mut a = person();
+        a.bag = [0, 1, 1];
+        let mut m = [0; 4096];
+        for t in 1..15 {
+            a.live(t, &mut m, 800);
+            assert!(!a.skill)
+        }
+        a.live(15, &mut m, 800);
+        assert!(a.skill);
+        assert_eq!(a.bag, [0; 3]);
+        assert!(!person().skill);
+        a.start("Erguendo abrigo", 1);
+        a.live(16, &mut m, 800);
+        assert!(a.home.is_none());
+    }
+    #[test]
+    fn unreachable() {
+        let mut a = person();
+        a.thirst = 60;
+        let mut m = [0; 4096];
+        a.live(1, &mut m, 800);
+        assert_eq!(a.bag, [0; 3]);
+        assert_eq!(distance(a.pos, 128), 1);
+        assert!(!adjacent(128).any(|p| p == 127))
+    }
+    #[test]
+    fn barter() {
+        let mut a = person();
+        let mut b = person();
+        a.bag[0] = 1;
+        b.bag[1] = 1;
+        b.hunger = 60;
+        trade(&mut a, &mut b, 1);
+        trade(&mut a, &mut b, 1);
+        assert_eq!((a.bag, b.bag), ([0, 1, 0], [1, 0, 0]));
+    }
+}
