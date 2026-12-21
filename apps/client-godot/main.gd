@@ -95,6 +95,7 @@ const PROFILES=["Inventivo","Cauteloso","Coletor"]
 
 var music = preload("res://music.gd").new()
 var opening = preload("res://intro.gd").new()
+var pointer = preload("res://cursor.gd").new()
 
 func _ready():
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
@@ -115,6 +116,7 @@ func _ready():
 	opening.play_requested.connect(play_from_menu)
 	opening.fullscreen_requested.connect(toggle_window)
 	add_child(opening)
+	add_child(pointer)
 	build()
 	connect_local()
 
@@ -1033,6 +1035,7 @@ func _unhandled_input(e):
 	if e is InputEventMouseMotion and e.button_mask&MOUSE_BUTTON_MASK_LEFT:
 		if e.position.distance_to(press_at)>8:panning=true
 		if panning:
+			pointer.grab(e)
 			follow=false
 			cam=(cam-e.relative/zoom).clamp(Vector2.ZERO,Vector2(1536,1536))
 	if e is InputEventScreenDrag:
