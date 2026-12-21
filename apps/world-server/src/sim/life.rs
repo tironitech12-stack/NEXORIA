@@ -90,6 +90,16 @@ impl Life {
             "Cheguei",
             "falhou",
             "Troquei",
+            "Registrei",
+            "caverna",
+            "Caverna",
+            "veio finito",
+            "Projeto",
+            "Obra",
+            "Fogueira",
+            "Costurei",
+            "Fundi",
+            "Forjei",
         ]
         .iter()
         .any(|k| msg.contains(k))
@@ -105,6 +115,11 @@ impl Life {
         }
         let field = match action {
             "Desdobrando tora" | "Talhando cabos" | "Instalando assoalho" => "Carpintaria",
+            x if x.starts_with("Construindo") => "Construção",
+            "Acendendo fogueira"
+            | "Costurando couro"
+            | "Fundindo minério"
+            | "Forjando picareta de metal" => "Artesanato",
             "Coletando" => "Coleta",
             "Testando amarras" | "Erguendo abrigo" => "Construção",
             "Caçando com arco" | "Caçando com lança" => "Caça",
@@ -183,9 +198,9 @@ pub fn physiology(a: &mut Person, t: usize) {
         l.joy = l.joy.saturating_sub(1);
         l.frustration = l.frustration.saturating_sub(1);
         let target = if a.home == Some(a.pos) {
-            370
+            370 + if a.fire { 4 } else { 0 }
         } else {
-            370 - (26 - air) / 2 - if rain { 5 } else { 0 }
+            370 - (26 - air) / 2 - if rain { 5 } else { 0 } + if a.clothes { 3 } else { 0 }
         };
         l.temperature += (target - l.temperature).signum();
         l.stress = ((l.fear as i32 + l.pain as i32 + l.sleep as i32 + a.hunger + a.thirst) / 4)

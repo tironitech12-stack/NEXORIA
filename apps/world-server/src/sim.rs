@@ -1,3 +1,5 @@
+mod atlas;
+mod cave;
 mod economy;
 use economy::trade;
 mod actions;
@@ -5,6 +7,7 @@ mod cognition;
 mod conversation;
 pub mod life;
 mod navigation;
+mod projects;
 use bevy_ecs::prelude::*;
 use navigation::*;
 use serde::{Deserialize, Serialize};
@@ -63,6 +66,18 @@ pub struct Person {
     #[serde(default)]
     pub floor: bool,
     #[serde(default)]
+    pub fire: bool,
+    #[serde(default)]
+    pub clothes: bool,
+    #[serde(default)]
+    pub atlas: Vec<atlas::Cell>,
+    #[serde(default)]
+    cell_at: Option<usize>,
+    #[serde(default)]
+    pub business: projects::Enterprise,
+    #[serde(default)]
+    pub cave_seen: bool,
+    #[serde(default)]
     pub duration: u8,
     wait: u8,
     hint: usize,
@@ -74,6 +89,8 @@ pub struct Land {
     pub tiles: Vec<u8>,
     pub people: Vec<Person>,
     pub animals: Vec<usize>,
+    #[serde(default)]
+    pub animal_kinds: Vec<u8>,
     pub seed: u32,
 }
 impl Land {
@@ -107,8 +124,10 @@ impl Land {
             tiles,
             people: vec![],
             animals: vec![1427, 1943, 2326, 2130, 1753, 2457, 1680],
+            animal_kinds: vec![],
             seed,
         };
+        w.restore();
         if demo {
             for (i, name) in [
                 "Iara", "Luan", "Cora", "Tomé", "Sol", "Nilo", "Bia", "Yuri", "Mira", "Kai", "Lia",
@@ -145,24 +164,36 @@ impl Land {
         self.tick += 1;
         let t = self.tick;
         while self.animals.len() < 25 {
-            self.animals.push(4096)
+            let i = self.animals.len();
+            self.animals.push(4096);
+            self.animal_kinds.push(cave::species(i, t, self.seed));
         }
+        if self.animal_kinds.len() != self.animals.len() {
+            self.restore();
+        }
+        let mut born = vec![];
         for (i, p) in self.animals.iter_mut().enumerate() {
             if *p == 4096 {
                 if (t + i).is_multiple_of(43) {
                     let q = (t * 71 + i * 193 + self.seed as usize) % 4096;
                     if self.tiles[q] == 0 && self.people.iter().all(|a| distance(q, a.pos) > 6) {
-                        *p = q
+                        *p = q;
+                        born.push(i);
                     }
                 }
                 continue;
             }
             if (t + i).is_multiple_of(4) {
-                let choices: Vec<_> = adjacent(*p).filter(|q| self.tiles[*q] != 1).collect();
+                let choices: Vec<_> = adjacent(*p)
+                    .filter(|q| !cave::blocked(self.tiles[*q]) && !cave::is_cave(self.tiles[*q]))
+                    .collect();
                 if !choices.is_empty() {
                     *p = choices[((t * 71 + i * 17) ^ (t / 8)) % choices.len()]
                 }
             }
+        }
+        for i in born {
+            self.animal_kinds[i] = cave::species(i, t, self.seed);
         }
         for i in 0..self.people.len() {
             let (before, rest) = self.people.split_at_mut(i);
@@ -183,10 +214,14 @@ impl Land {
                 a.life.garden = None;
             }
             cognition::observe(a, &self.tiles);
+            a.survey(t, &self.tiles);
             a.think(t, &mut self.tiles, &mut self.animals);
             a.life.cause = cognition::motive(a);
             if a.hp <= 0 {
                 continue;
+            }
+            if cave::is_cave(self.tiles[a.pos]) && t.is_multiple_of(6) {
+                a.energy = a.energy.saturating_sub(1);
             }
             let pos = a.pos;
             for b in before
@@ -205,6 +240,8 @@ impl Land {
                     trade(a, b, t);
                     trade(b, a, t);
                 }
+                projects::sale(a, b, t);
+                projects::sale(b, a, t);
             }
         }
     }
@@ -245,6 +282,7 @@ impl Person {
             return;
         }
         self.touch_visit();
+        self.mark_cell(t);
         let p = self.pos;
         if distance(p, wolf)
             < 3 + self.traits[4] as usize
@@ -261,7 +299,7 @@ impl Person {
             self.duration = 0;
             self.action = "Fugindo do lobo".into();
             if let Some(q) = adjacent(p)
-                .filter(|&q| m[q] != 1)
+                .filter(|&q| !cave::blocked(m[q]))
                 .max_by_key(|&q| distance(q, wolf))
             {
                 self.pos = q
@@ -276,6 +314,13 @@ impl Person {
         }
         if self.wait > 0 {
             self.progress(t, m, animals);
+            return;
+        }
+        self.note_cave(t, m);
+        if self.in_cave(m)
+            && (self.thirst >= 40 || self.hunger >= 45 || self.energy < 28)
+            && self.cave_work(t, m)
+        {
             return;
         }
         if self.thirst >= 55 || (self.hint > t && self.thirst >= 25) {
@@ -301,7 +346,9 @@ impl Person {
             } else {
                 self.start(
                     "Descansando",
-                    if self.floor {
+                    if self.stage() >= 1 {
+                        8
+                    } else if self.floor {
                         9
                     } else if self.home.is_some() {
                         12
@@ -384,6 +431,13 @@ impl Person {
         } else if self.bag[0] == 0 {
             self.seek(t, m, 2, "Procurando frutos", "Coletando", 5)
         } else {
+            self.grow(t);
+            if self.craft_work(t, m) || self.plan_work(t, m) || self.buy(t, m) {
+                return;
+            }
+            if self.cave_work(t, m) {
+                return;
+            }
             if self.life.garden.is_none()
                 && self.life.plot.is_none_or(|q| m[q] != 8)
                 && self.home.is_some_and(|h| adjacent(h).any(|q| m[q] == 0))
@@ -415,7 +469,14 @@ impl Person {
                     }
                 && interest != "caçar"
             {
-                self.seek(t, m, 4, "Buscando minério", "Extraindo minério", 10)
+                self.seek(
+                    t,
+                    m,
+                    4,
+                    "Buscando minério",
+                    "Extraindo minério",
+                    if self.has("Picareta de metal") { 6 } else { 10 },
+                )
             } else if self.has("Lança")
                 && !personality.contains("vegetarian")
                 && !personality.contains("não caçar")
@@ -478,6 +539,7 @@ impl Person {
         }
         self.visits[self.pos] = self.visits[self.pos].saturating_add(1);
         self.visit_at = Some(self.pos);
+        self.ensure_atlas();
     }
     fn visit_count(&self, q: usize) -> u16 {
         self.visits.get(q).copied().unwrap_or(0)
@@ -504,7 +566,7 @@ impl Person {
         max_d: usize,
         skip_recent: bool,
     ) -> Option<usize> {
-        let mut best: Option<(u16, u16, usize, usize)> = None;
+        let mut best: Option<(u16, u16, u16, usize, usize)> = None;
         for (q, &steps) in dist.iter().enumerate() {
             let steps = steps as usize;
             if steps < min_d || steps > max_d || steps == u16::MAX as usize {
@@ -514,6 +576,7 @@ impl Person {
                 continue;
             }
             let key = (
+                self.cell_visits(q),
                 self.visit_count(q),
                 steps as u16,
                 (q.wrapping_mul(73) + self.look.wrapping_mul(29)) % 997,
@@ -523,7 +586,7 @@ impl Person {
                 best = Some(key);
             }
         }
-        best.map(|(_, _, _, q)| q)
+        best.map(|(_, _, _, _, q)| q)
     }
     fn choose_explore_target(&self, m: &[u8]) -> Option<usize> {
         let dist = walk_steps(self.pos, m);
@@ -532,7 +595,10 @@ impl Person {
             let local = self.best_explore_target(&dist, 6, radius, skip_recent);
             let wide = self.best_explore_target(&dist, 6, 128, skip_recent);
             match (local, wide) {
-                (Some(local), Some(wide)) if self.visit_count(local) <= self.visit_count(wide) => {
+                (Some(local), Some(wide))
+                    if (self.cell_visits(local), self.visit_count(local))
+                        <= (self.cell_visits(wide), self.visit_count(wide)) =>
+                {
                     return Some(local);
                 }
                 (_, Some(wide)) => return Some(wide),
@@ -544,12 +610,19 @@ impl Person {
     }
     fn explore(&mut self, m: &[u8], t: usize) {
         self.touch_visit();
+        self.mark_cell(t);
         let p = self.pos;
         self.remember_step();
         if self.target == Some(p) {
             self.target = None;
-            if self.visit_count(p) <= 1 {
-                self.note(t, "Reconheci uma nova área do vale.")
+            if self.cell_visits(p) <= 1 {
+                self.note(
+                    t,
+                    &format!(
+                        "Percorri a célula {} em busca de recursos.",
+                        atlas::pos_name(p)
+                    ),
+                )
             }
         }
         if self.target.is_none() {
@@ -586,7 +659,10 @@ impl Person {
         if kind != 0 {
             let mut found = false;
             for (&q, &v) in &self.life.observed {
-                if v == kind || (kind == 2 && v == 8) {
+                if v == kind
+                    || (kind == 2 && (v == 8 || v == cave::SHROOM))
+                    || (kind == 1 && v == cave::POOL)
+                {
                     found = true;
                     if kind == 1 {
                         for r in adjacent(q) {
@@ -609,7 +685,7 @@ impl Person {
             safe = m.to_vec();
             for (i, tile) in safe.iter_mut().enumerate() {
                 if distance(i, d) < 3 && i != self.pos {
-                    *tile = 1;
+                    *tile = cave::WALL;
                 }
             }
         }
@@ -657,6 +733,12 @@ mod checks {
         let a = &w.people[0];
         assert_eq!(a.stone, 0);
         assert!(a.has("Picareta") && a.has("Lança") && a.has("Arco"));
+        for _ in 0..400 {
+            w.step()
+        }
+        let a = &w.people[0];
+        assert!(a.atlas.iter().any(|c| c.seen && c.visits > 0));
+        assert!(a.fire || a.business.goal >= 1);
     }
     #[test]
     fn exploring_far_from_home() {
@@ -674,7 +756,7 @@ mod checks {
         let mut a = person();
         a.life.identity.points[10] = 0;
         let mut before = vec![];
-        for t in 1..30 {
+        for t in 1..=30 {
             before.push(a.pos);
             a.explore(&[0; 4096], t);
         }
@@ -687,9 +769,9 @@ mod checks {
         let mut a = person();
         a.pos = 32 * 64 + 32;
         a.visits = vec![4; 4096];
-        for q in 0..4096 {
+        for (q, visits) in a.visits.iter_mut().enumerate() {
             if q / 64 > 40 {
-                a.visits[q] = 0;
+                *visits = 0;
             }
         }
         a.explore(&[0; 4096], 1);
@@ -702,13 +784,16 @@ mod checks {
         let mut a = person();
         a.pos = 100;
         a.target = Some(100);
+        a.survey(8, &[0; 4096]);
         a.explore(&[0; 4096], 8);
-        assert_eq!(a.log.iter().filter(|s| s.contains("Reconheci")).count(), 1);
+        assert_eq!(a.log.iter().filter(|s| s.contains("Registrei")).count(), 1);
         a.explore(&[0; 4096], 9);
         a.pos = 100;
         a.target = Some(100);
+        a.cell_at = None;
+        a.survey(20, &[0; 4096]);
         a.explore(&[0; 4096], 20);
-        assert_eq!(a.log.iter().filter(|s| s.contains("Reconheci")).count(), 1);
+        assert_eq!(a.log.iter().filter(|s| s.contains("Registrei")).count(), 1);
     }
     #[test]
     fn hunt_once() {

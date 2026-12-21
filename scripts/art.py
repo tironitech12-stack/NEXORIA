@@ -3,100 +3,515 @@ from PIL import Image, ImageDraw
 from random import Random
 from math import sin, cos
 from pathlib import Path
-out=Path('apps/client-godot/art')
-out.mkdir(exist_ok=True)
-r=Random(31)
-def canvas(w,h):
- global im,d
- im=Image.new('RGBA',(w,h))
- d=ImageDraw.Draw(im)
-def save(name): im.save(out/(name+'.png'))
-def poly(points,c): d.polygon(points,'#'+c)
-def oval(x,y,w,h,c): d.ellipse((x-w,y-h,x+w,y+h),'#'+c)
-def line(x,y,u,v,c,w=1): d.line((x,y,u,v),'#'+c,w)
-canvas(1536,1536)
-for y in range(1536):
- v=y/24-.5
- center=(35+6*sin(v/6)+2*cos(v/3.7)+.5)*24
- for x in range(1536):
-  dist=abs(x-center)+2*sin(y*.17)+sin(y*.53)
-  z=sin(x*.017+sin(y*.03))+cos(y*.024)+.55*sin((x+y)*.044)+.24*sin(x*.12+cos(y*.08))+r.random()*.14
-  color=['#256045','#2b6945','#307347','#357948','#3d824a','#488b4c','#549651'][max(0,min(6,int(z*1.55+3)))]
-  if dist<76:color='#997048' if dist>73 else '#d7ac68' if dist>68 else '#ffe39b' if dist>64 else '#b5f4dc' if dist>62 else '#44cecb' if dist>54 else '#2cbfc8' if dist>44+z*5 else '#22aec0' if dist>26+z*7 else '#1d9bb2'
-  d.point((x,y),color)
-for _ in range(32000):
- x,y=r.randrange(1536),r.randrange(1536)
- a,b,c,_=im.getpixel((x,y))
- if c>b or a>b:continue
- k=r.choice([-15,15,8,-9])
- d.line((x,y,x+r.randrange(1,5),y),(a+k,b+k,c+k))
- if r.random()<.08:
-  for j in [-2,0,2]:line(x,y,x+j,y-r.randint(2,4),'215e40')
-  line(x,y,x-1,y-2,'8dbd58')
-  if r.random()<.24:
-   for i in range(3):
-    u=x+r.randint(-4,4);v=y+r.randint(-5,1)
-    oval(u,v,1,1,r.choice(['ffce47','fff0b5','ef9757']))
-save('vale')
-for i in range(3):
- canvas(58,82)
- for dx in [-9,-6,6,10]:
-  line(29,63,29+dx,79-abs(dx)//2,'38252a',4)
-  line(29,63,29+dx,78-abs(dx)//2,'945439',2)
- line(29,28,29,76,'38252a',8);line(28,32,28,76,'864632',5);line(27,56,27,74,'c17948',2)
- if i<2:
-  pal=['102e30','124132','19553a','277046','3e9251','69b55e'] if i==0 else ['102830','143d37','195145','22674b','338158','589c60']
-  for j in range(5):
-   y=60-j*10;w=26-j*4
-   for side in (1,-1):
-    for b in range(5):
-     x=29+side*int(w*(1-b*.18));v=y+int(b*1.8)+r.randint(-2,2)
-     for k in range(4):
-      u=29+int((x-29)*(1-k*.09))
-      poly([(29,y-24),(u-side*5,v-9-k*2),(u+side*2,v-3-k*2),(u-side*2,v-4-k*2),(u,v-k*2),(29,y-6-k*2)],pal[k+(side<0)])
-   line(28,y-18,23,y-9,pal[5])
- else:
-  for j in range(42):
-   x=r.randint(11,47);y=r.randint(24,51)-int(9-abs(x-29)*.7)
-   for k,c in enumerate(['143931','215738','36773d','52943f','80b648','b3d34f']):
-    oval(x-k//2,y-k*2,10-k,9-k,c)
- save('tree'+str(i))
-for i in range(4):
- canvas(20,29)
- rows=['......ooooo','....oohhhhoo','...ohhlllhhho','..ohhllhhhhho','..ohhhhhhhhhho','..ohhhhhhsshho','..ohhssshsssho','..ohssssssssho','..ohsossssosho','..ossossssohso','...otsssssssto','....ottssstto','.....oottt oo','....ocwwwwco','...owccwwccwo','...oscwccwcso','..ostcwccwctso','..ostcccccc tso','..otsooooootso','...oobbbbbboo','....obbbbbb o','....obboobbo','....otsootso','....otsootso','....ooo.ooo']
- colors=dict(o='271e2a',h=['422737','542f21','272235','843d29'][i],l=['7e4541','ad6741','50415b','d96b37'][i],s=['f4b477','b76d46','ffd09a','d98956'][i],t=['b36a48','7c4236','d08a5b','954b39'][i],c=['dc5c33','2e8c97','905591','508547'][i],w='ffdf96',b='603736')
- for y,row in enumerate(rows):
-  for x,ch in enumerate(row.replace(' ','')):
-   if ch in colors:d.point((x+2,y+3),'#'+colors[ch])
- line(5,9,14,9,'ffbb49');line(5,8,12,8,'e06136')
- save('person'+str(i))
-canvas(26,18)
-for x,y in [(7,11),(17,10),(12,7)]:
- for j,c in enumerate(['163c30','286637','489235','85bb40']):oval(x,y-j*2,6-j,5-j,c)
-for x,y in [(6,8),(11,5),(18,9),(14,10),(9,12)]:
- oval(x,y,1,1,'a22d3a');line(x-1,y-1,x,y-1,'ff7950')
-save('fruit')
-canvas(27,18)
-for x,y in [(9,14),(17,15)]:
- for j,c in enumerate(['273539','526263','89938a','c6c4a7']):
-  poly([(x-8+j,y-j),(x-5+j,y-9),(x+1,y-12),(x+7-j,y-6-j),(x+7-j,y-j*3)],c)
-save('stone')
-canvas(20,17)
-for x in range(1,19,2):
- y=r.randint(2,10);line(10,16,x,y,'1c4c34',3);line(10,14,x,y,'a5c84c');line(x,y,x,y-2,'f1bf62')
-save('reed')
-canvas(48,38)
-poly([(0,33),(17,4),(31,4),(47,35),(12,37)],'482e25')
-for x in range(16,33,2):line(x,5,x+14,33,r.choice(['dab05a','b68040','925030']),3)
-line(17,3,2,35,'dd9b55',3);line(17,3,30,35,'ffce77',3)
-save('hut')
-for i in range(2):
- canvas(26,20)
- c=['eee0b2','675764'][i]
- for x in (6,15):line(x,12,x-2,18,'3a3030',3)
- oval(10,12,8,5,c);oval(17,8,5,5,c);oval(21,10,3,2,c)
- for x in [14,19]:poly([(x-2,6),(x-1,0),(x+2,6)],c)
- oval(19,7,1,1,'211d26');line(23,9,24,9,'211d26');line(2,12,0,7,c,3)
- line(6,9,12,9,'ffffff' if not i else '918382')
- save('animal'+str(i))
 
+out = Path("apps/client-godot/art")
+out.mkdir(exist_ok=True)
+r = Random(31)
+
+
+def canvas(w, h):
+    global im, d
+    im = Image.new("RGBA", (w, h))
+    d = ImageDraw.Draw(im)
+
+
+def save(name):
+    im.save(out / (name + ".png"))
+
+
+def poly(points, c):
+    d.polygon(points, "#" + c)
+
+
+def oval(x, y, w, h, c):
+    w, h = max(1, w), max(1, h)
+    d.ellipse((x - w, y - h, x + w, y + h), "#" + c)
+
+
+def line(x, y, u, v, c, w=1):
+    d.line((x, y, u, v), "#" + c, w)
+
+
+def stamp(rows, pal, ox=0, oy=0):
+    for y, row in enumerate(rows):
+        for x, ch in enumerate(row):
+            if ch in pal:
+                d.point((x + ox, y + oy), "#" + pal[ch])
+
+
+def outline_stamp(rows, pal, ox=0, oy=0, ink="1a1418"):
+    h, w = len(rows), max(len(row) for row in rows)
+    solid = {(x, y) for y, row in enumerate(rows) for x, ch in enumerate(row) if ch in pal}
+    for y in range(-1, h + 1):
+        for x in range(-1, w + 1):
+            if (x, y) in solid:
+                continue
+            if any((x + dx, y + dy) in solid for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                d.point((x + ox, y + oy), "#" + ink)
+    stamp(rows, pal, ox, oy)
+
+
+# --- vale ---
+canvas(1536, 1536)
+for y in range(1536):
+    v = y / 24 - 0.5
+    center = (35 + 6 * sin(v / 6) + 2 * cos(v / 3.7) + 0.5) * 24
+    for x in range(1536):
+        dist = abs(x - center) + 2 * sin(y * 0.17) + sin(y * 0.53)
+        z = (
+            sin(x * 0.017 + sin(y * 0.03))
+            + cos(y * 0.024)
+            + 0.55 * sin((x + y) * 0.044)
+            + 0.24 * sin(x * 0.12 + cos(y * 0.08))
+            + r.random() * 0.14
+        )
+        color = ["#256045", "#2b6945", "#307347", "#357948", "#3d824a", "#488b4c", "#549651"][
+            max(0, min(6, int(z * 1.55 + 3)))
+        ]
+        if dist < 76:
+            color = (
+                "#997048"
+                if dist > 73
+                else "#d7ac68"
+                if dist > 68
+                else "#ffe39b"
+                if dist > 64
+                else "#b5f4dc"
+                if dist > 62
+                else "#44cecb"
+                if dist > 54
+                else "#2cbfc8"
+                if dist > 44 + z * 5
+                else "#22aec0"
+                if dist > 26 + z * 7
+                else "#1d9bb2"
+            )
+        hx, hy = x / 24.0, y / 24.0
+        hill = ((hx - 12.0) / 7.4) ** 2 + ((hy - 9.2) / 6.4) ** 2
+        if hill < 1.05 and dist >= 76:
+            rock = ["#3a3d42", "#4a4e54", "#5b6168", "#6d7378", "#2c3036"][max(0, min(4, int(z * 1.4 + 2)))]
+            if hill > 0.82:
+                rock = "#4d5a48" if z > 0 else "#3f4c3c"
+            color = rock
+        d.point((x, y), color)
+for _ in range(32000):
+    x, y = r.randrange(1536), r.randrange(1536)
+    a, b, c, _ = im.getpixel((x, y))
+    if c > b or a > b:
+        continue
+    k = r.choice([-15, 15, 8, -9])
+    d.line((x, y, x + r.randrange(1, 5), y), (a + k, b + k, c + k))
+    if r.random() < 0.08:
+        for j in [-2, 0, 2]:
+            line(x, y, x + j, y - r.randint(2, 4), "215e40")
+        line(x, y, x - 1, y - 2, "8dbd58")
+        if r.random() < 0.24:
+            for i in range(3):
+                u = x + r.randint(-4, 4)
+                v = y + r.randint(-5, 1)
+                oval(u, v, 1, 1, r.choice(["ffce47", "fff0b5", "ef9757"]))
+save("vale")
+
+
+def trunk():
+    for dx in [-9, -6, 6, 10]:
+        line(29, 63, 29 + dx, 79 - abs(dx) // 2, "38252a", 4)
+        line(29, 63, 29 + dx, 78 - abs(dx) // 2, "945439", 2)
+    line(29, 28, 29, 76, "38252a", 8)
+    line(28, 32, 28, 76, "864632", 5)
+    line(27, 56, 27, 74, "c17948", 2)
+
+
+def pine_canopy(pal):
+    trunk()
+    for j in range(6):
+        y = 62 - j * 8
+        w = 27 - j * 3
+        for side in (1, -1):
+            for b in range(6):
+                x = 29 + side * int(w * (1 - b * 0.16))
+                v = y + int(b * 1.6) + r.randint(-1, 1)
+                for k in range(5):
+                    u = 29 + int((x - 29) * (1 - k * 0.08))
+                    poly(
+                        [
+                            (29, y - 22),
+                            (u - side * 5, v - 8 - k * 2),
+                            (u + side * 2, v - 2 - k * 2),
+                            (u - side * 2, v - 3 - k * 2),
+                            (u, v - k * 2),
+                            (29, y - 5 - k * 2),
+                        ],
+                        pal[min(k + (side < 0), len(pal) - 1)],
+                    )
+        line(28, y - 16, 22, y - 8, pal[-1])
+
+
+def round_canopy(pal):
+    trunk()
+    for j in range(48):
+        x = r.randint(10, 48)
+        y = r.randint(18, 50) - int(8 - abs(x - 29) * 0.55)
+        for k, c in enumerate(pal):
+            oval(x - k // 2, y - k * 2, max(2, 11 - k), max(2, 9 - k), c)
+
+
+def birch():
+    line(29, 28, 29, 78, "3a3330", 6)
+    line(29, 28, 29, 78, "efe8d8", 4)
+    line(28, 30, 28, 76, "fffaf0", 1)
+    for y in range(34, 74, 6):
+        line(27, y, 31, y + 1, "2c2824", 1)
+        d.point((30, y + 2), "#6a6058")
+    pal = ["1e3c24", "2f5c30", "4a7c38", "6ea046", "9ccc5c", "c8e080"]
+    round_canopy_only(pal)
+
+
+def round_canopy_only(pal):
+    for j in range(42):
+        x = r.randint(12, 46)
+        y = r.randint(16, 46) - int(7 - abs(x - 29) * 0.5)
+        for k, c in enumerate(pal):
+            oval(x - k // 2, y - k * 2, max(2, 10 - k), max(2, 8 - k), c)
+
+
+def willow():
+    line(29, 30, 29, 78, "2c221c", 7)
+    line(28, 32, 28, 78, "6e4a30", 4)
+    pal = ["163828", "245838", "347848", "4e9a52", "78c060"]
+    for j in range(28):
+        x = r.randint(14, 44)
+        y = r.randint(16, 34)
+        for k, c in enumerate(pal):
+            oval(x, y - k, max(2, 9 - k), max(2, 6 - k), c)
+    for i, x in enumerate(range(11, 49, 2)):
+        length = 22 + (i * 7) % 18
+        shade = pal[1 + i % 3]
+        line(x, 30, x + (1 if i % 2 else -1), 30 + length, shade, 1)
+        d.point((x, 30 + length), "#" + pal[4])
+        if i % 3 == 0:
+            d.point((x + 1, 34 + length // 2), "#" + pal[3])
+
+
+def fruit_tree():
+    round_canopy(["143820", "1f542c", "2f7438", "459448", "68b454", "96d066"])
+    for x, y in [(18, 28), (26, 22), (36, 26), (22, 36), (34, 38), (16, 40), (42, 34), (30, 32), (40, 42)]:
+        oval(x, y, 2, 2, "b8322c")
+        d.point((x - 1, y - 1), "#f07858")
+        d.point((x, y - 2), "#3d7a34")
+
+
+canvas(58, 82)
+pine_canopy(["102e30", "124132", "19553a", "277046", "3e9251", "69b55e"])
+save("tree0")
+canvas(58, 82)
+pine_canopy(["0c2220", "12362c", "1a4c34", "276640", "3a8a4a", "62b058"])
+save("tree1")
+canvas(58, 82)
+round_canopy(["102830", "143d37", "195145", "22674b", "338158", "589c60"])
+save("tree2")
+canvas(58, 82)
+birch()
+save("tree3")
+canvas(58, 82)
+willow()
+save("tree4")
+canvas(58, 82)
+fruit_tree()
+save("tree5")
+canvas(28, 18)
+line(14, 4, 14, 16, "5a3420", 4)
+line(13, 6, 13, 16, "8a5430", 2)
+oval(14, 6, 10, 4, "6a4428")
+oval(14, 5, 7, 3, "c49258")
+save("stump")
+
+for i in range(4):
+    canvas(20, 29)
+    rows = [
+        "......ooooo",
+        "....oohhhhoo",
+        "...ohhlllhhho",
+        "..ohhllhhhhho",
+        "..ohhhhhhhhhho",
+        "..ohhhhhhsshho",
+        "..ohhssshsssho",
+        "..ohssssssssho",
+        "..ohsossssosho",
+        "..ossossssohso",
+        "...otsssssssto",
+        "....ottssstto",
+        ".....oottt oo",
+        "....ocwwwwco",
+        "...owccwwccwo",
+        "...oscwccwcso",
+        "..ostcwccwctso",
+        "..ostcccccc tso",
+        "..otsooooootso",
+        "...oobbbbbboo",
+        "....obbbbbb o",
+        "....obboobbo",
+        "....otsootso",
+        "....otsootso",
+        "....ooo.ooo",
+    ]
+    colors = dict(
+        o="271e2a",
+        h=["422737", "542f21", "272235", "843d29"][i],
+        l=["7e4541", "ad6741", "50415b", "d96b37"][i],
+        s=["f4b477", "b76d46", "ffd09a", "d98956"][i],
+        t=["b36a48", "7c4236", "d08a5b", "954b39"][i],
+        c=["dc5c33", "2e8c97", "905591", "508547"][i],
+        w="ffdf96",
+        b="603736",
+    )
+    for y, row in enumerate(rows):
+        for x, ch in enumerate(row.replace(" ", "")):
+            if ch in colors:
+                d.point((x + 2, y + 3), "#" + colors[ch])
+    line(5, 9, 14, 9, "ffbb49")
+    line(5, 8, 12, 8, "e06136")
+    save("person" + str(i))
+
+canvas(28, 20)
+for x, y in [(8, 12), (18, 11), (13, 8)]:
+    for j, c in enumerate(["163c30", "286637", "489235", "85bb40"]):
+        oval(x, y - j * 2, 7 - j, 5 - j, c)
+for x, y in [(7, 9), (12, 6), (19, 10), (15, 12), (10, 13), (16, 8)]:
+    oval(x, y, 1, 1, "a22d3a")
+    line(x - 1, y - 1, x, y - 1, "ff7950")
+save("fruit")
+
+canvas(26, 18)
+for x, y in [(8, 12), (17, 11), (13, 8)]:
+    for j, c in enumerate(["1a3a28", "2d5c34", "4a8440", "78b04c"]):
+        oval(x, y - j * 2, 6 - j, 5 - j, c)
+for x, y in [(7, 9), (12, 6), (18, 10), (14, 12), (10, 13)]:
+    oval(x, y, 1, 1, "6a2a78")
+    d.point((x, y - 1), "#d070e0")
+save("berry")
+
+canvas(27, 18)
+for x, y in [(9, 14), (17, 15)]:
+    for j, c in enumerate(["273539", "526263", "89938a", "c6c4a7"]):
+        poly([(x - 8 + j, y - j), (x - 5 + j, y - 9), (x + 1, y - 12), (x + 7 - j, y - 6 - j), (x + 7 - j, y - j * 3)], c)
+save("stone")
+
+canvas(22, 20)
+for x in range(2, 20, 2):
+    y = r.randint(3, 11)
+    line(11, 18, x, y, "1c4c34", 3)
+    line(11, 16, x, y, "a5c84c")
+    line(x, y, x, y - 2, "f1bf62")
+save("reed")
+
+canvas(26, 22)
+for x, lean in [(7, -1), (12, 0), (18, 1)]:
+    line(x, 20, x + lean, 6, "1d4e30", 2)
+    for k in range(6):
+        y = 18 - k * 2
+        line(x, y, x - 5, y - 2, "3f8a44")
+        line(x, y, x + 5, y - 1, "6cbc58")
+        d.point((x - 5, y - 2), "#8ed46a")
+        d.point((x + 5, y - 1), "#a8e07a")
+save("fern")
+
+canvas(20, 16)
+for x, y, c in [(5, 10, "f0d24a"), (10, 7, "f4f0d8"), (15, 11, "e87890"), (8, 12, "f0d24a")]:
+    line(x, 15, x, y + 2, "2f6a34")
+    oval(x, y, 2, 2, c)
+    d.point((x, y), "#fff6c8")
+save("flower")
+
+canvas(22, 16)
+for x, y, c in [(6, 10, "d4543a"), (12, 8, "e8c45a"), (17, 11, "d4543a")]:
+    line(x, 15, x, y + 3, "efe6c8", 2)
+    oval(x, y, 4, 3, c)
+    oval(x, y - 1, 3, 2, "f0a070" if c == "d4543a" else "f4e08a")
+    d.point((x - 1, y - 1), "#fff4d0")
+save("mushroom")
+
+canvas(24, 16)
+for x, y in [(7, 11), (15, 10), (12, 8)]:
+    for j, c in enumerate(["1c4030", "2f6840", "4a8c48"]):
+        oval(x, y - j, 6 - j, 4 - j, c)
+save("bush")
+
+canvas(48, 38)
+poly([(0, 33), (17, 4), (31, 4), (47, 35), (12, 37)], "482e25")
+for x in range(16, 33, 2):
+    line(x, 5, x + 14, 33, r.choice(["dab05a", "b68040", "925030"]), 3)
+line(17, 3, 2, 35, "dd9b55", 3)
+line(17, 3, 30, 35, "ffce77", 3)
+save("hut")
+
+def shade_oval(x, y, w, h, dark, mid, light):
+    oval(x, y, w, h, dark)
+    oval(x, y - 1, max(1, w - 1), max(1, h - 1), mid)
+    oval(x - 1, y - 2, max(1, w - 3), max(1, h - 3), light)
+
+
+def legs(xs, y, color, h=7):
+    for x in xs:
+        line(x, y, x, y + h, "1a1410", 2)
+        line(x, y, x, y + h - 1, color, 1)
+
+
+def rabbit():
+    canvas(32, 28)
+    legs([10, 15, 20, 24], 20, "d8c8a4", 6)
+    shade_oval(16, 16, 10, 7, "b89a68", "e8d4a8", "f6ecd4")
+    oval(8, 18, 3, 3, "f4ead8")
+    shade_oval(23, 12, 6, 5, "c4a878", "ead8b4", "f8f0dc")
+    line(20, 4, 19, 12, "c4a878", 3)
+    line(24, 3, 24, 12, "c4a878", 3)
+    line(20, 5, 19, 11, "f0c8c0", 1)
+    line(24, 4, 24, 11, "f0c8c0", 1)
+    d.point((25, 11), "#2a2018")
+    d.point((28, 13), "#d08078")
+    oval(27, 14, 2, 1, "f4ead8")
+    save("animal0")
+
+
+def wolf():
+    canvas(44, 30)
+    line(6, 16, 1, 10, "4a5058", 4)
+    line(6, 16, 2, 11, "8a9098", 2)
+    legs([14, 20, 28, 34], 20, "6a7078", 8)
+    shade_oval(22, 16, 14, 8, "3e444c", "6a7078", "9aa0a6")
+    oval(16, 18, 6, 4, "d0ccc4")
+    shade_oval(34, 12, 7, 6, "4a5058", "7a8088", "b0b4b8")
+    poly([(30, 8), (32, 1), (35, 8)], "4a5058")
+    poly([(35, 8), (38, 2), (40, 9)], "4a5058")
+    poly([(31, 7), (32, 3), (34, 7)], "c8b0a8")
+    poly([(36, 7), (38, 4), (39, 8)], "c8b0a8")
+    oval(40, 14, 4, 2, "8a9098")
+    d.point((36, 11), "#1a1410")
+    d.point((43, 14), "#1a1410")
+    line(12, 14, 18, 12, "c8c4bc")
+    save("animal1")
+
+
+def deer():
+    canvas(44, 40)
+    line(28, 8, 24, 1, "c4a070", 2)
+    line(24, 1, 21, 4, "c4a070", 1)
+    line(24, 1, 27, 3, "c4a070", 1)
+    line(32, 8, 36, 1, "c4a070", 2)
+    line(36, 1, 39, 4, "c4a070", 1)
+    line(36, 1, 33, 3, "c4a070", 1)
+    legs([14, 20, 28, 34], 26, "8a5a32", 12)
+    shade_oval(22, 22, 14, 8, "7a4e28", "b07840", "d4a060")
+    for x, y in [(16, 20), (22, 18), (28, 21), (18, 24)]:
+        d.point((x, y), "#f0d8a8")
+    line(30, 20, 34, 12, "8a5a32", 4)
+    shade_oval(36, 11, 6, 5, "8a5a32", "c08848", "e0b070")
+    oval(32, 8, 2, 3, "a06838")
+    oval(40, 8, 2, 3, "a06838")
+    d.point((38, 10), "#241810")
+    d.point((41, 13), "#3a2418")
+    oval(10, 22, 2, 2, "f0e0c0")
+    save("animal2")
+
+
+def fox():
+    canvas(42, 28)
+    line(8, 16, 1, 12, "d06028", 5)
+    line(7, 16, 2, 13, "f0a050", 3)
+    oval(3, 12, 3, 2, "f4e6c8")
+    legs([14, 19, 26, 31], 19, "c45a22", 7)
+    shade_oval(20, 15, 12, 7, "b04c1c", "e07030", "f0a050")
+    oval(16, 17, 5, 3, "f4e6c8")
+    shade_oval(32, 11, 6, 5, "c45a22", "e88840", "f4b868")
+    poly([(28, 8), (29, 1), (33, 8)], "c45a22")
+    poly([(33, 8), (36, 2), (38, 9)], "c45a22")
+    poly([(29, 7), (30, 3), (32, 7)], "f0c8b0")
+    poly([(34, 7), (36, 4), (37, 8)], "f0c8b0")
+    oval(38, 13, 4, 2, "f0a050")
+    d.point((34, 10), "#241810")
+    d.point((41, 13), "#2a1810")
+    save("animal3")
+
+
+def bird():
+    canvas(30, 24)
+    line(12, 18, 11, 22, "c48830", 1)
+    line(16, 18, 17, 22, "c48830", 1)
+    shade_oval(14, 13, 8, 6, "2e4a68", "4a78a0", "7aabd0")
+    poly([(8, 12), (2, 8), (10, 14)], "3a5a78")
+    poly([(8, 14), (3, 16), (11, 16)], "5a88b0")
+    shade_oval(21, 9, 4, 4, "3a5a78", "6a98c0", "9cc4e0")
+    poly([(24, 9), (29, 10), (24, 12)], "e0a040")
+    d.point((22, 8), "#1a1410")
+    line(6, 14, 2, 18, "2e4a68", 2)
+    save("animal4")
+
+
+def boar():
+    canvas(40, 26)
+    legs([12, 18, 26, 32], 18, "5a4030", 6)
+    shade_oval(20, 14, 13, 8, "3a281c", "6a4a34", "8a6848")
+    shade_oval(32, 13, 6, 5, "4a3428", "7a543c", "9a7050")
+    oval(28, 8, 2, 2, "4a3428")
+    line(36, 15, 39, 13, "efe6c8", 2)
+    line(36, 16, 39, 17, "efe6c8", 2)
+    d.point((34, 12), "#1c1410")
+    d.point((37, 14), "#2a2018")
+    line(8, 12, 5, 8, "4a3428", 2)
+    for x in range(12, 28, 3):
+        d.point((x, 9), "#3a281c")
+    save("animal5")
+
+
+rabbit()
+wolf()
+deer()
+fox()
+bird()
+boar()
+
+# cave pieces
+canvas(64, 52)
+poly([(2, 50), (6, 28), (14, 12), (28, 4), (42, 6), (54, 16), (62, 32), (62, 50)], "2e3238")
+poly([(6, 50), (10, 30), (18, 16), (30, 10), (44, 12), (54, 22), (58, 50)], "4a5058")
+poly([(12, 50), (16, 32), (24, 22), (34, 18), (44, 24), (50, 50)], "1a1c22")
+poly([(20, 50), (24, 36), (32, 28), (40, 36), (44, 50)], "07080c")
+for x, y, w, h in [(10, 22, 5, 3), (22, 12, 6, 3), (40, 14, 5, 3), (52, 26, 4, 3), (14, 38, 4, 2), (50, 40, 5, 3)]:
+    oval(x, y, w, h, "6a7078")
+    oval(x - 1, y - 1, max(1, w - 2), max(1, h - 1), "8a9096")
+line(18, 18, 24, 28, "9aa0a6")
+for x, y in [(8, 46), (16, 48), (48, 47), (56, 44)]:
+    oval(x, y, 3, 2, "3d5a38")
+save("cave")
+
+canvas(28, 22)
+poly([(2, 20), (6, 8), (14, 3), (22, 8), (26, 20)], "4a4e56")
+poly([(6, 20), (10, 10), (14, 7), (20, 11), (22, 20)], "2c3038")
+line(8, 12, 16, 8, "7a8088")
+save("rock")
+
+canvas(24, 18)
+poly([(3, 16), (6, 6), (12, 3), (19, 7), (21, 16)], "4a4038")
+for x, y in [(8, 9), (13, 7), (16, 11)]:
+    oval(x, y, 2, 2, "c4a060")
+    d.point((x, y - 1), "#f0d890")
+save("ore")
+
+canvas(30, 16)
+oval(15, 9, 13, 6, "1a4a62")
+oval(15, 8, 10, 4, "2a7a96")
+oval(12, 7, 4, 2, "7ad0e0")
+save("pool")
+
+canvas(18, 16)
+line(9, 15, 9, 9, "d8d0b8", 2)
+oval(9, 7, 6, 4, "6a8ad0")
+oval(9, 6, 4, 2, "b0c8f0")
+d.point((7, 6), "#f4f8ff")
+save("glowshroom")
+
+canvas(16, 18)
+poly([(8, 1), (13, 8), (8, 17), (3, 8)], "4ad0d8")
+poly([(8, 4), (11, 8), (8, 14), (5, 8)], "b8f4f0")
+save("crystal")
+print("art written to", out)

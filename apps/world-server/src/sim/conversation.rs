@@ -1,3 +1,5 @@
+use super::atlas;
+use super::projects;
 use super::*;
 impl Person {
     pub fn talk(&mut self, msg: &str, t: usize) {
@@ -11,15 +13,39 @@ impl Person {
                 self.life.sleep
             )
         } else if s.contains("objetivo") || s.contains("meta") {
+            let project = if self.business.goal > self.business.sites.len() {
+                format!(
+                    " Agora meu projeto é {}.",
+                    projects::PLANS[self.business.goal - 1].title
+                )
+            } else {
+                String::new()
+            };
             format!(
-                "Quero {}. Minha prioridade agora é {}.",
+                "Quero {}. Minha prioridade agora é {}.{}",
                 [
                     "cultivar alimentos",
                     "explorar o vale",
                     "investigar minerais",
                     "aprender a caçar"
                 ][self.life.identity.goal as usize],
-                self.action.to_lowercase()
+                self.action.to_lowercase(),
+                project
+            )
+        } else if s.contains("caverna") || s.contains("gruta") {
+            if self.cave_seen || self.seen_cave() {
+                format!(
+                    "Conheço a caverna. Lá dentro há veios de minério, cogumelos e água subterrânea. Agora estou {}.",
+                    self.action.to_lowercase()
+                )
+            } else {
+                "Ainda não encontrei uma caverna neste vale.".into()
+            }
+        } else if s.contains("mapa") || s.contains("célula") || s.contains("celula") {
+            let here = atlas::pos_name(self.pos);
+            let known = self.atlas.iter().filter(|c| c.seen).count();
+            format!(
+                "Estou na célula {here}. Já registrei {known} células do vale, com o que vi em cada área."
             )
         } else if s.contains("acredita") || s.contains("crença") {
             if self.life.identity.belief.is_empty() {
@@ -69,10 +95,18 @@ impl Person {
             } else {
                 "Preciso de um machado antes de abrir as toras.".into()
             }
+        } else if let Some(reply) = self.project_chat(&s, t) {
+            reply
         } else if s.contains("casa") || s.contains("cabana") {
-            if self.home.is_some() {
-                "Já construí uma cabana de madeira e fibra. Ainda não sei construir uma casa maior."
-                    .into()
+            if self.stage() >= 1 {
+                "Já evoluí a cabana para uma casa de madeira.".into()
+            } else if self.home.is_some() {
+                format!(
+                    "Tenho uma cabana. Para a casa de madeira preciso de tábuas, toras e fibras. Agora tenho {} tábuas, {} toras e {} fibras.",
+                    self.boards(),
+                    self.bag[1],
+                    self.bag[2]
+                )
             } else if self.skill {
                 format!(
                     "Sei fazer uma cabana. Tenho {} madeiras e {} fibras.",

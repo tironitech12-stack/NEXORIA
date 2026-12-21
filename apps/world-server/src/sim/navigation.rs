@@ -16,7 +16,7 @@ pub(super) fn route(start: usize, map: &[u8], goal: impl Fn(usize) -> bool) -> O
             return Some(step);
         }
         for q in adjacent(p) {
-            if !seen[q] && map[q] != 1 {
+            if !seen[q] && !super::cave::blocked(map[q]) {
                 seen[q] = true;
                 queue.push_back((q, if p == start { q } else { step }));
             }
@@ -30,7 +30,7 @@ pub(super) fn walk_steps(start: usize, map: &[u8]) -> Vec<u16> {
     dist[start] = 0;
     while let Some(p) = queue.pop_front() {
         for q in adjacent(p) {
-            if dist[q] == u16::MAX && map[q] != 1 {
+            if dist[q] == u16::MAX && !super::cave::blocked(map[q]) {
                 dist[q] = dist[p] + 1;
                 queue.push_back(q);
             }

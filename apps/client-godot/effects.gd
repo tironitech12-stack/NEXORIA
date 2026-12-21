@@ -28,11 +28,22 @@ static func project(a):
 	if not a.tools.has("Picareta"):return ["Picareta","2 pedras + cabo + fibra"]
 	if not a.tools.has("Lança"):return ["Lança","1 cabo + pedra + fibra"]
 	if not a.tools.has("Arco"):return ["Arco","2 madeiras + 2 fibras"]
+	if not a.get("fire",false):return ["Fogueira","2 lenha + 1 lasca"]
+	var sites=a.get("business",{}).get("sites",[])
+	var goal=int(a.get("business",{}).get("goal",0))
+	var titles=["Casa de madeira","Bancada","Depósito","Serraria manual","Loja de madeira"]
+	var costs=["20 tábuas + 8 toras + 10 fibras","6 tábuas + 2 cabos","12 tábuas + 6 toras","20 tábuas + 10 toras","30 tábuas + 12 toras + 8 fibras"]
+	if sites.size()<goal and goal>=1 and goal<=5:
+		return [titles[goal-1],costs[goal-1]]
+	if sites.size()>=1 and not a.get("clothes",false):return ["Roupa de couro","3 couro + 1 osso"]
+	if sites.size()>=2 and int(a.goods.get("Minério",0))>=2:return ["Fundição","2 minério + 1 lenha"]
+	if a.tools.has("Picareta") and not a.tools.has("Picareta de metal") and int(a.goods.get("Metal",0))>=1:
+		return ["Picareta de metal","1 metal"]
 	return ["Atividade",a.action]
 
 static func describe(a,tiles):
 	if a.action=="Coletando" and a.wait>0:
-		return {8:"Colhendo a plantação",2:"Colhendo fruta",3:"Cortando madeira" if a.axe else "Recolhendo madeira",4:"Recolhendo pedra",5:"Cortando fibras" if a.knife else "Colhendo fibras"}.get(int(tiles[int(a.pos)]),"Coletando")
+		return {8:"Colhendo a plantação",2:"Colhendo fruta",3:"Cortando madeira" if a.axe else "Recolhendo madeira",4:"Recolhendo pedra",5:"Cortando fibras" if a.knife else "Colhendo fibras",19:"Colhendo cogumelo"}.get(int(tiles[int(a.pos)]),"Coletando")
 	return a.action
 
 static func held(c,p,item,phase):
@@ -86,7 +97,7 @@ static func person(c,p,i,moving):
 			return
 		"Coletando":
 			var kind=int(c.data.tiles[int(a.pos)])
-			var item={8:"Fruta",2:"Fruta",3:"Machado" if a.axe else "Madeira",4:"Pedra",5:"Faca" if a.knife else "Fibra"}.get(kind,"")
+			var item={8:"Fruta",2:"Fruta",3:"Machado" if a.axe else "Madeira",4:"Pedra",5:"Faca" if a.knife else "Fibra",19:"Fruta"}.get(kind,"")
 			if item!="":held(c,hand,item,t*6)
 			color=Color("bbef7c")
 		"Desdobrando tora","Talhando cabos","Instalando assoalho":
@@ -111,8 +122,10 @@ static func person(c,p,i,moving):
 			c.draw_arc(hand,7,-PI/2,PI/2,10,GOLD,1)
 			c.draw_line(hand-Vector2(0,7),hand+Vector2(0,7),Color.WHITE,1)
 			c.draw_line(hand,hand+Vector2(14*lift,0),Color.WHITE,1)
+			c.draw_circle(hand+Vector2(16*lift,-1),2,Color("f4e2b0"))
 		"Caçando com lança":
 			c.draw_line(hand-Vector2(5,0),hand+Vector2(14*lift,-5),GOLD,2)
+			c.draw_circle(hand+Vector2(14*lift,-5),2,Color("f0d0a0"))
 		"Preparando caça":
 			c.draw_circle(hand,3,Color("d88354"))
 		"Lascando pedras","Encaixando lâmina","Fabricando Picareta","Fabricando Arco","Fabricando Lança","Extraindo minério":

@@ -34,7 +34,11 @@ fn society() {
 fn private_state() {
     let mut w = solo();
     let mut ids = BTreeMap::new();
-    let id = ("aa".into(), false);
+    let id = Session {
+        key: "aa".into(),
+        demo: false,
+        room: "LOCAL".into(),
+    };
     let create = || Request::Create {
         name: "Lia".into(),
         look: 0,
@@ -44,8 +48,8 @@ fn private_state() {
         profile: 0,
         identity: Default::default(),
     };
-    reply(&mut w, &mut ids, id.clone(), create());
-    reply(&mut w, &mut ids, id.clone(), create());
+    reply(&mut w, &mut ids, id.clone(), create(), "LOCAL");
+    reply(&mut w, &mut ids, id.clone(), create(), "LOCAL");
     assert_eq!(w.people.len(), 2);
     reply(
         &mut w,
@@ -54,9 +58,20 @@ fn private_state() {
         Request::Talk {
             text: "Faça um abrigo".into(),
         },
+        "LOCAL",
     );
     assert!(!w.people[1].skill);
-    let s = reply(&mut w, &mut ids, ("bb".into(), false), Request::Poll {});
+    let s = reply(
+        &mut w,
+        &mut ids,
+        Session {
+            key: "bb".into(),
+            demo: false,
+            room: "LOCAL".into(),
+        },
+        Request::Poll {},
+        "LOCAL",
+    );
     assert!(!s.contains("Faça um abrigo"));
     assert!(
         serde_json::from_str::<Request>(
@@ -81,9 +96,9 @@ fn death() {
 fn restart() {
     let db = Connection::open_in_memory().unwrap();
     let mut s = Save::load(&db);
-    s.worlds[0] = solo();
+    s.rooms.get_mut("LOCAL").unwrap().land = solo();
     for _ in 0..120 {
-        s.worlds[0].step()
+        s.rooms.get_mut("LOCAL").unwrap().land.step()
     }
     let bytes = serde_json::to_string(&s).unwrap();
     db.execute("INSERT INTO saves VALUES(1,?1)", [&bytes])
@@ -119,8 +134,76 @@ fn no_overbudget_creation() {
         model: String::new(),
         prompt: String::new(),
     };
-    let answer = reply(&mut w, &mut ids, ("new".into(), false), request);
+    let answer = reply(
+        &mut w,
+        &mut ids,
+        Session {
+            key: "new".into(),
+            demo: false,
+            room: "LOCAL".into(),
+        },
+        request,
+        "LOCAL",
+    );
     assert!(answer.contains("30 pontos"));
     assert_eq!(w.people.len(), 1);
     assert!(ids.is_empty())
+}
+#[test]
+fn migrate_legacy_save() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE saves(id INTEGER PRIMARY KEY, body TEXT NOT NULL);")
+        .unwrap();
+    let legacy = serde_json::json!({
+        "worlds": [solo(), Land::new(519, true)],
+        "accounts": {"aa": 0}
+    });
+    db.execute("INSERT INTO saves VALUES(1,?1)", [legacy.to_string()])
+        .unwrap();
+    let save = Save::load(&db);
+    assert_eq!(save.rooms["LOCAL"].land.people[0].name, "Ana");
+    assert_eq!(save.rooms["LOCAL"].accounts["aa"], 0);
+    assert_eq!(save.demo.unwrap().people.len(), 12);
+}
+#[test]
+fn rooms_keep_separate_people() {
+    let mut first = Land::new(518, false);
+    let mut second = Land::new(777, false);
+    let mut a = BTreeMap::new();
+    let mut b = BTreeMap::new();
+    let create = |name: &str| Request::Create {
+        name: name.into(),
+        look: 0,
+        traits: [0; 6],
+        model: String::new(),
+        prompt: String::new(),
+        profile: 0,
+        identity: Default::default(),
+    };
+    reply(
+        &mut first,
+        &mut a,
+        Session {
+            key: "aa".into(),
+            demo: false,
+            room: "SALA1".into(),
+        },
+        create("Lia"),
+        "SALA1",
+    );
+    reply(
+        &mut second,
+        &mut b,
+        Session {
+            key: "bb".into(),
+            demo: false,
+            room: "SALA2".into(),
+        },
+        create("Noa"),
+        "SALA2",
+    );
+    assert_eq!(first.people[0].name, "Lia");
+    assert_eq!(second.people[0].name, "Noa");
+    assert!(!a.contains_key("bb"));
+    assert!(!b.contains_key("aa"));
 }

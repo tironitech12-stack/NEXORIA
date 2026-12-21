@@ -6,7 +6,7 @@
 
 Na criação, abra Atributos e objetivos. Depois, veja Pessoa, Ciência e Diário → Memórias. Pergunte sobre saúde, objetivos, recursos, crenças ou lembranças.
 
-Protótipo desktop em português. No Windows preparado, abra **Jogar.cmd**. Mantenha a janela do lançador aberta. O servidor encerra quando o jogo fecha. Abra Criar habitante, digite o nome e escolha aparência e perfil. Na demo, use as setas no topo para alternar entre 12 habitantes. Os dois mundos têm estados separados.
+Protótipo em português, agora também no navegador e no celular. No Windows preparado, abra **Jogar.cmd** para o modo desktop ou **Jogar web.cmd** para o modo web. Mantenha a janela do lançador aberta. O servidor encerra quando o jogo fecha. Abra Criar habitante, digite o nome e escolha aparência e perfil. Na demo, use as setas no topo para alternar entre 12 habitantes. Os dois mundos têm estados separados.
 
 Arraste o mapa com o botão esquerdo, use a roda para aproximar, Seguir para centralizar e F11 para tela cheia. Na conversa experimente “E a água?”, “Está com fome?” ou “Como vai o abrigo?”. As respostas são locais e baseadas em regras. Um conselho de água pode mudar a prioridade temporária. Nenhuma mensagem concede itens ou técnicas.
 
@@ -21,6 +21,14 @@ Arraste o mapa com o botão esquerdo, use a roda para aproximar, Seguir para cen
 - Servidor independente — `cargo run --locked`. Em outro terminal, `godot4 --path apps/client-godot`. Para importar um checkout novo, antes rode `godot4 --headless --path apps/client-godot --import`. Nesse modo o mundo continua sem cliente até interromper o servidor. Evite dois servidores na porta 17342.
 - Dados — O servidor prioriza NEXORIA_DB, depois o caminho de save-path.local e por último terra.sqlite na raiz. Nesta instalação, o banco ativo está em D:/NEXORIA-Saves/terra.sqlite. O arquivo na raiz ficou como backup. Com save-path.local presente o servidor exige que o banco exista. Falhas de escrita pausam a simulação, com nova tentativa a cada três segundos. A identidade local fica em user://local.key, normalmente %APPDATA%\Godot\app_userdata\Terra Viva no Windows. Preserve a chave e o banco juntos. Há uma vida ativa por chave no mundo normal. Depois da morte, Nova vida cria outra pessoa.
 - **Reiniciar os dois mundos de desenvolvimento** — com o servidor parado, mova o banco e eventuais arquivos auxiliares para uma pasta de backup. A próxima execução começa do zero. O tempo parado não conta.
+
+## Web, celular e salas com amigos
+
+- No Windows, **Jogar web.cmd** recompila o servidor, exporta o cliente Godot para `web/` e abre `http://127.0.0.1:17342`.
+- No celular da mesma rede, abra `http://IP-DO-COMPUTADOR:17342`. Gire a tela. Arraste o mapa com o dedo e use `+` / `−` para o zoom.
+- **Criar sala com amigos** gera um código. Os outros entram com **Entrar** e o mesmo código. Cada chave cria o próprio habitante naquela sala, até 16 pessoas.
+- O mundo da sala continua enquanto o servidor estiver ligado. Publique o servidor em Fly.io, Railway ou Render com disco persistente. O `Dockerfile` e o `fly.toml` sobem o processo e o cliente web juntos. O Vercel pode hospedar só os arquivos de `web/`, desde que o cliente aponte para o servidor com `?server=wss://seu-servidor`.
+- HTTPS exige `wss://`. Saúde do processo: `GET /health`.
 
 ## Validação
 
@@ -37,4 +45,8 @@ O inventário rolável inclui ferramentas e recursos novos. A picareta extrai mi
 
 ## Carpintaria
 
-A madeira antiga representa toras. Com machado, uma árvore fornece duas toras e uma lenha. Uma tora vira três tábuas e uma lasca. Uma tábua dá dois cabos para picareta e lança. Duas tábuas permitem instalar um assoalho no abrigo, reduzindo o descanso de 12 para 9 ciclos. Lenha e lascas ainda não possuem uso posterior.
+A madeira antiga representa toras. Com machado, uma árvore fornece duas toras e uma lenha. Uma tora vira três tábuas e uma lasca. Uma tábua dá dois cabos para picareta e lança. Duas tábuas permitem instalar um assoalho no abrigo, reduzindo o descanso de 12 para 9 ciclos.
+
+O vale é lido em 64 células, de a1 a h8. Cada célula cobre 8 × 8 casas. A primeira passagem registra a célula no diário e no Mapa, com árvores, pedras, frutas, fibras, rio e abrigo vistos ali. A aba Mapa lista as células visitadas.
+
+Depois das ferramentas, o habitante evolui com um projeto de vida: fogueira com lenha e lasca, casa de madeira, bancada, depósito, serraria e loja. Couro e osso viram roupa. Com a bancada, minério e lenha viram metal e depois uma picareta mais rápida.

@@ -79,11 +79,63 @@ impl Person {
                 self.floor = true;
                 "Abrigo com assoalho · −2 tábuas."
             }
-            "Extraindo minério" if self.has("Picareta") && m[p] == 4 => {
-                m[p] = 0;
-                *self.goods.entry("Minério".into()).or_default() += 1;
-                "Extraí minério da rocha."
+            "Extraindo minério" if self.has("Picareta") && (m[p] == 4 || m[p] == cave::ORE) => {
+                let cave_vein = m[p] == cave::ORE;
+                m[p] = if cave_vein { cave::FLOOR } else { 0 };
+                *self.goods.entry("Minério".into()).or_default() += if cave_vein { 2 } else { 1 };
+                if cave_vein {
+                    "Extraí um veio finito da caverna · +2 minério."
+                } else {
+                    "Extraí minério da rocha."
+                }
             }
+            "Acendendo fogueira"
+                if !self.fire
+                    && self.home == Some(p)
+                    && self.goods.get("Lenha").copied().unwrap_or(0) >= 2
+                    && self.goods.get("Lasca").copied().unwrap_or(0) >= 1 =>
+            {
+                *self.goods.get_mut("Lenha").unwrap() -= 2;
+                *self.goods.get_mut("Lasca").unwrap() -= 1;
+                self.fire = true;
+                "Fogueira acesa · −2 lenha, −1 lasca. O abrigo fica mais quente."
+            }
+            "Costurando couro"
+                if !self.clothes
+                    && self.home == Some(p)
+                    && self.goods.get("Couro").copied().unwrap_or(0) >= 3
+                    && self.goods.get("Osso").copied().unwrap_or(0) >= 1 =>
+            {
+                *self.goods.get_mut("Couro").unwrap() -= 3;
+                *self.goods.get_mut("Osso").unwrap() -= 1;
+                self.clothes = true;
+                "Costurei roupa de couro · −3 couro, −1 osso."
+            }
+            "Fundindo minério"
+                if self.home == Some(p)
+                    && self.goods.get("Minério").copied().unwrap_or(0) >= 2
+                    && self.goods.get("Lenha").copied().unwrap_or(0) >= 1 =>
+            {
+                *self.goods.get_mut("Minério").unwrap() -= 2;
+                *self.goods.get_mut("Lenha").unwrap() -= 1;
+                *self.goods.entry("Metal".into()).or_default() += 1;
+                "Fundi minério · −2 minério, −1 lenha, +1 metal."
+            }
+            "Forjando picareta de metal"
+                if self.has("Picareta")
+                    && !self.has("Picareta de metal")
+                    && self.goods.get("Metal").copied().unwrap_or(0) >= 1 =>
+            {
+                *self.goods.get_mut("Metal").unwrap() -= 1;
+                self.tools.push("Picareta de metal".into());
+                "Forjei uma picareta de metal · −1 metal. A extração ficou mais rápida."
+            }
+            "Abastecendo loja" if self.boards() >= 4 => {
+                *self.goods.get_mut("Tábua").unwrap() -= 4;
+                self.business.offers = 3;
+                "Abasteci a loja com tábuas."
+            }
+            "Atendendo na loja" | "Negociando tábuas" => "Negociei na madeireira.",
             action if action.starts_with("Fabricando ") => {
                 let name = action.trim_start_matches("Fabricando ");
                 if let Some(&(tool, w, f, k)) = RECIPES.iter().find(|r| r.0 == name)
@@ -119,9 +171,13 @@ impl Person {
                 }
             }
 
-            "Bebendo água" => {
+            "Bebendo água" | "Bebendo água da caverna" => {
                 self.thirst = 0;
-                "Bebi no rio."
+                if self.action == "Bebendo água da caverna" {
+                    "Bebi da água subterrânea."
+                } else {
+                    "Bebi no rio."
+                }
             }
             "Comendo fruta" if self.bag[0] > 0 => {
                 self.bag[0] -= 1;
@@ -184,6 +240,11 @@ impl Person {
                 m[p] = 0;
                 "Colheita · +3 frutas."
             }
+            "Coletando" if m[p] == cave::SHROOM => {
+                self.bag[0] = self.bag[0].saturating_add(1);
+                m[p] = cave::FLOOR;
+                "Colhi um cogumelo da caverna."
+            }
             "Coletando" if m[p] == 3 && self.axe && self.bag[1] <= 253 => {
                 m[p] = 0;
                 self.bag[1] += 2;
@@ -200,11 +261,18 @@ impl Person {
                 self.bag[j] += 1;
                 ["Colhi uma fruta.", "Recolhi uma tora.", "Coletei fibras."][j]
             }
+            _ if self.action.starts_with("Construindo · ") => {
+                let done = self.finish_site(m);
+                self.life
+                    .practice("Instalando assoalho", done.contains("concluída"));
+                self.note(t, &done);
+                return;
+            }
             _ => "O recurso já não está aqui.",
         };
         self.life.practice(
             &self.action,
-            !["escapou", "soltou", "falhou", "já não"]
+            !["escapou", "soltou", "falhou", "já não", "adiada"]
                 .iter()
                 .any(|k| msg.contains(k)),
         );

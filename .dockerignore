@@ -1,0 +1,8 @@
+.git
+target
+*.sqlite*
+*.exe
+*.log
+.godot
+save-path.local
+apps/client-godot/.godot

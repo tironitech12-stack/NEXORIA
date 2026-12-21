@@ -27,8 +27,31 @@ pub fn motive(a: &Person) -> String {
         "Buscando privacidade" => "Necessidade fisiológica",
         "Testando amarras" => "Investiga como fixar os galhos",
         "Plantando sementes" => "Quer ter alimento por perto",
-        "Explorando o vale" => "Procura locais ainda pouco visitados",
+        "Explorando o vale" => "Cartografa o vale célula a célula",
+        "Explorando a caverna" | "Entrando na caverna" | "Indo à caverna" | "Saindo da caverna" => {
+            "Explora a caverna, os veios e a água subterrânea"
+        }
+        "Explorando veios da caverna"
+        | "Buscando cogumelos"
+        | "Indo à água subterrânea"
+        | "Bebendo água da caverna" => "Usa os recursos finitos da caverna",
         "Erguendo abrigo" => "Precisa de proteção para descansar",
+        "Acendendo fogueira" | "Levando lenha ao abrigo" => {
+            "Usa lenha e lascas para aquecer o abrigo"
+        }
+        "Costurando couro" | "Levando couro ao abrigo" => "Transforma couro e osso em roupa",
+        "Fundindo minério" | "Levando minério à bancada" => {
+            "Aprende a usar o minério na bancada"
+        }
+        "Forjando picareta de metal" => "Melhora a ferramenta de mineração",
+        s if s.starts_with("Construindo") || s.starts_with("Levando materiais") => {
+            "Usa os materiais para evoluir a moradia"
+        }
+        "Buscando madeira" | "Desdobrando tora" | "Talhando cabos"
+            if a.business.goal > a.business.sites.len() =>
+        {
+            "Junta materiais para o próximo projeto"
+        }
         "Rastreando presa" | "Caçando com arco" | "Caçando com lança" => {
             "Busca alimento e materiais"
         }
@@ -36,7 +59,8 @@ pub fn motive(a: &Person) -> String {
         _ if !a.skill => "Procura materiais para um experimento",
         _ if a.home.is_none() => "Prepara o abrigo",
         _ if !a.axe || a.tools.len() < 3 => "Desenvolve ferramentas",
-        _ => "Mantém as reservas do abrigo",
+        _ if a.business.goal > a.business.sites.len() => "Evolui com um projeto de construção",
+        _ => "Mantém as reservas e registra o vale",
     }
     .into()
 }

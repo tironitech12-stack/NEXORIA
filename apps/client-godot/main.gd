@@ -34,11 +34,18 @@ func track(packet):
 
 var ws := WebSocketPeer.new()
 var key := ""
+var room := "LOCAL"
+var join_code := ""
 var demo := false
 var subject := 0
 var data := {}
 var art := {}
 var positions := {}
+var seen_tiles := []
+var seen_animals := []
+var bursts := []
+const SPECIES=["animal1","animal0","animal2","animal3","animal4","animal5"]
+const TREES=["tree0","tree1","tree2","tree3","tree4","tree5"]
 var cam := Vector2(660,780)
 var zoom := 2.35
 var follow := true
@@ -68,7 +75,7 @@ const PROFILES=["Inventivo","Cauteloso","Coletor"]
 
 func _ready():
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
-	for n in ["vale","tree0","tree1","tree2","fruit","stone","reed","hut","animal0","animal1","person0","person1","person2","person3"]:
+	for n in ["vale","tree0","tree1","tree2","tree3","tree4","tree5","stump","fruit","berry","stone","reed","fern","flower","mushroom","bush","hut","animal0","animal1","animal2","animal3","animal4","animal5","person0","person1","person2","person3","cave","rock","ore","pool","glowshroom","crystal"]:
 		art[n]=load("res://art/"+n+".png")
 	add_child(ui)
 	if FileAccess.file_exists("user://local.key"):
@@ -77,15 +84,40 @@ func _ready():
 		key=Crypto.new().generate_random_bytes(32).hex_encode()
 		var file=FileAccess.open("user://local.key",FileAccess.WRITE)
 		file.store_string(key)
+	if FileAccess.file_exists("user://room.code"):
+		room=FileAccess.get_file_as_string("user://room.code").strip_edges().to_upper()
+	if room.is_empty():
+		room="LOCAL"
 	smoke="--smoke" in OS.get_cmdline_user_args()
+	if smoke or OS.has_environment("NEXORIA_TEST"):
+		room="LOCAL"
 	demo=smoke
 	build()
 	connect_local()
 
+func server_url():
+	if OS.has_feature("web"):
+		var override=str(JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('server')||''"))
+		if override!="":
+			return override
+		var host=str(JavaScriptBridge.eval("window.location.host"))
+		var https=str(JavaScriptBridge.eval("window.location.protocol"))=="https:"
+		return ("wss://" if https else "ws://")+host
+	if OS.has_environment("NEXORIA_WS"):
+		return OS.get_environment("NEXORIA_WS")
+	return "ws://127.0.0.1:17343" if OS.has_environment("NEXORIA_TEST") else "ws://127.0.0.1:17342"
+
+func remember_room(code):
+	room=code.strip_edges().to_upper()
+	if room.is_empty():
+		room="LOCAL"
+	var file=FileAccess.open("user://room.code",FileAccess.WRITE)
+	file.store_string(room)
+
 func connect_local():
 	ws=WebSocketPeer.new()
 	ws.inbound_buffer_size=2097152
-	ws.connect_to_url("ws://127.0.0.1:17343" if OS.has_environment("NEXORIA_TEST") else "ws://127.0.0.1:17342")
+	ws.connect_to_url(server_url())
 	ready_ws=false
 	retry=2.0
 
@@ -103,16 +135,25 @@ func _process(dt):
 	if ws.get_ready_state()==WebSocketPeer.STATE_OPEN:
 		if not ready_ws:
 			ready_ws=true
-			send({"op":"Hello","key":key,"demo":demo})
+			send({"op":"Hello","key":key,"demo":demo,"room":room})
 		while ws.get_available_packet_count()>0:
 			var packet=JSON.parse_string(ws.get_packet().get_string_from_utf8())
 			waiting=false
 			if packet is Dictionary and packet.demo==demo:
+				if packet.get("created","")!="":
+					remember_room(str(packet.created))
+					data={}
+					positions.clear()
+					send({"op":"Hello","key":key,"demo":false,"room":room})
+					screen="create"
+					build()
+					continue
 				if demo:
 					packet.me=packet.subjects[subject]
 					packet.id=subject
 				var changed=data.is_empty() or (data.me==null)!=(packet.me==null) or (packet.me!=null and data.me!=null and (data.me.hp>0)!=(packet.me.hp>0))
 				track(packet)
+				watch_world(packet)
 				data=packet
 				if packet.error!="":
 					status.text=packet.error
@@ -127,7 +168,7 @@ func _process(dt):
 			send({"op":"Poll"})
 	else:
 		ready_ws=false
-		status.text="Reconectando ao servidor local…"
+		status.text="Reconectando ao servidor…"
 		if screen=="world" and is_instance_valid(clock_label):
 			clock_label.text="Sem conexão\nSimulação indisponível"
 		if retry<=0: connect_local()
@@ -151,6 +192,42 @@ func capture():
 	print("Captura ",err)
 	get_tree().quit(err)
 
+func watch_world(packet):
+	if packet.get("tiles",[]).size()!=4096:return
+	if seen_tiles.size()==4096:
+		for i in 4096:
+			if int(seen_tiles[i])==3 and int(packet.tiles[i])==0:
+				bursts.append({"kind":"fell","pos":point(i),"t":elapsed,"art":tree_name(i,seen_tiles)})
+			elif int(seen_tiles[i]) in [14,15,16,17,18,19] and int(packet.tiles[i])==15 and int(seen_tiles[i]) in [17,19]:
+				bursts.append({"kind":"mine","pos":point(i),"t":elapsed})
+	if seen_animals.size()==packet.get("animals",[]).size():
+		for i in packet.animals.size():
+			if int(seen_animals[i])<4096 and int(packet.animals[i])==4096:
+				bursts.append({"kind":"hunt","pos":point(seen_animals[i]),"t":elapsed,"art":animal_name(i,packet)})
+	seen_tiles=packet.tiles.duplicate()
+	seen_animals=packet.get("animals",[]).duplicate()
+	bursts=bursts.filter(func(b):return elapsed-b.t<1.4)
+
+func tree_name(i,tiles=null):
+	var map=tiles if tiles!=null else data.tiles
+	var x=int(i)%64
+	for q in [i-1,i+1,i-64,i+64]:
+		if q>=0 and q<4096 and abs((q%64)-x)<=1 and int(map[q])==1:
+			return "tree4"
+	return TREES[(i*17+i/64)%6]
+
+func plant_name(i,k):
+	if k==2:return "berry" if (i*13)%3==0 else "fruit"
+	if k==5 or k==7:return "fern" if (i*7)%2==0 else "reed"
+	if k==8:return "fruit"
+	return "fruit"
+
+func animal_name(i,packet=null):
+	var src=packet if packet!=null else data
+	var kinds=src.get("animal_kinds",[])
+	var kind=int(kinds[i]) if i<kinds.size() else (0 if i==0 else 1+(i%5))
+	return SPECIES[clampi(kind,0,SPECIES.size()-1)]
+
 func point(i):
 	return Vector2(int(i)%64*24+12,floori(i/64.0)*24+12)
 
@@ -169,25 +246,49 @@ func _draw():
 	var offset=(center-cam*z).round()
 	draw_set_transform(offset,0,Vector2(z,z))
 	draw_texture(art.vale,Vector2.ZERO)
-	if data.is_empty():return
+	if data.is_empty() or data.get("tiles",[]).size()!=4096:return
+	draw_atlas()
 	for i in 145:
 		var y=fmod(i*63.7+elapsed*4,1536)
 		var v=y/24-0.5
 		var x=(35.5+6*sin(v/6)+2*cos(v/3.7))*24+sin(i*16.4)*48
 		draw_line(Vector2(x,y),Vector2(x+3+sin(i+elapsed)*3,y),Color("bafaff87"),1)
 	var near=Rect2(-offset/z,Vector2(1280,720)/z).grow(90)
+	draw_ground(near)
 	var objects=[]
 	for i in 4096:
 		var k=int(data.tiles[i])
-		if k<2:continue
 		var p=point(i)
 		if not near.has_point(p):continue
-		var n=["","","fruit","tree"+str((i*17+i/64)%3),"stone","reed","hut","reed","fruit"][k]
-		objects.append([p.y,p,n,0.72+(i%7)*0.05 if k==3 else 0.88])
+		if k==0 and (i*19+i/64)%7==0:
+			var deco=["flower","fern","bush","mushroom"][(i*5)%4]
+			objects.append([p.y-2,p+Vector2((i%5)-2,2),deco,0.7])
+			continue
+		if k<2:continue
+		var n="fruit"
+		var s=0.88
+		if k==3:
+			n=tree_name(i)
+			s=0.72+(i%7)*0.05
+		elif k==2 or k==8:n=plant_name(i,k)
+		elif k==4:n="stone"
+		elif k==5 or k==7:n=plant_name(i,k)
+		elif k==14:n="rock";s=0.95
+		elif k==16:n="cave";s=1.15
+		elif k==17:n="ore";s=0.9
+		elif k==18:n="pool";s=1.0
+		elif k==19:n="glowshroom";s=0.85
+		elif k==15:
+			if (i*11)%5==0:n="crystal";s=0.7
+			else:continue
+		elif k>=6:n="hut";s=1.05 if k>=9 else 0.88
+		objects.append([p.y,p,n,s])
 	for i in data.animals.size():
 		if data.animals[i]==4096:continue
 		var p=positions.get(data.people.size()+i,point(data.animals[i]))
-		objects.append([p.y,p,"animal1" if i==0 else "animal0",1.0 if i==0 else 0.62])
+		p.y-=abs(sin(elapsed*8+i))*1.4
+		var n=animal_name(i)
+		objects.append([p.y,p,n,1.05 if n=="animal1" else (0.95 if n=="animal2" else 0.82)])
 	for i in data.people.size():
 		if not data.people[i][2]:continue
 		var p=positions.get(i,point(data.people[i][0]))
@@ -197,7 +298,7 @@ func _draw():
 	objects.sort_custom(func(a,b):return a[0]<b[0])
 	for o in objects:
 		var alpha=1.0
-		if o[2].begins_with("tree") or o[2]=="hut":
+		if o[2].begins_with("tree") or o[2]=="hut" or o[2]=="cave":
 			for i in data.people.size():
 				var diff=o[1]-positions.get(i,Vector2.ZERO)
 				if abs(diff.x)<22 and diff.y>=0 and diff.y<67:alpha=0.20
@@ -208,6 +309,7 @@ func _draw():
 			var sz=tex.get_size()*o[3]
 			draw_texture_rect(tex,Rect2(o[1]-Vector2(sz.x/2,sz.y),sz),false,Color(1,1,1,alpha))
 		else:sprite(o[2],o[1],o[3])
+	draw_bursts()
 	draw_set_transform(Vector2.ZERO)
 	if data.get("weather",[false])[0]:
 		for i in 158:
@@ -215,6 +317,7 @@ func _draw():
 			draw_line(drop,drop+Vector2(-3,10),Color("b5e6ee86"),1)
 	var night=clampf(-sin((data.tick/1440.0+0.08)*TAU)*0.46,0,0.46)
 	draw_rect(Rect2(0,0,1280,720),Color(0.035,0.07,0.26,night))
+	draw_cave_light(offset,z)
 	if screen=="world" and data.me!=null and data.me.hp>0:
 		var pos=positions.get(int(data.id),point(data.me.pos))*z+offset
 		pos.y-=30*z+8+sin(elapsed*3)*3
@@ -277,6 +380,18 @@ func back():
 	connect_local()
 	build()
 
+func enter_room(code):
+	remember_room(code)
+	demo=false
+	data={}
+	positions.clear()
+	screen="menu"
+	connect_local()
+	build()
+
+func leave_room():
+	enter_room("LOCAL")
+
 func open_world():
 	screen="world"
 	follow=true
@@ -293,22 +408,35 @@ func build():
 	for c in ui.get_children():c.queue_free()
 	status=label("",32,684,15,GOLD)
 	if screen=="menu":
-		panel(70,112,402,485)
-		label("N E X O R I A     /     01",106,149,15,GOLD)
-		label(ProjectSettings.get_setting("application/config/name"),104,183,52)
-		label("Vale das Águas",107,258,24,PALE)
-		label("Uma vida autônoma. Acompanhe suas\nescolhas e converse pelo caminho.",107,310,16)
-		button("Continuar" if data.get("me")!=null else "Criar habitante",106,393,330,func():
+		panel(70,48,520,624)
+		label("N E X O R I A     /     01",106,72,15,GOLD)
+		label(ProjectSettings.get_setting("application/config/name"),104,104,48)
+		label("Vale das Águas",107,168,24,PALE)
+		label("Jogue no navegador ou no celular.\nCrie uma sala e mande o código aos amigos.",107,214,16)
+		label("Sala atual   ·   "+("mundo local" if room=="LOCAL" else room),107,278,16,GOLD)
+		button("Continuar" if data.get("me")!=null else "Criar habitante",106,318,448,func():
 			if data.get("me")!=null: open_world()
 			else:
 				screen="create"
 				build(),true)
-		button("Sociedade experimental",106,448,330,func():
+		button("Criar sala com amigos",106,370,448,func():
+			send({"op":"CreateRoom"}))
+		entry=field(106,424,250,"Código da sala")
+		entry.max_length=8
+		entry.text=join_code
+		entry.text_changed.connect(func(s):join_code=s)
+		entry.text_submitted.connect(func(s):enter_room(s))
+		button("Entrar",366,424,188,func():enter_room(join_code),true)
+		button("Sociedade experimental",106,478,448,func():
 			demo=true
 			data={}
 			positions.clear()
 			connect_local())
-		button("Tela cheia   ·   F11",106,503,330,toggle_window)
+		if room!="LOCAL":
+			button("Voltar ao mundo local",106,530,448,leave_room)
+		else:
+			button("Tela cheia   ·   F11",106,530,448,toggle_window)
+		label("No celular, gire a tela e use o dedo para mover o mapa.",107,590,14,PALE)
 	elif screen=="create":
 		Custom.create(self)
 	else:
@@ -332,12 +460,20 @@ func build():
 		feedback.size=Vector2(255,75)
 		panel(943,18,317,80)
 		clock_label=label("",963,32,16,GOLD)
+		button("+",1210,110,50,func():
+			zoom=clampf(zoom*1.16,0.39,5))
+		button("−",1210,160,50,func():
+			zoom=clampf(zoom*0.86,0.39,5))
+		if data.get("invite",null)!=null:
+			button("Copiar código "+str(data.invite),943,214,317,copy_invite)
 		panel(125,624,1030,64)
 		var x=136
 		for n in ["Conversa","Diário","Pessoa","Ciência","Relações"]:
 			button(n,x,634,120,show_tab.bind(n),tab==n)
 			x+=127
-		button("Mapa",x,634,100,map_view)
+		button("Mapa",x,634,100,func():
+			map_view()
+			show_tab("Mapa"),tab=="Mapa")
 		button("Seguir",x+107,634,110,recenter)
 		button("Menu",x+224,634,143,back)
 		if tab!="":
@@ -414,9 +550,10 @@ func refresh():
 	project_label.text=project[0]+"\n"+project[1]
 	feedback.text=feedback_text if elapsed<feedback_until else ("Cabana construída" if a.home!=null else "Sem abrigo")
 	if a.floor and elapsed>=feedback_until:feedback.text="Cabana com assoalho"
-	stats.text="%s   ·   %d anos     ♥  %d%%\nFome %d%%     Sede %d%%     Energia %d%%\n%s"%[a.name,a.life.age,a.hp,a.hunger,a.thirst,a.energy,FX.describe(a,data.tiles) if a.hp>0 else "Fim da vida · "+a.action]
+	var cell="%s%d"%[char(97+(int(a.pos)%64)/8),(int(a.pos)/64)/8+1]
+	stats.text="%s   ·   %d anos     ♥  %d%%\nFome %d%%     Sede %d%%     Energia %d%%\n%s   ·   célula %s"%[a.name,a.life.age,a.hp,a.hunger,a.thirst,a.energy,FX.describe(a,data.tiles) if a.hp>0 else "Fim da vida · "+a.action,cell]
 	reason.text=a.life.cause
-	clock_label.text="DIA %02d     %02d:%02d      •   Conectado\n%s"%[1+t/1440,t/60%24,t%60,"Demo 2×   ·   12 habitantes sintéticos" if demo else ("Chuva" if data.weather[0] else "Vale das Águas")+"   ·   %d °C"%data.weather[1]]
+	clock_label.text="DIA %02d     %02d:%02d      •   Conectado\n%s"%[1+t/1440,t/60%24,t%60,"Demo 2×   ·   12 habitantes sintéticos" if demo else (("Sala "+str(data.get("invite",room))+"   ·   ") if data.get("invite",null)!=null else "")+("Chuva" if data.weather[0] else "Vale das Águas")+"   ·   %d °C"%data.weather[1]]
 	match tab:
 		"Conversa":
 			var info="IA local"
@@ -446,12 +583,110 @@ func refresh():
 			body.text="Encontros e confiança\n\n" if a.ties.size() else "Ainda não encontrou outra pessoa."
 			if a.life.partners.size():body.text+="Parcerias · "+", ".join(a.life.partners)+"\n"
 			for n in a.ties:body.text+=n+"    ·    "+str(int(a.ties[n]))+"\n"
+		"Mapa":
+			body.text=atlas_text(a)
+
+func cell_name(p):
+	return "%s%d"%[char(97+(int(p)%64)/8),(int(p)/64)/8+1]
+
+func atlas_text(a):
+	var here=cell_name(a.pos)
+	var lines=["Célula atual · %s"%here,"Colunas a–h, linhas 1–8. Cada célula cobre 8 × 8 casas.",""]
+	var atlas=a.get("atlas",[])
+	var known=0
+	for i in atlas.size():
+		var cell=atlas[i]
+		if not cell.get("seen",false):continue
+		known+=1
+		var bits=[]
+		if int(cell.get("wood",0)):bits.append("%d árvores"%int(cell.wood))
+		if int(cell.get("stone",0)):bits.append("%d pedras"%int(cell.stone))
+		if int(cell.get("fruit",0)):bits.append("%d frutas"%int(cell.fruit))
+		if int(cell.get("fiber",0)):bits.append("%d fibras"%int(cell.fiber))
+		if int(cell.get("water",0)):bits.append("rio")
+		if int(cell.get("homes",0)):bits.append("abrigo")
+		if int(cell.get("cave",0)):bits.append("caverna")
+		if bits.is_empty():bits.append("clareira")
+		lines.append("%s  ·  %d passagens  ·  %s"%[("%s%d"%[char(97+i%8),i/8+1]),int(cell.get("visits",0)),", ".join(bits)])
+	lines.insert(2,"Registradas · %d / 64"%known)
+	if known==0:lines.append("Ainda não registrou nenhuma célula.")
+	return "\n".join(lines)
+
+func draw_atlas():
+	if screen!="world" or data.get("me")==null:return
+	var atlas=data.me.get("atlas",[])
+	var font=ThemeDB.fallback_font
+	for i in 9:
+		draw_line(Vector2(i*192,0),Vector2(i*192,1536),Color("d7f0c433"),1)
+		draw_line(Vector2(0,i*192),Vector2(1536,i*192),Color("d7f0c433"),1)
+	for i in 64:
+		var origin=Vector2((i%8)*192+8,(i/8)*192+18)
+		var seen=i<atlas.size() and atlas[i].get("seen",false)
+		if seen:
+			draw_rect(Rect2((i%8)*192,(i/8)*192,192,192),Color("7dcea033"),true)
+		if zoom<=1.15 or tab=="Mapa":
+			draw_string(font,origin,"%s%d"%[char(97+i%8),i/8+1],0,-1,16,Color("fff4d9cc" if seen else "fff4d966"))
+	var here=int(data.me.pos)
+	draw_rect(Rect2(((here%64)/8)*192,((here/64)/8)*192,192,192),Color("ffcf7944"),false,2)
+
+func draw_ground(near):
+	for i in 4096:
+		var k=int(data.tiles[i])
+		if k<14:continue
+		var p=point(i)
+		if not near.has_point(p):continue
+		var col=Color("1a1d22") if k==14 else Color("2a2420") if k==18 else Color("3a342c")
+		draw_rect(Rect2(p-Vector2(12,12),Vector2(24,24)),col)
+		if k==15 or k==16:
+			draw_rect(Rect2(p-Vector2(10,10),Vector2(20,20)),Color("4a4338"))
+
+func draw_bursts():
+	var origin=(Vector2(640,360)-cam*zoom).round()
+	for b in bursts:
+		var age=clampf((elapsed-b.t)/1.2,0,1)
+		var p=b.pos
+		if b.kind=="fell":
+			var tex=art[b.art]
+			var sz=tex.get_size()*0.8
+			draw_set_transform(origin+p*zoom,deg_to_rad(82*age),Vector2(zoom,zoom))
+			draw_texture_rect(tex,Rect2(Vector2(-sz.x/2,-sz.y),sz),false,Color(1,1,1,1.0-age*0.85))
+			draw_set_transform(origin,0,Vector2(zoom,zoom))
+			if age<0.7:
+				var stump=art.stump
+				var ss=stump.get_size()*0.95
+				draw_texture_rect(stump,Rect2(p-Vector2(ss.x/2,ss.y),ss),false)
+			for j in 12:
+				var chip=p+Vector2(sin(j*1.7)*age*30, -22+age*28+cos(j*1.1)*10)
+				draw_rect(Rect2(chip,Vector2(3,2)),Color("c48952") if j%2==0 else Color("7dcc68"))
+				if j%3==0:draw_rect(Rect2(chip+Vector2(4,-6),Vector2(2,2)),Color("d8f0a0"))
+		elif b.kind=="hunt":
+			var tex=art[b.art]
+			var sz=tex.get_size()*0.85
+			draw_texture_rect(tex,Rect2(p-Vector2(sz.x/2,sz.y-age*6),sz),false,Color(1,0.9,0.82,1.0-age))
+			for j in 14:
+				var spark=p+Vector2(cos(j*0.85)*age*24, -12+sin(j*1.25)*age*18-age*12)
+				draw_circle(spark,2.4*(1.0-age),Color("f3ddb0") if j%2==0 else Color("e08962"))
+			draw_arc(p+Vector2(0,-10),7+age*18,0,TAU,18,Color(1,0.93,0.72,1.0-age),2)
+			draw_circle(p+Vector2(0,-8),3+age*4,Color(1,0.95,0.8,0.45*(1.0-age)))
+		else:
+			for j in 9:
+				var dust=p+Vector2(sin(j+age*6)*age*18,-age*20+j)
+				draw_rect(Rect2(dust,Vector2(2,2)),Color("e0cc96"))
+	bursts=bursts.filter(func(b):return elapsed-b.t<1.35)
+
+func draw_cave_light(offset,z):
+	if data.get("me")==null:return
+	var tile=int(data.tiles[int(data.me.pos)])
+	if tile<14:return
+	var pos=positions.get(int(data.id),point(data.me.pos))*z+offset
+	draw_rect(Rect2(0,0,1280,720),Color(0.02,0.02,0.04,0.55))
+	draw_circle(pos+Vector2(0,-10*z),78*z,Color(1.0,0.82,0.45,0.10))
+	draw_circle(pos+Vector2(0,-10*z),42*z,Color(1.0,0.88,0.55,0.08))
 
 func map_view():
 	follow=false
 	cam=Vector2(768,768)
 	zoom=0.39
-	show_tab("")
 
 func recenter():
 	follow=true
@@ -459,6 +694,13 @@ func recenter():
 
 func toggle_window():
 	get_window().mode=Window.MODE_WINDOWED if get_window().mode==Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
+
+func copy_invite():
+	var code=str(data.get("invite",room))
+	DisplayServer.clipboard_set(code)
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("navigator.clipboard&&navigator.clipboard.writeText(%s)"%JSON.stringify(code))
+	status.text="Código copiado · "+code
 
 func _unhandled_input(e):
 	if e is InputEventKey and e.pressed:
@@ -470,8 +712,13 @@ func _unhandled_input(e):
 	if e is InputEventMouseMotion and e.button_mask&MOUSE_BUTTON_MASK_LEFT:
 		follow=false
 		cam=(cam-e.relative/zoom).clamp(Vector2.ZERO,Vector2(1536,1536))
+	if e is InputEventScreenDrag:
+		follow=false
+		cam=(cam-e.relative/zoom).clamp(Vector2.ZERO,Vector2(1536,1536))
 	if e is InputEventMouseButton and e.pressed and e.button_index in [4,5]:
 		zoom=clampf(zoom*(1.16 if e.button_index==4 else 0.86),0.39,5)
+	if e is InputEventMagnifyGesture:
+		zoom=clampf(zoom*e.factor,0.39,5)
 
 
 

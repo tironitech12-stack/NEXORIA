@@ -2,22 +2,31 @@ mod advisor;
 mod sim;
 use bevy_ecs::prelude::*;
 use rusqlite::{Connection, OptionalExtension};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sim::*;
 use std::{
     collections::BTreeMap,
+    fs,
+    io::{Read, Write},
     net::{TcpListener, TcpStream},
+    path::{Path, PathBuf},
     sync::mpsc,
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+const LOCAL_ROOM: &str = "LOCAL";
+const MAX_ROOMS: usize = 24;
+const MAX_PEOPLE: usize = 16;
+const ROOM_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 #[derive(Deserialize)]
 #[serde(tag = "op", deny_unknown_fields)]
 enum Request {
     Hello {
         key: String,
         demo: bool,
+        #[serde(default)]
+        room: String,
     },
     Create {
         name: String,
@@ -32,6 +41,7 @@ enum Request {
         #[serde(default)]
         prompt: String,
     },
+    CreateRoom {},
     Connect {
         token: String,
     },
@@ -46,10 +56,25 @@ enum Request {
     },
     Poll {},
 }
-type Session = (String, bool);
+#[derive(Clone)]
+struct Session {
+    key: String,
+    demo: bool,
+    room: String,
+}
 type Job = (Session, Request, mpsc::SyncSender<String>);
+#[derive(Serialize, Deserialize)]
+struct Room {
+    land: Land,
+    accounts: BTreeMap<String, usize>,
+}
+struct LiveRoom {
+    world: World,
+    schedule: Schedule,
+    accounts: BTreeMap<String, usize>,
+}
 fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
     let mut cfg = tungstenite::protocol::WebSocketConfig::default();
     cfg.max_message_size = Some(16384);
@@ -63,11 +88,15 @@ fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>) {
         let Ok(req) = serde_json::from_str::<Request>(raw) else {
             break;
         };
-        if let Request::Hello { key, demo } = &req {
+        if let Request::Hello { key, demo, room } = &req {
             if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
                 break;
             }
-            session = Some((key.clone(), *demo));
+            session = Some(Session {
+                key: key.clone(),
+                demo: *demo,
+                room: normalize_room(room),
+            });
         }
         let Some(id) = session.clone() else { break };
         let (out, rx) = mpsc::sync_channel(1);
@@ -80,10 +109,16 @@ fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>) {
         }
     }
 }
-#[derive(serde::Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Default)]
 struct Save {
-    worlds: [Land; 2],
+    #[serde(default)]
+    worlds: Vec<Land>,
+    #[serde(default)]
     accounts: BTreeMap<String, usize>,
+    #[serde(default)]
+    rooms: BTreeMap<String, Room>,
+    #[serde(default)]
+    demo: Option<Land>,
 }
 impl Save {
     fn load(db: &Connection) -> Self {
@@ -92,19 +127,88 @@ impl Save {
             .query_row("SELECT body FROM saves WHERE id=1", [], |r| r.get(0))
             .optional()
             .unwrap();
-        row.map(|s| serde_json::from_str(&s).expect("Save inválido"))
-            .unwrap_or_else(|| Save {
-                worlds: [Land::new(518, false), Land::new(519, true)],
-                accounts: BTreeMap::new(),
-            })
+        let mut save: Save = row
+            .map(|s| serde_json::from_str(&s).expect("Save inválido"))
+            .unwrap_or_default();
+        save.migrate();
+        save
     }
+    fn migrate(&mut self) {
+        if self.rooms.is_empty() {
+            let mut worlds = std::mem::take(&mut self.worlds);
+            let land = if worlds.is_empty() {
+                Land::new(518, false)
+            } else {
+                worlds.remove(0)
+            };
+            if self.demo.is_none() {
+                self.demo = Some(if worlds.is_empty() {
+                    Land::new(519, true)
+                } else {
+                    worlds.remove(0)
+                });
+            }
+            self.rooms.insert(
+                LOCAL_ROOM.into(),
+                Room {
+                    land,
+                    accounts: std::mem::take(&mut self.accounts),
+                },
+            );
+        }
+        if self.demo.is_none() {
+            self.demo = Some(Land::new(519, true));
+        }
+        self.rooms.entry(LOCAL_ROOM.into()).or_insert_with(|| Room {
+            land: Land::new(518, false),
+            accounts: BTreeMap::new(),
+        });
+        self.worlds.clear();
+        self.accounts.clear();
+        for room in self.rooms.values_mut() {
+            room.land.restore();
+        }
+        if let Some(demo) = &mut self.demo {
+            demo.restore();
+        }
+    }
+}
+fn live_room(room: Room) -> LiveRoom {
+    let mut world = World::new();
+    world.insert_resource(room.land);
+    let mut schedule = Schedule::default();
+    schedule.add_systems(advance);
+    LiveRoom {
+        world,
+        schedule,
+        accounts: room.accounts,
+    }
+}
+fn normalize_room(room: &str) -> String {
+    let room = room.trim().to_ascii_uppercase();
+    if room.is_empty() {
+        LOCAL_ROOM.into()
+    } else {
+        room
+    }
+}
+fn room_code(seed: u64) -> String {
+    let mut n = seed | 1;
+    (0..6)
+        .map(|_| {
+            n = n.wrapping_mul(6364136223846793005).wrapping_add(1);
+            ROOM_ALPHABET[(n as usize >> 33) % ROOM_ALPHABET.len()] as char
+        })
+        .collect()
 }
 fn reply(
     w: &mut Land,
     accounts: &mut BTreeMap<String, usize>,
-    (key, demo): Session,
+    session: Session,
     req: Request,
+    room: &str,
 ) -> String {
+    let Session { key, demo, .. } = session;
     let mut me = if demo {
         Some(0)
     } else {
@@ -128,6 +232,8 @@ fn reply(
                 error = "Limite de 1500 caracteres."
             } else if demo || me.is_some_and(|i| w.people[i].hp > 0) {
                 error = "Já existe uma vida ativa."
+            } else if w.people.len() >= MAX_PEOPLE {
+                error = "Esta sala já está cheia."
             } else if profile > 2
                 || look > 3
                 || traits.iter().any(|&v| v > 3)
@@ -183,7 +289,7 @@ fn reply(
         .iter()
         .map(|a| json!([a.pos, a.look, a.hp > 0, &a.name, &a.traits[..3]]))
         .collect();
-    let mut view = json!({"v":1,"weather":life::weather(w.tick),"subjects":demo.then_some(&w.people),"error":error,"tick":w.tick,"tiles":w.tiles,"animals":w.animals,"people":public,"me":me.map(|i|&w.people[i]),"id":me,"demo":demo,"seed":w.seed});
+    let mut view = json!({"v":1,"weather":life::weather(w.tick),"subjects":demo.then_some(&w.people),"error":error,"tick":w.tick,"tiles":w.tiles,"animals":w.animals,"animal_kinds":w.animal_kinds,"people":public,"me":me.map(|i|&w.people[i]),"id":me,"demo":demo,"seed":w.seed,"room":room,"invite":(!demo && room != LOCAL_ROOM).then_some(room)});
     if let Some(l) = view
         .get_mut("me")
         .and_then(|a| a.get_mut("life"))
@@ -193,6 +299,7 @@ fn reply(
     }
     if let Some(me) = view.get_mut("me").and_then(|a| a.as_object_mut()) {
         me.remove("visits");
+        me.remove("cell_at");
     }
     if let Some(people) = view["subjects"].as_array_mut() {
         for a in people {
@@ -201,10 +308,130 @@ fn reply(
             }
             if let Some(person) = a.as_object_mut() {
                 person.remove("visits");
+                person.remove("cell_at");
             }
         }
     }
     view.to_string()
+}
+fn env_flag(name: &str) -> bool {
+    std::env::var(name)
+        .ok()
+        .is_some_and(|v| matches!(v.as_str(), "1" | "true" | "TRUE" | "yes"))
+}
+fn bind_addr() -> (String, u16) {
+    let port = std::env::var("PORT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or_else(|| {
+            if std::env::var_os("NEXORIA_TEST").is_some() {
+                17343
+            } else {
+                17342
+            }
+        });
+    let host = std::env::var("NEXORIA_BIND").unwrap_or_else(|_| {
+        if env_flag("NEXORIA_PUBLIC") || std::env::var_os("PORT").is_some() {
+            "0.0.0.0".into()
+        } else {
+            "127.0.0.1".into()
+        }
+    });
+    (host, port)
+}
+fn web_root() -> Option<PathBuf> {
+    let path = std::env::var("NEXORIA_WEB")
+        .ok()
+        .map(PathBuf::from)
+        .or_else(|| {
+            let local = PathBuf::from("web");
+            local.is_dir().then_some(local)
+        })?;
+    path.is_dir().then_some(path)
+}
+fn mime(path: &Path) -> &'static str {
+    match path.extension().and_then(|v| v.to_str()).unwrap_or("") {
+        "html" => "text/html; charset=utf-8",
+        "js" => "text/javascript; charset=utf-8",
+        "wasm" => "application/wasm",
+        "pck" => "application/octet-stream",
+        "png" => "image/png",
+        "svg" => "image/svg+xml",
+        "json" => "application/json",
+        "css" => "text/css; charset=utf-8",
+        "ico" => "image/x-icon",
+        _ => "application/octet-stream",
+    }
+}
+fn safe_file(root: &Path, url_path: &str) -> Option<PathBuf> {
+    let trimmed = url_path.split('?').next().unwrap_or("/");
+    let relative = if trimmed == "/" {
+        "index.html"
+    } else {
+        trimmed.trim_start_matches('/')
+    };
+    if relative.contains("..") {
+        return None;
+    }
+    let path = root.join(relative);
+    path.is_file().then_some(path)
+}
+fn write_http(stream: &mut TcpStream, status: &str, content_type: &str, body: &[u8]) {
+    let header = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(header.as_bytes());
+    let _ = stream.write_all(body);
+}
+fn serve_http(mut stream: TcpStream, web: Option<&Path>) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let mut buf = vec![0; 2048];
+    let Ok(n) = stream.read(&mut buf) else { return };
+    let request = String::from_utf8_lossy(&buf[..n]);
+    let mut parts = request.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let path = parts.next().unwrap_or("/");
+    if method != "GET" && method != "HEAD" {
+        write_http(&mut stream, "405 Method Not Allowed", "text/plain", b"GET");
+        return;
+    }
+    if path == "/health" {
+        write_http(&mut stream, "200 OK", "text/plain", b"ok");
+        return;
+    }
+    let Some(root) = web else {
+        write_http(
+            &mut stream,
+            "200 OK",
+            "text/plain; charset=utf-8",
+            "NEXORIA · servidor do mundo ativo. Exporte o cliente web para jogar no navegador."
+                .as_bytes(),
+        );
+        return;
+    };
+    let Some(file) = safe_file(root, path) else {
+        write_http(&mut stream, "404 Not Found", "text/plain", b"missing");
+        return;
+    };
+    let Ok(body) = fs::read(&file) else {
+        write_http(&mut stream, "404 Not Found", "text/plain", b"missing");
+        return;
+    };
+    if method == "HEAD" {
+        write_http(&mut stream, "200 OK", mime(&file), b"");
+    } else {
+        write_http(&mut stream, "200 OK", mime(&file), &body);
+    }
+}
+fn is_websocket(stream: &TcpStream) -> bool {
+    let mut buf = [0; 1024];
+    let Ok(n) = stream.peek(&mut buf) else {
+        return false;
+    };
+    String::from_utf8_lossy(&buf[..n])
+        .to_ascii_lowercase()
+        .contains("upgrade: websocket")
 }
 fn main() {
     if std::env::args().any(|a| a == "--bench") {
@@ -220,84 +447,146 @@ fn main() {
         );
         return;
     }
-    let port = if std::env::var_os("NEXORIA_TEST").is_some() {
-        17343
-    } else {
-        17342
-    };
-    let listener = TcpListener::bind(("127.0.0.1", port)).expect("Porta ocupada");
+    let (host, port) = bind_addr();
+    let listener = TcpListener::bind((host.as_str(), port)).expect("Porta ocupada");
     let db = match std::env::var("NEXORIA_DB") {
         Ok(path) => Connection::open(path),
-        Err(_) if std::path::Path::new("save-path.local").exists() => {
-            let path = std::fs::read_to_string("save-path.local")
+        Err(_) if Path::new("save-path.local").exists() => {
+            let path = fs::read_to_string("save-path.local")
                 .expect("Configuração de salvamento indisponível");
             Connection::open_with_flags(path.trim(), rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
         }
         _ => Connection::open("terra.sqlite"),
     }
     .expect("Não foi possível abrir a partida configurada");
-    let Save {
-        worlds,
-        mut accounts,
-    } = Save::load(&db);
-    let mut sims = worlds.map(|land| {
+    let Save { rooms, demo, .. } = Save::load(&db);
+    let mut rooms: BTreeMap<String, LiveRoom> = rooms
+        .into_iter()
+        .map(|(code, room)| (code, live_room(room)))
+        .collect();
+    let mut demo_world = {
         let mut world = World::new();
-        world.insert_resource(land);
+        world.insert_resource(demo.unwrap_or_else(|| Land::new(519, true)));
         let mut schedule = Schedule::default();
         schedule.add_systems(advance);
         (world, schedule)
-    });
+    };
+    let web = web_root();
+    let web_accept = web.clone();
     let (tx, rx) = mpsc::sync_channel::<Job>(64);
     thread::spawn(move || {
         for conn in listener.incoming().flatten() {
             let sender = tx.clone();
-            thread::spawn(move || serve(conn, sender));
+            let web = web_accept.clone();
+            thread::spawn(move || {
+                if is_websocket(&conn) {
+                    serve(conn, sender);
+                } else {
+                    serve_http(conn, web.as_deref());
+                }
+            });
         }
     });
-    println!("Terra Viva • ws://127.0.0.1:{port}");
+    println!("Terra Viva • ws://{host}:{port}");
+    if web.is_some() {
+        println!("Cliente web • http://{host}:{port}");
+    }
     let mut next = Instant::now();
     let mut demo_on = false;
     let mut advisor = advisor::Advisor::new();
     let mut last_client = None;
     let mut blocked = false;
     let mut retry = Instant::now();
+    let mut room_seq = 0u64;
     loop {
         let mut dirty = false;
         if !blocked && Instant::now() >= next {
             next = Instant::now() + Duration::from_millis(400);
-            for (i, (world, schedule)) in sims.iter_mut().enumerate() {
-                if i == 1 && !demo_on {
-                    continue;
-                }
-                for _ in 0..if i == 1 { 2 } else { 1 } {
-                    schedule.run(world)
-                }
+            for room in rooms.values_mut() {
+                room.schedule.run(&mut room.world);
+            }
+            if demo_on {
+                demo_world.1.run(&mut demo_world.0);
+                demo_world.1.run(&mut demo_world.0);
             }
             dirty = true;
         }
         if !blocked
             && last_client.is_some_and(|time: Instant| time.elapsed() < Duration::from_secs(2))
+            && let Some(local) = rooms.get_mut(LOCAL_ROOM)
         {
-            advisor.update(&mut sims[0].0.resource_mut::<Land>(), &accounts);
+            advisor.update(&mut local.world.resource_mut::<Land>(), &local.accounts);
         }
         let mut pending = vec![];
-        for (id, req, out) in rx.try_iter().take(32) {
-            demo_on |= id.1;
+        for (session, req, out) in rx.try_iter().take(32) {
+            demo_on |= session.demo;
             dirty |= matches!(
                 req,
-                Request::Talk { .. } | Request::Create { .. } | Request::Personality { .. }
+                Request::Talk { .. }
+                    | Request::Create { .. }
+                    | Request::Personality { .. }
+                    | Request::CreateRoom {}
             );
-            let mut land = sims[id.1 as usize].0.resource_mut::<Land>();
+            let mut created = None;
+            let mut req = req;
+            if matches!(req, Request::CreateRoom {}) && !session.demo && !blocked {
+                if rooms.len() >= MAX_ROOMS {
+                    let packet = json!({"v":1,"error":"Limite de salas atingido.","room":session.room,"demo":false,"tiles":[],"animals":[],"people":[],"tick":0});
+                    pending.push((out, packet, blocked));
+                    continue;
+                }
+                room_seq += 1;
+                let stamp = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|v| v.as_nanos() as u64)
+                    .unwrap_or(room_seq);
+                let mut code = room_code(stamp ^ room_seq.wrapping_mul(0x9E37));
+                while rooms.contains_key(&code) {
+                    room_seq += 1;
+                    code = room_code(stamp ^ room_seq);
+                }
+                let seed = (stamp as u32) ^ (room_seq as u32).wrapping_mul(97);
+                rooms.insert(
+                    code.clone(),
+                    live_room(Room {
+                        land: Land::new(seed.max(1), false),
+                        accounts: BTreeMap::new(),
+                    }),
+                );
+                created = Some(code);
+                req = Request::Poll {};
+            }
+            if session.demo {
+                let mut land = demo_world.0.resource_mut::<Land>();
+                let mut accounts = BTreeMap::new();
+                let packet: serde_json::Value = serde_json::from_str(&reply(
+                    &mut land,
+                    &mut accounts,
+                    session,
+                    if blocked { Request::Poll {} } else { req },
+                    "DEMO",
+                ))
+                .unwrap();
+                pending.push((out, packet, blocked));
+                continue;
+            }
+            if !rooms.contains_key(&session.room) {
+                let packet = json!({"v":1,"error":"Sala não encontrada. Confira o código.","room":session.room,"demo":false,"invite":session.room,"tiles":[],"animals":[],"people":[],"tick":0,"me":null});
+                pending.push((out, packet, blocked));
+                continue;
+            }
+            let room_code = session.room.clone();
+            let live = rooms.get_mut(&room_code).unwrap();
             if let Request::Connect { token } = &req
-                && !id.1
+                && room_code == LOCAL_ROOM
                 && (12..=512).contains(&token.len())
                 && token.is_ascii()
                 && !token.chars().any(char::is_whitespace)
-                && advisor.can_connect(&id.0)
+                && advisor.can_connect(&session.key)
             {
-                advisor = advisor::Advisor::session(id.0.clone(), token.clone());
+                advisor = advisor::Advisor::session(session.key.clone(), token.clone());
             }
-            let allowed = !id.1 && advisor.allowed(&id.0);
+            let allowed = room_code == LOCAL_ROOM && advisor.allowed(&session.key);
             if allowed {
                 last_client = Some(Instant::now());
             }
@@ -307,15 +596,26 @@ fn main() {
             } else {
                 None
             };
-            let owner_index = accounts.get(&id.0).copied();
+            let owner_index = live.accounts.get(&session.key).copied();
             if let Request::Model { model } | Request::Create { model, .. } = &mut req {
                 if !allowed || !advisor.models.contains(model) {
                     model.clear()
                 }
                 dirty = true;
             }
-            let mut packet: serde_json::Value =
-                serde_json::from_str(&reply(&mut land, &mut accounts, id, req)).unwrap();
+            let mut land = live.world.resource_mut::<Land>();
+            let mut packet: serde_json::Value = serde_json::from_str(&reply(
+                &mut land,
+                &mut live.accounts,
+                session,
+                req,
+                &room_code,
+            ))
+            .unwrap();
+            if let Some(code) = created {
+                packet["created"] = json!(code);
+                packet["invite"] = json!(code);
+            }
             if packet["error"] == ""
                 && let Some(text) = chat
                 && let Some(i) = owner_index
@@ -330,7 +630,12 @@ fn main() {
             pending.push((out, packet, blocked));
         }
         if dirty || (blocked && Instant::now() >= retry) {
-            let data = json!({"worlds":[sims[0].0.resource::<Land>(),sims[1].0.resource::<Land>()],"accounts":accounts});
+            let data = json!({
+                "rooms": rooms.iter().map(|(code, room)| {
+                    (code.clone(), json!({"land": room.world.resource::<Land>(), "accounts": room.accounts}))
+                }).collect::<BTreeMap<_,_>>(),
+                "demo": demo_world.0.resource::<Land>(),
+            });
             let saved = db.execute(
                 "INSERT OR REPLACE INTO saves VALUES(1,?1)",
                 [data.to_string()],

@@ -98,11 +98,23 @@ static func knowledge(a):
 	if a.life.teacher!=null:s+="\nAmarras ensinadas por "+a.life.teacher
 	if a.life.cultivated:s+="\nCultivo observado no abrigo"
 	if a.life.specialty!="":s+="\nEspecialidade praticada · "+a.life.specialty
+	if a.get("fire",false):s+="\nFogueira no abrigo"
+	if a.get("clothes",false):s+="\nRoupa de couro"
+	var sites=a.get("business",{}).get("sites",[])
+	var titles=["Casa de madeira","Bancada","Depósito","Serraria manual","Loja de madeira"]
+	for i in sites.size():
+		if i<titles.size():s+="\nConstrução · "+titles[i]
+	var known=0
+	for cell in a.get("atlas",[]):
+		if cell.get("seen",false):known+=1
+	s+="\nCélulas registradas · %d / 64"%known
 	return s
 
 static func memories(a):
 	var s="Experiências marcantes\n"
 	for e in a.life.milestones:
 		var t=int(e[0])
-		s+="\nD%d  %02d:%02d    ·    (%d, %d)\n%s\n"%[1+t/1440,t/60%24,t%60,int(e[1])%64,int(e[1])/64,e[2]]
+		var p=int(e[1])
+		var cell="%s%d"%[char(97+(p%64)/8), (p/64)/8+1]
+		s+="\nD%d  %02d:%02d    ·    %s\n%s\n"%[1+t/1440,t/60%24,t%60,cell,e[2]]
 	return s
