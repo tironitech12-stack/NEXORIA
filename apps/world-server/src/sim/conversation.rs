@@ -6,7 +6,7 @@ impl Person {
     pub fn talk(&mut self, msg: &str, t: usize) {
         let folded = fold(msg);
         let previous = self.last_user_text();
-        let reply = self.creation_request(msg).or_else(|| self.recognize(msg))
+        let reply = self.recognize(msg)
             .unwrap_or_else(|| self.answer(&folded, previous.as_deref(), t));
         self.chat.push_front(format!(
             "{:02}:{:02}  Você  ·  {msg}\n{}  ·  IA local  ·  {reply}",
