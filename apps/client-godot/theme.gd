@@ -70,5 +70,6 @@ static func button(parent,text,x,y,w,h,action,hint=""):
 	b.text=text
 	b.tooltip_text=hint
 	b.pressed.connect(action)
+	b.pressed.connect(func():Sfx.play("click"))
 	b.add_theme_font_size_override("font_size",14)
 	return put(parent,b,x,y,w,h)

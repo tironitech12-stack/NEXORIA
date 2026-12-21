@@ -18,7 +18,10 @@ var clock := 0.0
 var elapsed := 0.0
 var active := false
 var started := false
-var reduced=false
+var reduced: bool:
+	get: return Prefs.reduced
+	set(v): Prefs.set_value("reduced",v)
+var mute_button: Button
 var music: Node
 var choices := Control.new()
 var popup := Control.new()
@@ -42,6 +45,7 @@ func _ready():
 	for i in 4:
 		buttons[i].focus_neighbor_top=buttons[i].get_path_to(buttons[posmod(i-1,4)])
 		buttons[i].focus_neighbor_bottom=buttons[i].get_path_to(buttons[(i+1)%4])
+	build_mute_button()
 	var img:Image=art.person0.get_image()
 	img.convert(Image.FORMAT_RGBA8)
 	# Cover the face with the back of the hair and a folded travelling cloak.
@@ -97,6 +101,10 @@ func layout_menu():
 		b.disabled=clock<END
 		b.modulate.a=amount
 		b.position.y=380+i*73+round(20*(1-amount))
+	var fade=smoothstep(3.7,4.2,clock)
+	mute_button.visible=fade>0
+	mute_button.modulate.a=fade
+	mute_button.disabled=clock<END
 	if clock>=END and music.current!="menu":
 		music.select_track("menu")
 	if clock>=END and not started:
@@ -143,7 +151,10 @@ func make_button(parent,caption,action):
 	b.add_theme_color_override("font_outline_color",Color("382126"))
 	b.add_theme_constant_override("outline_size",6)
 	b.pressed.connect(action)
-	b.mouse_entered.connect(b.grab_focus)
+	b.pressed.connect(func(): Sfx.play("click"))
+	b.mouse_entered.connect(func():
+		if not b.has_focus(): Sfx.play("hover",.6)
+		b.grab_focus())
 	parent.add_child(b)
 	return b
 
@@ -153,12 +164,12 @@ func close_popup():
 	choices.show()
 	if started: buttons[0].grab_focus()
 
-func block(caption):
+func block(caption,w=580,h=339,y=347):
 	choices.hide()
 	popup.show()
 	var panel=Panel.new()
-	panel.position=Vector2(350,347)
-	panel.size=Vector2(580,339)
+	panel.position=Vector2((1280-w)/2,y)
+	panel.size=Vector2(w,h)
 	var style=StyleBoxFlat.new()
 	style.bg_color=Color("0f2926")
 	style.border_color=Color("db9955")
@@ -172,54 +183,146 @@ func block(caption):
 	heading.add_theme_color_override("font_color",Color("ffda84"))
 	panel.add_child(heading)
 	var close=make_button(panel,"Voltar",close_popup)
-	close.position=Vector2(110,254)
+	close.position=Vector2((w-360)/2,h-85)
 	close.grab_focus()
 	return panel
 
+const GUIDE="""[color=#ffcf79]O que é o jogo[/color]
+NEXORIA (Terra Viva) é uma simulação de vida. Você cria um habitante e o deixa num vale selvagem. Ele vive sozinho: sente fome, sede, cansaço e medo, e decide o que fazer. Você não controla o personagem. Seu papel é observar, entender e orientar.
+
+[color=#ffcf79]Como começar[/color]
+1. Toque em Jogar e crie seu habitante.
+2. Digite o nome e escolha a aparência e o perfil: Inventivo, Cauteloso ou Coletor.
+3. Em Atributos e objetivos, distribua até 30 pontos (no máximo 5 por atributo), escolha um valor e um objetivo. Se quiser, escreva uma crença e a personalidade. Os atributos não mudam durante a vida.
+4. Confirme e acompanhe o vale.
+
+[color=#ffcf79]O que você vê na tela[/color]
+Cartão do habitante: vida, fome, sede e energia. Balão sobre o personagem: o que ele faz agora e o progresso. Barra de recursos: o que ele carrega. Relógio: dia, hora e clima.
+
+[color=#ffcf79]Como orientar[/color]
+Abra a Conversa (C) e escreva dicas ou perguntas: "E a água?", "Está com fome?", "Como vai o abrigo?", "Explore o vale". O habitante responde e pode mudar a prioridade por um tempo, mas ninguém recebe itens nem técnicas por mensagem. Na aba Pessoa você edita a personalidade: palavras como explorar, cauteloso, mineração, vegetariano ou não caçar influenciam as escolhas dele.
+
+[color=#ffcf79]O que ele faz sozinho[/color]
+Primeiro sobrevive: bebe água, come frutas e descansa. Depois testa amarras, ergue um abrigo e fabrica faca e machado. Trabalha a madeira, faz picareta, lança e arco, caça, explora a caverna, planta e evolui com projetos: fogueira, casa de madeira, bancada, depósito, serraria e loja. Também troca recursos com outros habitantes.
+
+[color=#ffcf79]Dia, noite e perigos[/color]
+Um dia dura cerca de 9 min 36 s. Às vezes chove, e à noite esfria. Lobos ferem, e feridas podem infeccionar. A morte é permanente: depois dela você começa uma Nova vida.
+
+[color=#ffcf79]Abas e atalhos[/color]
+C Conversa · D Diário · P Pessoa · S Ciência · R Relações · Esc Menu · H esconde ou mostra o painel · M silencia música e efeitos · F11 tela cheia. Arraste o mapa com o botão esquerdo e use a roda do mouse ou + e − para aproximar.
+
+[color=#ffcf79]Salas e salvamento[/color]
+Crie uma sala com amigos e compartilhe o código (até 16 pessoas por sala). O jogo grava sozinho, e o mundo só avança enquanto o servidor está ligado."""
+
 func show_help():
-	var panel=block("Como jogar")
-	var text=Label.new()
-	text.position=Vector2(32,78)
-	text.size=Vector2(516,160)
-	text.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	text.add_theme_font_size_override("font_size",20)
-	text.text="Crie seu habitante e acompanhe suas escolhas. Arraste o mapa e use + ou − para ajustar a visão.\n\nAbra Conversa para perguntar onde há água ou sugerir um destino. Consulte o Diário para rever as descobertas."
+	var panel=block("Como jogar",760,510,165)
+	var text=RichTextLabel.new()
+	text.position=Vector2(28,68)
+	text.size=Vector2(704,355)
+	text.bbcode_enabled=true
+	text.scroll_active=true
+	text.focus_mode=Control.FOCUS_ALL
+	text.add_theme_font_size_override("normal_font_size",18)
+	text.text=GUIDE
 	panel.add_child(text)
 
+func row_label(panel,caption,y):
+	var l=Label.new()
+	l.text=caption
+	l.position=Vector2(32,y+4)
+	l.size=Vector2(150,30)
+	l.add_theme_font_size_override("font_size",18)
+	panel.add_child(l)
+
+func slider_row(panel,caption,y,value,low,high,on_change):
+	row_label(panel,caption,y)
+	var s=HSlider.new()
+	s.min_value=low
+	s.max_value=high
+	s.step=5
+	s.value=value
+	s.position=Vector2(190,y+2)
+	s.size=Vector2(340,34)
+	var v=Label.new()
+	v.position=Vector2(545,y+4)
+	v.size=Vector2(80,30)
+	v.text="%d%%"%value
+	s.value_changed.connect(func(x):
+		v.text="%d%%"%x
+		on_change.call(x))
+	panel.add_child(s)
+	panel.add_child(v)
+	return s
+
+func choice_row(panel,caption,y,options,current,on_pick):
+	row_label(panel,caption,y)
+	var group=ButtonGroup.new()
+	for i in options.size():
+		var b=make_button(panel,options[i],func(): on_pick.call(i))
+		b.toggle_mode=true
+		b.button_group=group
+		b.button_pressed=i==current
+		b.add_theme_stylebox_override("hover_pressed",skins["pressed"])
+		b.add_theme_font_size_override("font_size",17)
+		b.add_theme_constant_override("outline_size",4)
+		b.size=Vector2(112,36)
+		b.position=Vector2(190+i*118,y)
+		b.toggled.connect(func(_on): mark_choice(group))
+	mark_choice(group)
+
+func mark_choice(group):
+	for b in group.get_buttons():
+		var on=b.button_pressed
+		b.add_theme_color_override("font_color",Color("ffe08a") if on else Color("b9a98a"))
+		b.add_theme_color_override("font_hover_color",Color("ffe08a") if on else Color("fff0c5"))
+		b.add_theme_color_override("font_pressed_color",Color("ffe08a"))
+		b.add_theme_color_override("font_hover_pressed_color",Color("ffe08a"))
+		b.modulate=Color.WHITE if on else Color(.68,.68,.68)
+
+func check_row(panel,caption,y,value,on_toggle):
+	var c=CheckButton.new()
+	c.text=caption
+	c.position=Vector2(26,y)
+	c.size=Vector2(620,40)
+	c.add_theme_font_size_override("font_size",18)
+	c.button_pressed=value
+	c.toggled.connect(on_toggle)
+	panel.add_child(c)
+	return c
+
 func settings():
-	var panel=block("Configurações")
-	var label=Label.new()
-	label.position=Vector2(32,75)
-	label.text="Música"
-	panel.add_child(label)
-	var slider=HSlider.new()
-	slider.position=Vector2(145,65)
-	slider.size=Vector2(392,46)
-	slider.value=music.volume*100
-	slider.value_changed.connect(func(v): music.volume=v/100.0)
-	panel.add_child(slider)
-	slider.grab_focus()
-	var mute=CheckButton.new()
-	mute.text="Mudo"
-	mute.position=Vector2(26,121)
-	mute.size=Vector2(520,48)
-	mute.button_pressed=music.muted
-	mute.toggled.connect(func(v): music.muted=v)
-	panel.add_child(mute)
-	var full=CheckButton.new()
-	full.position=Vector2(26,163)
-	full.size=Vector2(520,48)
-	full.text="Tela cheia"
-	full.button_pressed=get_window().mode==Window.MODE_FULLSCREEN
-	full.pressed.connect(fullscreen_requested.emit)
-	panel.add_child(full)
-	var motion=CheckButton.new()
-	motion.position=Vector2(26,205)
-	motion.size=Vector2(520,42)
-	motion.text="Reduzir animações do HUD"
-	motion.button_pressed=reduced
-	motion.toggled.connect(func(v): reduced=v)
-	panel.add_child(motion)
+	var panel=block("Configurações",680,510,165)
+	var first=slider_row(panel,"Brilho",64,roundf(Prefs.brightness*100),50,150,func(v): Prefs.set_value("brightness",v/100.0))
+	choice_row(panel,"Sombras",106,Prefs.SHADOWS,Prefs.shadows,func(i): Prefs.set_value("shadows",i))
+	choice_row(panel,"Qualidade",148,Prefs.QUALITY,Prefs.quality,func(i): Prefs.set_value("quality",i))
+	slider_row(panel,"Música",190,roundf(Prefs.music*100),0,100,func(v): Prefs.set_value("music",v/100.0))
+	var fx=slider_row(panel,"Efeitos",232,roundf(Prefs.sfx*100),0,100,func(v): Prefs.set_value("sfx",v/100.0))
+	fx.drag_ended.connect(func(_changed): Sfx.play("click"))
+	check_row(panel,"Silenciar música e efeitos (M)",274,Prefs.muted,func(v): Prefs.set_value("muted",v))
+	var full=check_row(panel,"Tela cheia (F11)",316,get_window().mode==Window.MODE_FULLSCREEN,func(_v): fullscreen_requested.emit())
+	check_row(panel,"Reduzir animações do HUD",358,reduced,func(v): reduced=v)
+	first.grab_focus()
+
+func build_mute_button():
+	mute_button=make_button(self,"",func(): Prefs.toggle_mute())
+	mute_button.size=Vector2(56,56)
+	mute_button.position=Vector2(1196,640)
+	mute_button.tooltip_text="Silenciar música e efeitos (M)"
+	mute_button.hide()
+	var icon=Control.new()
+	icon.size=Vector2(56,56)
+	icon.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	mute_button.add_child(icon)
+	icon.draw.connect(func():
+		var c=Color("fff0c5")
+		icon.draw_rect(Rect2(14,22,8,12),c)
+		icon.draw_colored_polygon(PackedVector2Array([Vector2(22,22),Vector2(32,14),Vector2(32,42),Vector2(22,34)]),c)
+		if Prefs.muted:
+			icon.draw_line(Vector2(37,20),Vector2(49,36),Color("ff6a5a"),3)
+			icon.draw_line(Vector2(49,20),Vector2(37,36),Color("ff6a5a"),3)
+		else:
+			for r in [6,11]: icon.draw_arc(Vector2(33,28),r,-0.8,0.8,8,c,2))
+	Prefs.changed.connect(icon.queue_redraw)
 
 func leave():
 	if OS.has_feature("web"):
@@ -257,7 +360,7 @@ func _draw():
 	for i in 61:
 		var c=Color("0f2926").lerp(Color("86545c"),i/30.0) if i<=30 else Color("86545c").lerp(Color("ffad5d"),(i-30)/30.0)
 		draw_rect(Rect2(640-extra,i*6,extra*2,6),c)
-	for i in 64:
+	for i in int(64*Prefs.density()):
 		var x=fposmod(i*173.0,1280)
 		draw_rect(Rect2(x,i*43%173,3,3),Color(1,.93,.68,.42+.32*sin(i+elapsed*1.5)))
 	for i in 10:
@@ -306,7 +409,13 @@ func _draw():
 	for i in 16:
 		sprite(art.fern,i*86+drift*15+sin(i*13.7)*27,723+sin(i)*19,2+i%3,Color("739566"))
 		if i in [1,3,10,13]: sprite(art.flower,i*86+32,695+sin(i)*12,2)
-	for i in 29:
+	for i in int(29*Prefs.density()):
 		var y=fposmod(i*133+elapsed*19,415)+268
 		var x=fposmod(i*389+elapsed*12+sin(elapsed+i)*11,1280)
 		if absf(x-640)>205: draw_rect(Rect2(x,y,6,3),Color("ffcb68ae"))
+	var mark=smoothstep(3.7,4.2,clock)
+	if mark>0:
+		var font=ThemeDB.fallback_font
+		var credit="Um jogo criado pela Tironi Tech"
+		draw_string_outline(font,Vector2(0,702),credit,HORIZONTAL_ALIGNMENT_CENTER,1280,17,5,Color(.16,.09,.11,.9*mark))
+		draw_string(font,Vector2(0,702),credit,HORIZONTAL_ALIGNMENT_CENTER,1280,17,Color(1,.9,.7,.85*mark))

@@ -1,4 +1,7 @@
 config_version=5
+[autoload]
+Prefs="*res://prefs.gd"
+Sfx="*res://sfx.gd"
 [application]
 config/name="Terra Viva"
 run/main_scene="res://main.tscn"
