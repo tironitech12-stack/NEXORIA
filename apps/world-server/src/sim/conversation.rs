@@ -370,12 +370,16 @@ impl Person {
     }
 
     fn reply_why(&self) -> String {
-        format!(
-            "Estou {} porque {}. {}",
-            self.action.to_lowercase(),
-            self.life.cause.to_lowercase(),
-            self.need_clause()
-        )
+        if self.action.contains("Colet") || self.action.contains("Buscando") {
+            format!("{} {}", cognition::motive(self), self.need_clause())
+        } else {
+            format!(
+                "Estou {} porque {}. {}",
+                self.action.to_lowercase(),
+                self.life.cause.to_lowercase(),
+                self.need_clause()
+            )
+        }
     }
 
     fn reply_where(&self, ask: &Ask) -> Option<String> {
@@ -894,12 +898,20 @@ impl Person {
     }
 
     fn reply_listen(&self) -> String {
-        format!(
-            "Ouvi você. Continuo em {} porque {}. {}",
-            self.action.to_lowercase(),
-            self.life.cause.to_lowercase(),
-            self.voice_tail()
-        )
+        if self.action.contains("Colet") || self.action.contains("Buscando") {
+            format!(
+                "Ouvi você. {} {}",
+                cognition::motive(self),
+                self.voice_tail()
+            )
+        } else {
+            format!(
+                "Ouvi você. Continuo em {} porque {}. {}",
+                self.action.to_lowercase(),
+                self.life.cause.to_lowercase(),
+                self.voice_tail()
+            )
+        }
     }
 
     fn need_clause(&self) -> String {

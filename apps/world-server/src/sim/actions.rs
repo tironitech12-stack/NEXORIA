@@ -459,7 +459,17 @@ impl Person {
                 self.note(t, &done);
                 return;
             }
-            _ => "O recurso já não está aqui.",
+            _ => {
+                if self
+                    .log
+                    .front()
+                    .is_some_and(|line| line.contains("já não está aqui"))
+                {
+                    self.action = "Olhando em volta".into();
+                    return;
+                }
+                "O recurso já não está aqui."
+            }
         };
         self.life.practice(
             &self.action,

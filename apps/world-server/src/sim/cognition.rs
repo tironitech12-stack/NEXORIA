@@ -451,8 +451,13 @@ fn lean_scores(a: &Person, t: usize) -> [(&'static str, i32, String); 9] {
         } else {
             0
         }
-        - if ambition <= 2 { 8 } else { 0 }
-        - if simple { 12 } else { 0 };
+        - if ambition <= 2 && !unfinished_work(a) { 4 } else { 0 }
+        - if simple { 12 } else { 0 }
+        + if a.home.is_some() && a.axe && a.floor && !simple && !unfinished_work(a) {
+            12
+        } else {
+            0
+        };
     if a.home.is_none() {
         build -= 20;
     }
@@ -779,11 +784,19 @@ fn propose(a: &Person, b: &Person) -> Plan {
             build: Some(name),
         };
     }
-    if a.bag[1] < 3 || b.bag[1] < 3 {
+    if (a.bag[1] < 3 || b.bag[1] < 3) && (!a.axe || !b.axe) {
         return Plan {
             task: "juntar madeira juntos".into(),
             goal_a: "madeira",
             goal_b: "madeira",
+            build: None,
+        };
+    }
+    if a.axe && b.axe {
+        return Plan {
+            task: "escolher a próxima obra e construir juntos".into(),
+            goal_a: "construir",
+            goal_b: "construir",
             build: None,
         };
     }
@@ -876,6 +889,18 @@ fn remark(a: &Person, b: &Person) -> String {
         format!("Se quiser, {0}, eu te mostro as amarras.", b.name)
     } else if a.home.is_none() {
         format!("Ainda procuro um lugar seguro neste vale, {}.", b.name)
+    } else if let Some(name) = a.business.wish.clone().or_else(|| {
+        a.business
+            .idea
+            .as_ref()
+            .map(|idea| idea.name.clone())
+    }) {
+        format!("Estou na obra {name}. E você, {}?", b.name)
+    } else if a.action.contains("Colet") || a.action.contains("Buscando") {
+        format!(
+            "Cansei de só juntar coisa, {}. Quero decidir a próxima obra.",
+            b.name
+        )
     } else {
         format!("Estou {}. E você?", a.action)
     }

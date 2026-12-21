@@ -910,6 +910,11 @@ impl Person {
             }
         } else if self.has("Picareta")
             && self.stone < 3
+            && self.business.idea.is_none()
+            && !matches!(
+                self.focus.as_str(),
+                "ficar" | "descansar" | "encontrar" | "conversa" | "construir" | "madeira"
+            )
             && !self.in_cave(m)
             && self
                 .life
@@ -922,7 +927,7 @@ impl Person {
             if t >= self.until {
                 cognition::decide(self, t);
             }
-            if self.focus == "construir" && self.creation_work(t, m) {
+            if self.creation_work(t, m) {
             } else if self.focus == "pescar" {
                 self.fish(t, m)
             } else if matches!(self.focus.as_str(), "ficar" | "descansar") {
@@ -972,11 +977,8 @@ impl Person {
                 self.start(&format!("Fabricando {tool}"), 16)
             }
         } else if self.bag[1] < 3
-            && (self.focus == "madeira"
-                || self.focus == "construir"
-                || self.traits[5] >= 2
-                || cognition::wants_pick(self)
-                || cognition::wants_hunt_gear(self))
+            && self.business.idea.is_none()
+            && matches!(self.focus.as_str(), "madeira" | "construir")
         {
             self.seek(t, m, 3, "Buscando madeira", "Coletando", 4)
         } else if self.bag[2] < 2
