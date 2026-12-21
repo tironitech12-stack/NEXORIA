@@ -1,7 +1,7 @@
 extends GridContainer
 const T=preload("res://theme.gd")
 const FX=preload("res://effects.gd")
-const Hotbar=preload("res://hotbar.gd")
+const Inventory=preload("res://inventory.gd")
 const COSTS={"Faca":"2 pedras","Machado":"1 pedra + 1 madeira + 1 fibra","Picareta":"2 pedras + cabo + fibra","Lança":"1 cabo + pedra + fibra","Arco":"2 madeiras + 2 fibras","Martelo":"1 metal + 1 cabo","Picareta de metal":"Martelo + 1 metal","Agulha de osso":"1 osso + 1 fibra","Roupa de couro":"Agulha + 3 couro","Tábua":"1 tora → 3 tábuas + 1 lasca","Cabo":"1 tábua → 2 cabos","Metal":"2 minérios","Moeda":"1 metal → 4 moedas"}
 var signature=""
 var game
@@ -36,11 +36,11 @@ func populate(c,a):
 		remove_child(child)
 		child.queue_free()
 	columns=3
-	for name in Hotbar.ITEMS+["Moeda"]:
+	for name in Inventory.ITEMS+["Moeda"]:
 		var qty=int(inventory.get(name,0))
 		tile(name,c.ICONS[name],name in c.hud.seen_items,"Estoque: %d  "%qty+COSTS.get(name,""))
 	for name in COSTS:
-		if name not in Hotbar.ITEMS and name!="Moeda":
+		if name not in Inventory.ITEMS and name!="Moeda":
 			tile(name,c.ICONS[name],name in gear,COSTS[name])
 	tile("Amarras","ico_fibra",a.skill,"1 madeira + 1 fibra")
 	tile("Cabana","hut",a.home!=null,"2 madeiras + 1 fibra")

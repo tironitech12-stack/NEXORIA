@@ -1,9 +1,13 @@
 extends Control
 const T=preload("res://theme.gd")
 const Dock=preload("res://dock.gd")
-const Bar=preload("res://hotbar.gd")
+const Inventory=preload("res://inventory.gd")
+const Fold=preload("res://panels/fold.gd")
 const Sidebar=preload("res://panels/sidebar.gd")
 const SETTINGS="user://observacao.cfg"
+const LEFT=268.0
+const RIGHT=264.0
+const GAP=8.0
 var game
 var portrait
 var identity
@@ -18,7 +22,7 @@ var clock
 var sky
 var dot
 var dock=Dock.new()
-var bar=Bar.new()
+var inventory=Inventory.new()
 var sidebar
 var balloon
 var activity
@@ -28,8 +32,18 @@ var last_action=""
 var portrait_key=""
 var deadline=0.0
 var notices=[]
-var reduced=false
+var reduced:
+	get:return Prefs.reduced
 var card
+var frame
+var coin
+var gauges=[]
+var extras=[]
+var cameras=[]
+var folds={}
+var compact=false
+var card_height=0.0
+var toast_at=Vector2.ZERO
 var seen_items={}
 
 static func last_panel():
@@ -43,39 +57,58 @@ func setup(c):
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	theme=T.make()
 	size=get_viewport_rect().size
-	reduced=c.opening.reduced
-	card=T.put(self,Panel.new(),12,12,252,250)
-	T.put(card,Panel.new(),10,10,48,62)
-	portrait=T.picture(card,null,12,10,44,60)
-	identity=T.label(card,"",68,7,176,25,T.GOLD,18)
-	details=T.label(card,"",68,32,180,22,T.CREAM,15)
-	T.picture(card,c.art.ico_moeda,68,54,18,18)
-	values.append(T.label(card,"",90,52,142,22,T.GOLD,15))
+	folds={
+		"card":Fold.new(self,"card","Habitante",Vector2.LEFT),
+		"inventory":Fold.new(self,"inventory","Inventário",Vector2.LEFT),
+		"clock":Fold.new(self,"clock","Relógio e câmera",Vector2.RIGHT),
+		"dock":Fold.new(self,"dock","Atalhos",Vector2.DOWN),
+		"side":Fold.new(self,"side","Painel",Vector2.RIGHT)}
+	card=T.put(self,Panel.new(),12,12,LEFT,220)
+	frame=T.put(card,Panel.new(),9,9,48,62)
+	portrait=T.picture(frame,null,2,1,44,60)
+	identity=T.label(card,"",66,6,162,25,T.GOLD,18)
+	details=T.label(card,"",66,31,166,22,T.CREAM,15)
+	for l in [identity,details]:l.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	coin=T.picture(card,c.art.ico_moeda,66,54,18,18)
+	values.append(T.label(card,"",88,52,142,22,T.GOLD,15))
 	for i in 4:
-		var y=80+23*i
-		T.label(card,["Vida","Fome","Sede","Energia"][i],11,y,66,20,T.CREAM,15)
-		var track=T.put(card,ColorRect.new(),76,y+4,111,13)
+		var name=T.label(card,["Vida","Fome","Sede","Energia"][i],0,0,60,20,T.CREAM,15)
+		var track=T.put(card,ColorRect.new(),0,0,111,13)
 		track.color=Color(T.INK)
+		card.move_child(track,name.get_index())
 		var fill=T.put(track,ColorRect.new(),2,2,107,9)
 		fill.color=Color(["e7544b","f29a3c","51aff7","a2d94e"][i])
 		bars.append(fill)
-		values.append(T.label(card,"",193,y,54,20,T.CREAM,15))
-	goal=T.label(card,"",11,174,232,24,T.GOLD,16)
-	stock=T.label(card,"",11,200,231,43,T.CREAM,15)
+		gauges.append([name,track])
+		values.append(T.label(card,"",0,0,46,20,T.CREAM,15))
+		for l in [name,values[-1]]:l.add_theme_color_override("font_outline_color",Color(T.INK))
+		values[-1].horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	goal=T.label(card,"",10,0,LEFT-20,22,T.GOLD,16)
+	goal.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	stock=T.label(card,"",10,0,LEFT-20,20,T.CREAM,14)
 	stock.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	alert=T.picture(self,T.icon(8),271,14,36,36)
-	alert.mouse_filter=Control.MOUSE_FILTER_STOP
-	chip=T.put(self,Panel.new(),0,12,264,66)
-	sky=T.picture(chip,T.icon(9),10,11,38,38)
-	clock=T.label(chip,"",56,3,202,58,T.CREAM,16)
-	dot=T.put(chip,ColorRect.new(),241,14,10,10)
-	T.button(chip,"+",0,74,55,42,adjust_zoom.bind(1.16),"Aproximar")
-	T.button(chip,"−",61,74,55,42,adjust_zoom.bind(.86),"Afastar")
-	T.button(chip,"Seguir",123,74,141,42,c.recenter)
-	T.put(self,bar,0,0,584,60)
-	bar.setup(c)
-	T.put(self,dock,0,0,348,60)
+	stock.vertical_alignment=VERTICAL_ALIGNMENT_TOP
+	if c.demo:
+		extras.append(T.button(card,"‹",8,0,48,38,c.observe.bind(-1)))
+		extras.append(T.button(card,"Habitante %d / 12  ›"%(c.subject+1),60,0,LEFT-68,38,c.observe.bind(1)))
+	elif c.data.me.hp<=0:
+		extras.append(T.button(card,"Nova vida",8,0,LEFT-16,38,new_life))
+	folds.card.attach(card)
+	T.put(self,inventory,12,240,LEFT,300)
+	inventory.setup(c)
+	folds.inventory.attach(inventory)
+	chip=T.put(self,Panel.new(),0,12,RIGHT,112)
+	sky=T.picture(chip,T.icon(9),9,11,38,38)
+	clock=T.label(chip,"",54,3,172,58,T.CREAM,16)
+	dot=T.put(chip,ColorRect.new(),8,8,10,10)
+	cameras=[T.button(chip,"+",0,0,52,40,adjust_zoom.bind(1.16),"Aproximar"),T.button(chip,"−",0,0,52,40,adjust_zoom.bind(.86),"Afastar"),T.button(chip,"Seguir",0,0,136,40,c.recenter,"Voltar a câmera ao habitante")]
+	for b in cameras.slice(0,2):b.add_theme_font_size_override("font_size",20)
+	folds.clock.attach(chip)
+	T.put(self,dock,0,0,600,60)
 	dock.setup(c)
+	folds.dock.attach(dock)
+	alert=T.picture(self,T.icon(8),0,0,30,30)
+	alert.mouse_filter=Control.MOUSE_FILTER_STOP
 	balloon=T.put(self,Panel.new(),0,0,254,86)
 	balloon.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	balloon.draw.connect(draw_pointer)
@@ -89,21 +122,18 @@ func setup(c):
 	progress.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	hand=T.label(balloon,"",8,56,238,24,T.GOLD,15)
 	hand.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	if c.demo:
-		T.button(card,"‹",0,258,48,40,c.observe.bind(-1))
-		T.button(card,"Habitante %d / 12  ›"%(c.subject+1),55,258,196,40,c.observe.bind(1))
-	elif c.data.me.hp<=0:
-		T.button(card,"Nova vida",0,258,252,42,new_life)
-	c.reason=T.label(self,"",12,270,252,124,T.CREAM,15)
+	c.reason=T.label(self,"",12,12,252,124,T.CREAM,15)
 	c.reason.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	c.reason.add_theme_stylebox_override("normal",T.frame())
+	var box=T.frame()
+	box.set_content_margin_all(8)
+	c.reason.add_theme_stylebox_override("normal",box)
+	c.reason.clip_text=false
 	c.reason.hide()
 	card.mouse_entered.connect(c.reason.show)
 	card.mouse_exited.connect(c.reason.hide)
 	get_viewport().size_changed.connect(layout)
-	layout()
 	refresh_card()
-	open_panel()
+	open_panel(false)
 
 func draw_pointer():
 	for i in 4:
@@ -114,24 +144,134 @@ func new_life():
 	game.draft=""
 	game.build()
 
+func _exit_tree():
+	get_viewport().size_changed.disconnect(layout)
+	if game.hud==self:get_viewport().oversampling_override=0
+
+func sharpen(value):
+	# Mudar a amostragem emite size_changed; desliga o sinal para o layout não se repetir.
+	var view=get_viewport()
+	if is_equal_approx(view.oversampling_override,value):return
+	var linked=view.size_changed.is_connected(layout)
+	if linked:view.size_changed.disconnect(layout)
+	view.oversampling_override=value
+	if linked:view.size_changed.connect(layout)
+
 func adjust_zoom(factor):
 	game.zoom=clampf(game.zoom*factor,.39,5)
 
-func layout():
+func layout(animate=false):
+	# O viewport é esticado: escala o HUD para que 1 px do layout nunca seja menor que
+	# 1 px real da janela (em 900x420 o viewport vira 1543x720 e o texto sumiria).
 	var viewport_size=get_viewport_rect().size
-	var factor=clampf(viewport_size.x/1280.0,1.0,1.2)
+	var real=get_viewport().get_final_transform().get_scale().x
+	if OS.has_feature("web") or OS.has_feature("mobile"):real/=maxf(1,DisplayServer.screen_get_scale())
+	var factor=maxf(clampf(viewport_size.x/1280.0,1.0,1.2),1.0/maxf(real,.01))
+	factor=minf(factor,minf(viewport_size.x/860.0,viewport_size.y/400.0))
 	scale=Vector2.ONE*factor
 	size=viewport_size/factor
-	chip.position.x=size.x-276
-	bar.position=Vector2(round(size.x/2)-472,size.y-75)
-	dock.position=bar.position+Vector2(596,0)
+	# Letras desenhadas no tamanho real da tela, senão ficam borradas ao ampliar.
+	sharpen(get_viewport().get_final_transform().get_scale().x*factor)
+	compact=size.y<560
+	var m=GAP if compact else 12.0
+	var column=m+LEFT+GAP
+	var low=size.y-m
+	fit_card()
+	fit_clock()
+	folds.card.place(Rect2(m,m,LEFT,card_height),Rect2(m,m,150,36),animate)
+	var y=m+(36.0 if folds.card.folded() else card_height)+GAP
+	var room=inventory.arrange(low-y,compact)
+	inventory.fit()
+	folds.inventory.corner.position=Vector2(LEFT-37,5)
+	folds.inventory.place(Rect2(m,y,LEFT,room),Rect2(m,y,150,36),animate)
+	alert.position=Vector2(m+156,m+3) if folds.card.folded() else (Vector2(m+LEFT-70,m+6) if compact else Vector2(m+LEFT-37,m+42))
+	var chip_size=Vector2(396,52) if compact else Vector2(RIGHT,112)
+	folds.clock.place(Rect2(Vector2(size.x-m-chip_size.x,m),chip_size),Rect2(size.x-m-176,m,176,36),animate)
+	# O dock fica no centro; sem largura para os rótulos, avança sob o painel lateral.
+	var side_x=size.x-m-RIGHT
+	var under=side_x-GAP-column<540
+	var free=(size.x-m if under else side_x-GAP)-column
+	var bar=Vector2(minf(free,660),50 if compact else 62)
+	folds.dock.corner.size=Vector2(34,bar.y-10)
+	folds.dock.corner.position=Vector2(bar.x-39,5)
+	folds.dock.place(Rect2(Vector2(round(column+(free-bar.x)/2),low-bar.y),bar),Rect2(round(column+(free-130)/2),low-36,130,36),animate)
+	var top=m+(36.0 if folds.clock.folded() else chip_size.y)+GAP
+	var foot=low
+	if under:foot-=(36.0 if folds.dock.folded() else bar.y)+GAP
 	if is_instance_valid(sidebar):
-		var draft=game.entry.text if is_instance_valid(game.entry) else ""
-		open_panel()
-		if is_instance_valid(game.entry):game.entry.text=draft
-		game.refresh()
+		folds.side.place(Rect2(side_x,top,RIGHT,foot-top),Rect2(size.x-m-150,top,150,36),animate)
+	else:folds.side.tab.hide()
+	toast_at=Vector2(column,low-bar.y-GAP-32)
+	game.reason.position=Vector2(column,m)
+	game.reason.size=Vector2(minf(252,size.x-m-chip_size.x-GAP-column),0)
 
-func open_panel():
+func fit_card():
+	var y=58.0 if compact else 78.0
+	var step=20 if compact else 22
+	frame.position=Vector2(7,7) if compact else Vector2(9,9)
+	frame.size=Vector2(38,48) if compact else Vector2(48,62)
+	portrait.size=frame.size-Vector2(4,2)
+	var x=52.0 if compact else 66.0
+	identity.position=Vector2(x,2 if compact else 6)
+	identity.size.x=142 if compact else 162
+	details.position=Vector2(x,22 if compact else 31)
+	coin.position=Vector2(x,39 if compact else 54)
+	values[0].position=Vector2(x+22,37 if compact else 52)
+	for i in 4:
+		# No celular as barras formam uma grade 2x2, com o texto por cima.
+		var at=Vector2(9+(126*(i%2) if compact else 0),y+step*(i/2 if compact else i))
+		var name=gauges[i][0]
+		var track=gauges[i][1]
+		name.position=at+(Vector2(6,-1) if compact else Vector2(1,0))
+		track.position=at+(Vector2(0,1) if compact else Vector2(65,4))
+		track.size=Vector2(123,18) if compact else Vector2(134,13)
+		bars[i].size.y=track.size.y-4
+		values[i+1].position=at+(Vector2(72,-1) if compact else Vector2(203,0))
+		for l in [name,values[i+1]]:l.add_theme_constant_override("outline_size",5 if compact else 0)
+	y+=step*(2 if compact else 4)+2
+	goal.position.y=y
+	y+=22
+	stock.position.y=y
+	stock.visible=stock.text!=""
+	if stock.visible:
+		stock.size.x=LEFT-20
+		stock.max_lines_visible=1 if compact else 3
+		stock.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		stock.size.y=(stock.get_line_height()+3)*clampi(stock.get_line_count(),1,stock.max_lines_visible)
+		y+=stock.size.y
+	y+=4
+	for b in extras:
+		b.position.y=y
+	if not extras.is_empty():y+=44
+	folds.card.corner.position=Vector2(LEFT-37,5)
+	card_height=y+3
+	fill_bars()
+
+func fill_bars():
+	var a=game.data.get("me")
+	if a==null:return
+	var needs=[a.hp,a.hunger,a.thirst,a.energy]
+	for i in 4:bars[i].size.x=round((gauges[i][1].size.x-4)*clampf(needs[i]/100.0,0,1))
+
+func fit_clock():
+	sky.position=Vector2(8,8) if compact else Vector2(9,11)
+	sky.size=Vector2.ONE*(36 if compact else 38)
+	clock.position=Vector2(50,0) if compact else Vector2(54,3)
+	clock.size=Vector2(162,50) if compact else Vector2(172,58)
+	clock.add_theme_font_size_override("font_size",15 if compact else 16)
+	var places=[[214,40],[257,40],[300,56]] if compact else [[8,52],[64,52],[120,136]]
+	for i in 3:
+		cameras[i].position=Vector2(places[i][0],6 if compact else 65)
+		cameras[i].size=Vector2(places[i][1],40)
+	folds.clock.corner.position=Vector2(359,6) if compact else Vector2(RIGHT-37,5)
+	folds.clock.corner.size.y=40 if compact else 32
+
+func choose(title):
+	# Atalho de um painel já aberto e recolhido o restaura em vez de fechar.
+	if folds.side.folded() and game.tab==title:folds.side.set_folded(false)
+	else:game.show_tab(title)
+
+func open_panel(asked=true):
 	if is_instance_valid(sidebar):
 		sidebar.hide()
 		sidebar.queue_free()
@@ -139,10 +279,15 @@ func open_panel():
 	game.entry=null
 	game.body=null
 	dock.highlight(game.tab)
-	if game.tab=="" and game.inspect_pos<0:return
-	sidebar=T.put(self,Sidebar.new(),chip.position.x,140,264,size.y-229)
+	if game.tab=="" and game.inspect_pos<0:
+		layout()
+		return
+	if asked and folds.side.folded():Prefs.set_fold("side",false)
+	folds.side.caption.text="Construção" if game.inspect_pos>=0 else game.tab
+	sidebar=T.put(self,Sidebar.new(),0,0,RIGHT,300)
 	sidebar.setup(game)
-	if not reduced:
+	layout()
+	if not reduced and not folds.side.folded():
 		sidebar.modulate.a=0
 		sidebar.create_tween().tween_property(sidebar,"modulate:a",1.0,.16)
 
@@ -161,10 +306,11 @@ func refresh_card():
 	var needs=[a.hp,a.hunger,a.thirst,a.energy]
 	for i in 4:
 		values[i+1].text="%d%%"%needs[i]
-		bars[i].size.x=round(107*clampf(needs[i]/100.0,0,1))
 	goal.text=plan.goal
 	stock.text=plan.progress
+	folds.card.caption.text=a.name
 	game.reason.text="Fazendo · "+plan.doing+"\nObjetivo · "+plan.goal+"\nPor quê · "+plan.why
+	game.reason.size.y=0
 	var warnings=[]
 	for i in range(1,4):
 		if needs[i]>85:warnings.append(["","Fome","Sede","Energia"][i])
@@ -179,10 +325,14 @@ func refresh_card():
 	sky.texture=T.icon(10 if night else 9)
 	var region="Caverna" if game.underground(int(a.pos)) else "Vale das Águas"
 	clock.text="Dia %02d   ·   %02d:%02d\n%s   %d °C"%[1+tick/1440,tick/60%24,tick%60,region,game.data.weather[1]]
-	var inventory=game.FX.inventory(a)
-	for item in inventory:
-		if inventory[item]>0:seen_items[item]=true
-	bar.update_counts(inventory)
+	folds.clock.caption.text="Dia %02d · %02d:%02d"%[1+tick/1440,tick/60%24,tick%60]
+	var goods=game.FX.inventory(a)
+	for item in goods:
+		if goods[item]>0:seen_items[item]=true
+	# Só refaz o layout quando o cartão ou a lista mudam de altura.
+	var height=card_height
+	fit_card()
+	if inventory.update_counts(goods) or height!=card_height:layout()
 	if last_action!=plan.doing:
 		last_action=plan.doing
 		deadline=game.elapsed+4
@@ -193,7 +343,7 @@ func refresh_card():
 	return plan
 
 func toast(message):
-	var label=T.label(self,message,12,0,212,32,T.GOLD,16)
+	var label=T.label(self,message,toast_at.x,toast_at.y,212,32,T.GOLD,16)
 	label.add_theme_stylebox_override("normal",T.frame())
 	label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	notices.push_front(label)
@@ -211,9 +361,9 @@ func _process(_delta):
 	dot.tooltip_text="Conectado" if connected else (game.status.text if game.status.text!="" else "Sem conexão ou simulação pausada")
 	alert.modulate.a=1 if reduced else .75+.25*sin(game.elapsed*6)
 	for i in notices.size():
-		notices[i].position.y=size.y-116-i*36
+		notices[i].position=toast_at-Vector2(0,i*36)
 	var a=game.data.me
-	balloon.visible=game.elapsed<deadline and a.hp>0 and game.zoom>.8
+	balloon.visible=game.elapsed<deadline and a.hp>0 and game.zoom>.8 and not game.reason.visible
 	if balloon.visible:
 		var p=game.positions.get(int(game.data.id),game.point(a.pos))
 		if a.wait>0 and (a.action=="Extraindo minério" or (a.action=="Coletando" and int(game.data.tiles[int(a.pos)]) in [3,4,17])):
@@ -236,5 +386,5 @@ func shortcut(event):
 	var index=Dock.KEYS.find(event.keycode)
 	if index<0:return false
 	show()
-	game.show_tab(Dock.TABS[index])
+	choose(Dock.TABS[index])
 	return true
