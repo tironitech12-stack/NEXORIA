@@ -1,7 +1,6 @@
 extends Node2D
 const Life=preload("res://life.gd")
 var identity={"points":[2,2,2,2,2,2,2,2,2,2,2,2],"goal":0,"value":0,"belief":""}
-var reason:Label
 
 const Custom=preload("res://custom.gd")
 var features=[0,0,0,1,1,1]
@@ -9,23 +8,22 @@ var model=""
 var personality=""
 
 const FX=preload("res://effects.gd")
-var stock: VBoxContainer
-var stock_sig=""
-var project_label: Label
-var tools_label: Label
-var feedback: Label
-var feedback_until=0.0
-var feedback_text=""
+const HUD=preload("res://hud.gd")
+var reason: Label
+var hud
 
 func track(packet):
 	if packet.me==null or data.get("me")==null or data.id!=packet.id:return
 	var old=FX.inventory(data.me)
 	var new=FX.inventory(packet.me)
 	var diff=[]
-	for item in new:
-		if old.get(item,0)!=new[item]:diff.append("%+d %s"%[new[item]-old.get(item,0),item])
+	for item in old.merged(new):
+		var delta=int(new.get(item,0))-int(old.get(item,0))
+		if delta!=0:diff.append("%+d %s"%[delta,item])
 	for item in packet.me.tools:
 		if not data.me.tools.has(item):diff.append("+1 "+item)
+	if packet.me.get("needle",false) and not data.me.get("needle",false):diff.append("+1 Agulha de osso")
+	if packet.me.get("clothes",false) and not data.me.get("clothes",false):diff.append("+1 Roupa de couro")
 	if packet.me.knife and not data.me.knife:diff.append("+1 Faca")
 	if packet.me.axe and not data.me.axe:diff.append("+1 Machado")
 	if packet.me.home!=null and data.me.home==null:diff.append("Cabana pronta")
@@ -35,9 +33,8 @@ func track(packet):
 		var titles=["Casa de madeira","Bancada","Depósito","Serraria manual","Loja de madeira"]
 		var stage=new_sites.size()-1
 		if stage<titles.size():diff.append(titles[stage]+" pronta")
-	if not diff.is_empty():
-		feedback_text="   ".join(diff)
-		feedback_until=elapsed+3.5
+	if is_instance_valid(hud) and screen=="world":
+		for message in diff:hud.toast(message)
 
 var ws := WebSocketPeer.new()
 var key := ""
@@ -58,9 +55,7 @@ var screen := "menu"
 var tab := ""
 var ui := CanvasLayer.new()
 var status: Label
-var stats: Label
-var clock_label: Label
-var body: Label
+var body: RichTextLabel
 var entry: LineEdit
 var portrait: TextureRect
 var profile := 0
@@ -75,7 +70,7 @@ var smoke := false
 var page := 0
 var inspect_pos := -1
 var inspect_title: Label
-var inspect_body: Label
+var inspect_body: RichTextLabel
 var press_at := Vector2.ZERO
 var panning := false
 const GOLD="ffcf79"
@@ -169,8 +164,6 @@ func _process(dt):
 	else:
 		ready_ws=false
 		status.text="Reconectando ao servidor…"
-		if screen=="world" and is_instance_valid(clock_label):
-			clock_label.text="Sem conexão\nSimulação indisponível"
 		if retry<=0: connect_local()
 	if not data.is_empty():
 		for i in data.people.size()+data.animals.size():
@@ -239,15 +232,15 @@ func sprite(n,p,s=1.0):
 	var tex=art[n]
 	var sz=tex.get_size()*s
 	var w=sz.x*0.38
-	draw_set_transform((Vector2(640,360)-cam*zoom).round()+p*zoom,0,Vector2(zoom,zoom*0.35))
+	draw_set_transform(((get_viewport_rect().size/2)-cam*zoom).round()+p*zoom,0,Vector2(zoom,zoom*0.35))
 	draw_circle(Vector2.ZERO,w,Color("09282165"))
-	draw_set_transform((Vector2(640,360)-cam*zoom).round(),0,Vector2(zoom,zoom))
+	draw_set_transform(((get_viewport_rect().size/2)-cam*zoom).round(),0,Vector2(zoom,zoom))
 	draw_texture_rect(tex,Rect2((p-Vector2(sz.x/2,sz.y)).round(),sz),false)
 
 func _draw():
 	if screen=="menu": return
 	var z=zoom
-	var center=Vector2(640,360)
+	var center=(get_viewport_rect().size/2)
 	var offset=(center-cam*z).round()
 	draw_set_transform(offset,0,Vector2(z,z))
 	draw_texture(art.vale,Vector2.ZERO)
@@ -255,13 +248,12 @@ func _draw():
 	if inside_view():
 		draw_interior(offset,z)
 		return
-	draw_atlas()
 	for i in 145:
 		var y=fmod(i*63.7+elapsed*4,1536)
 		var v=y/24-0.5
 		var x=(35.5+6*sin(v/6)+2*cos(v/3.7))*24+sin(i*16.4)*48
 		draw_line(Vector2(x,y),Vector2(x+3+sin(i+elapsed)*3,y),Color("bafaff87"),1)
-	var near=Rect2(-offset/z,Vector2(1280,720)/z).grow(90)
+	var near=Rect2(-offset/z,get_viewport_rect().size/z).grow(90)
 
 	var objects=[]
 	for i in 4096:
@@ -335,23 +327,17 @@ func _draw():
 	draw_set_transform(Vector2.ZERO)
 	if data.get("weather",[false])[0]:
 		for i in 158:
-			var drop=Vector2(fposmod(i*237-elapsed*95,1280),fposmod(i*137+elapsed*435,720))
+			var drop=Vector2(fposmod(i*237-elapsed*95,get_viewport_rect().size.x),fposmod(i*137+elapsed*435,get_viewport_rect().size.y))
 			var depth=0.55+0.22*(i%3)
 			draw_line(drop,drop+Vector2(-3,12)*depth,Color(0.71,0.9,0.97,0.46*depth),1)
 			if i<38:
 				var ripple=fposmod(elapsed*2.1+i*0.37,1)
-				var hit=Vector2((i*367)%1280,(i*191)%720)
+				var hit=Vector2((i*367)%int(get_viewport_rect().size.x),(i*191)%int(get_viewport_rect().size.y))
 				for side in [-1,1]:
 					var q=hit+Vector2(side*ripple*5,-sin(ripple*PI)*3)
 					draw_line(q,q+Vector2(side,1),Color(0.75,0.92,1,0.52*(1-ripple)),1)
 	var night=clampf(-sin((data.tick/1440.0+0.08)*TAU)*0.46,0,0.46)
-	draw_rect(Rect2(0,0,1280,720),Color(0.035,0.07,0.26,night))
-	if screen=="world" and data.me!=null and data.me.hp>0 and not underground(int(data.me.pos)):
-		var pos=positions.get(int(data.id),point(data.me.pos))*z+offset
-		pos.y-=30*z+8+sin(elapsed*3)*3
-		if zoom>0.8:FX.caption(self,data.me,pos)
-		draw_colored_polygon(PackedVector2Array([pos+Vector2(-7,-6),pos+Vector2(7,-6),pos+Vector2(0,3)]),Color(GOLD))
-
+	draw_rect(get_viewport_rect(),Color(0.035,0.07,0.26,night))
 func style(bg,border):
 	var s=StyleBoxFlat.new()
 	s.bg_color=Color(bg)
@@ -398,8 +384,8 @@ func field(x,y,w,hint):
 	return e
 
 func back():
+	inspect_pos=-1
 	screen="menu"
-	feedback_until=0.0
 	demo=false
 	data={}
 	positions.clear()
@@ -409,9 +395,10 @@ func back():
 	build()
 
 func open_world():
+	page=0
 	screen="world"
 	follow=true
-	tab=""
+	tab=HUD.last_panel()
 	if data.me!=null:cam=point(data.me.pos)
 	build()
 
@@ -419,7 +406,11 @@ func show_tab(n):
 	tab="" if tab==n else n
 	page=0
 	inspect_pos=-1
-	build()
+	var cfg=ConfigFile.new()
+	cfg.set_value("hud","panel",tab)
+	cfg.save(HUD.SETTINGS)
+	hud.open_panel()
+	refresh()
 
 func play_from_menu():
 	if data.get("me")!=null:
@@ -437,106 +428,13 @@ func build():
 	elif screen=="create":
 		Custom.create(self)
 	else:
-		panel(20,18,409,206)
-		stats=label("",40,24,16)
-		stats.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		stats.size=Vector2(370,50)
-		stats.clip_text=true
-		reason=label("",40,76,14,PALE)
-		reason.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		reason.size=Vector2(370,140)
-		reason.clip_text=true
-		panel(20,232,340,380)
-		label("RECURSOS  /  EQUIPAMENTO",40,244,15,GOLD)
-		var inventory_clip=Control.new()
-		inventory_clip.position=Vector2(32,270)
-		inventory_clip.size=Vector2(316,220)
-		inventory_clip.clip_contents=true
-		inventory_clip.mouse_filter=Control.MOUSE_FILTER_STOP
-		ui.add_child(inventory_clip)
-		var inventory_scroll=ScrollContainer.new()
-		inventory_scroll.position=Vector2.ZERO
-		inventory_scroll.size=Vector2(316,220)
-		inventory_scroll.custom_minimum_size=Vector2(316,220)
-		inventory_scroll.clip_contents=true
-		inventory_clip.add_child(inventory_scroll)
-		stock=VBoxContainer.new()
-		stock.custom_minimum_size.x=292
-		stock.add_theme_constant_override("separation",3)
-		inventory_scroll.add_child(stock)
-		stock_sig=""
-		project_label=label("",40,500,14,PALE)
-		project_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		project_label.size=Vector2(300,36)
-		project_label.clip_text=true
-		feedback=label("",40,544,13,GOLD)
-		feedback.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		feedback.size=Vector2(300,58)
-		feedback.clip_text=true
-		panel(943,18,317,80)
-		clock_label=label("",963,32,16,GOLD)
-		button("+",1210,110,50,func():
-			zoom=clampf(zoom*1.16,0.39,5))
-		button("−",1210,160,50,func():
-			zoom=clampf(zoom*0.86,0.39,5))
-		panel(125,624,1030,64)
-		var x=136
-		for n in ["Conversa","Diário","Pessoa","Ciência","Relações"]:
-			button(n,x,634,120,show_tab.bind(n),tab==n)
-			x+=127
-		button("Mapa",x,634,100,func():
-			map_view()
-			show_tab("Mapa"),tab=="Mapa")
-		button("Seguir",x+107,634,110,recenter)
-		button("Menu",x+224,634,143,back)
-		if tab!="":
-			panel(838,113,422,497)
-			label(tab,860,130,23,GOLD)
-			button("×",1194,124,47,show_tab.bind(tab))
-			var scroll=ScrollContainer.new()
-			scroll.position=Vector2(860,187)
-			scroll.size=Vector2(375,250 if tab=="Relações" else 334)
-			ui.add_child(scroll)
-			body=Label.new()
-			body.custom_minimum_size.x=350
-			body.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-			body.add_theme_color_override("font_color",Color(LIGHT))
-			scroll.add_child(body)
-			if tab=="Conversa" and not demo and data.me.hp>0:
-				entry=field(858,543,279,"Vá até um amigo ou setor…")
-				entry.text_submitted.connect(talk)
-				button("Enviar",1144,543,96,func():talk(entry.text),true)
-				entry.grab_focus()
-			if tab=="Relações" and not demo and data.me.hp>0:
-				fill_seek_buttons()
-			if tab=="Pessoa" and not demo:
-				Custom.models(self,858,544,360,true)
-			if tab=="Memórias":
-				button("Voltar ao diário",858,544,362,show_tab.bind("Diário"))
-			if tab=="Diário":
-				button("Memórias",1038,124,140,show_tab.bind("Memórias"))
-				button("Recentes",858,544,160,flip.bind(-1))
-				button("Anteriores",1030,544,200,flip.bind(1))
-		if inspect_pos>=0:
-			panel(838,113,422,248)
-			inspect_title=label("",860,130,23,GOLD)
-			button("×",1194,124,47,close_inspect)
-			inspect_body=label("",860,178,16)
-			inspect_body.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-			inspect_body.size=Vector2(375,160)
-			fill_inspect()
-		if demo:
-			button("‹",449,36,48,observe.bind(-1))
-			button("Habitante %02d / 12   ›"%(subject+1),505,36,185,observe.bind(1))
-		elif data.me.hp<=0:
-			button("Nova vida",445,37,180,func():
-				screen="create"
-				draft=""
-				build())
+		status.hide()
+		hud=HUD.new()
+		ui.add_child(hud)
+		hud.setup(self)
 		refresh()
 
 func observe(direction):
-	feedback_until=0.0
 	subject=posmod(subject+direction,12)
 	data.me=data.subjects[subject]
 	data.id=subject
@@ -555,97 +453,47 @@ func cycle(n):
 func talk(s):
 	if ready_ws and not data.get("chat_pending",false) and not data.get("paused",false) and not s.strip_edges().is_empty():
 		send({"op":"Talk","text":s})
-		if entry!=null:
+		if is_instance_valid(entry):
 			entry.clear()
 
 func refresh():
 	if ready_ws and (status.text.begins_with("Reconectando") or (status.text.begins_with("Simulação pausada") and not data.get("paused",false))):status.text=""
 	if screen!="world" or data.get("me")==null:return
 	var a=data.me
-	var t=int(data.tick)
-	fill_stock(a)
-	var plan=FX.outlook(a,data.tiles)
-	var project=FX.project(a)
-	project_label.text=project[0]+"\n"+project[1]
-	var sites=a.get("business",{}).get("sites",[])
-	feedback.text=feedback_text if elapsed<feedback_until else ("Cabana construída" if a.home!=null else "Sem abrigo")
-	if a.floor and elapsed>=feedback_until:feedback.text="Cabana com assoalho"
-	if sites.size()>=1 and elapsed>=feedback_until:feedback.text="Casa de madeira"
-	var cell=str(data.get("sector",cell_name(a.pos)))
-	stats.text="%s   ·   %d anos     ♥  %d%%\nFome %d%%  Sede %d%%  Energia %d%%  ·  %d moedas"%[a.name,a.life.age,a.hp,a.hunger,a.thirst,a.energy,int(a.get("coins",0))]
-	reason.text="Fazendo · %s   ·   setor %s\nObjetivo · %s\nPor quê · %s"%[plan.doing,cell,plan.goal,plan.why]
-	if plan.progress!="":
-		reason.text+="\nEstoque · "+plan.progress
-	clock_label.text="DIA %02d     %02d:%02d      •   Conectado\n%s"%[1+t/1440,t/60%24,t%60,"Demo 2×   ·   12 habitantes sintéticos" if demo else (("Setor "+cell+"   ·   ") if cell!="" else "")+("Chuva" if data.weather[0] else "Vale das Águas")+"   ·   %d °C"%data.weather[1]]
+	var plan=hud.refresh_card()
+	var text=""
 	match tab:
 		"Conversa":
-			var info="IA local"
-			if a.model!="":
-				info=a.model+"   ·   "+data.get("ai_status","Sem chave nesta sessão. Conecte em Pessoa → Editar IA.")
-			body.text=info+"\n\n"
 			var messages=a.chat.duplicate()
 			if data.get("chat_pending",false) and not messages.is_empty():
 				messages[0]=messages[0].get_slice("\n",0)+"\nAguardando resposta de "+a.model+"…"
-			body.text+="A demo é apenas para observação." if demo else ("Peça para ir até um amigo ou um setor, por exemplo “Vá até Lia” ou “Vá para c3”. Perto dela, os personagens podem conversar, ensinar ou trocar." if messages.is_empty() else "\n\n".join(messages))
-		"Memórias":body.text=Life.memories(a)
-		"Diário":body.text="\n\n".join(a.log.slice(page*12,page*12+12))
+			text="A demo é apenas para observação." if demo else "\n\n".join(messages)
+		"Memórias":text=Life.memories(a)
+		"Diário":text="\n\n".join(a.log.slice(page*12,page*12+12))
 		"Pessoa":
-			body.text="Perfil   ·   "+PROFILES[int(a.profile)]+"\n\nFazendo · "+plan.doing+"\nObjetivo · "+plan.goal+"\nPor quê · "+plan.why
-			if plan.progress!="":body.text+="\nEstoque · "+plan.progress
-			body.text+="\n\n"+Life.describe(a)+"\n"
-			for i in 6:body.text+="\n"+Custom.FIELDS[i]+"   ·   "+Custom.LEVELS[i][int(a.traits[i])]
-			body.text+="\n\n"+(data.get("ai_status","IA local") if a.model!="" else "IA local")
-			if a.model!="":body.text+="\nModelo escolhido · "+a.model
-			if a.get("prompt","")!="":body.text+="\n\nPersonalidade\n"+a.prompt
+			text="Nome   ·   "+a.name+"\nIdade   ·   %d anos\nPerfil   ·   "%a.life.age+PROFILES[int(a.profile)]+"\n\nFazendo · "+plan.doing+"\nObjetivo · "+plan.goal+"\nPor quê · "+plan.why
+			if plan.progress!="":text+="\nEstoque · "+plan.progress
+			text+="\n\n"+Life.describe(a)+"\n"
+			for i in 6:text+="\n"+Custom.FIELDS[i]+"   ·   "+Custom.LEVELS[i][int(a.traits[i])]
+			text+="\n\n"+(data.get("ai_status","IA local") if a.model!="" else "IA local")
+			if a.model!="":text+="\nModelo escolhido · "+a.model
+			if a.get("prompt","")!="":text+="\n\nPersonalidade\n"+a.prompt
 		"Ciência":
-			body.text="Amarração de galhos\n\nTentativas   ·   %d\n\n"%a.tries+("Técnica aprendida por experimentação com madeira e fibra." if a.skill else "Ainda não descobriu como fixar os galhos.")
-			body.text+="\n\nFaca de pedra\n"+("Aprendida por lascamento. Fibras em 3 ciclos." if a.knife else "Ainda sem técnica de corte.")
-			body.text+="\n\nMachado\n"+("Aprendido por encaixe. Madeira em 4 ciclos." if a.axe else "Ainda sem técnica de encaixe.")
-			for tool in a.tools:body.text+="\n\n"+tool+" · fabricação aprendida"
-			body.text+=Life.knowledge(a)
+			text="Amarração de galhos\n\nTentativas   ·   %d\n\n"%a.tries+("Técnica aprendida por experimentação com madeira e fibra." if a.skill else "Ainda não descobriu como fixar os galhos.")
+			text+="\n\nFaca de pedra\n"+("Aprendida por lascamento. Fibras em 3 ciclos." if a.knife else "Ainda sem técnica de corte.")
+			text+="\n\nMachado\n"+("Aprendido por encaixe. Madeira em 4 ciclos." if a.axe else "Ainda sem técnica de encaixe.")
+			for tool in a.tools:text+="\n\n"+tool+" · fabricação aprendida"
+			text+=Life.knowledge(a)
 		"Relações":
-			body.text=relations_text(a)
-		"Mapa":
-			body.text=atlas_text(a)
+			text=relations_text(a)
+	if tab!="":hud.sidebar.update_page(text,a)
 	if inspect_pos>=0:fill_inspect()
 
 func cell_name(p):
 	return "%s%d"%[char(97+(int(p)%64)/8),(int(p)/64)/8+1]
 
-func atlas_text(a):
-	var here=cell_name(a.pos)
-	var lines=["Célula atual · %s"%here,"Colunas a–h, linhas 1–8. Cada célula cobre 8 × 8 casas.",""]
-	var atlas=a.get("atlas",[])
-	var known=0
-	for i in atlas.size():
-		var cell=atlas[i]
-		if not cell.get("seen",false):continue
-		known+=1
-		var bits=[]
-		if int(cell.get("wood",0)):bits.append("%d árvores"%int(cell.wood))
-		if int(cell.get("stone",0)):bits.append("%d pedras"%int(cell.stone))
-		if int(cell.get("fruit",0)):bits.append("%d frutas"%int(cell.fruit))
-		if int(cell.get("fiber",0)):bits.append("%d fibras"%int(cell.fiber))
-		if int(cell.get("water",0)):bits.append("rio")
-		if int(cell.get("homes",0)):bits.append("abrigo")
-		if int(cell.get("cave",0)):bits.append("caverna")
-		if bits.is_empty():bits.append("clareira")
-		lines.append("%s  ·  %d passagens  ·  %s"%[("%s%d"%[char(97+i%8),i/8+1]),int(cell.get("visits",0)),", ".join(bits)])
-	lines.insert(2,"Registradas · %d / 64"%known)
-	if known==0:lines.append("Ainda não registrou nenhuma célula.")
-	lines.append("")
-	lines.append("Pessoas no vale")
-	var folk=data.get("folk",[])
-	if folk.is_empty():
-		lines.append("Ninguém mais está visível agora.")
-	for person in folk:
-		if not person.get("alive",true):continue
-		var mark="você" if person.name==a.name else "habitante"
-		lines.append("%s  ·  setor %s  ·  %s"%[person.name,person.get("cell","?"),mark])
-	return "\n".join(lines)
-
 func relations_text(a):
-	var lines=["Todos estão no mesmo vale. Vá até o setor do amigo para interagir.",""]
+	var lines=["Vínculos no vale",""]
 	if a.ties.size():
 		lines.append("Encontros e confiança")
 		if a.life.partners.size():lines.append("Parcerias · "+", ".join(a.life.partners))
@@ -664,44 +512,6 @@ func relations_text(a):
 		lines.append("%s  ·  setor %s%s"%[person.name,person.get("cell","?"),"  ·  você" if mine else ""])
 	return "\n".join(lines)
 
-func fill_seek_buttons():
-	var folk=data.get("folk",[])
-	var y=448
-	var shown=0
-	for person in folk:
-		if person.name==data.me.name or not person.get("alive",true):continue
-		var who=str(person.name)
-		button("Ir até %s  ·  %s"%[who,person.get("cell","?")],858,y,362,talk.bind("Vá até "+who),true)
-		y+=46
-		shown+=1
-		if shown>=3:break
-	if shown==0:
-		label("Quando um amigo criar um habitante, o setor dele aparece aqui.",860,500,14,PALE)
-
-func draw_atlas():
-	if screen!="world" or data.get("me")==null:return
-	var atlas=data.me.get("atlas",[])
-	var font=ThemeDB.fallback_font
-	for i in 9:
-		draw_line(Vector2(i*192,0),Vector2(i*192,1536),Color("d7f0c433"),1)
-		draw_line(Vector2(0,i*192),Vector2(1536,i*192),Color("d7f0c433"),1)
-	for i in 64:
-		var origin=Vector2((i%8)*192+8,(i/8)*192+18)
-		var seen=i<atlas.size() and atlas[i].get("seen",false)
-		if seen:
-			draw_rect(Rect2((i%8)*192,(i/8)*192,192,192),Color("7dcea033"),true)
-		if zoom<=1.15 or tab=="Mapa":
-			draw_string(font,origin,"%s%d"%[char(97+i%8),i/8+1],0,-1,16,Color("fff4d9cc" if seen else "fff4d966"))
-	var here=int(data.me.pos)
-	draw_rect(Rect2(((here%64)/8)*192,((here/64)/8)*192,192,192),Color("ffcf7944"),false,2)
-	if zoom<=1.15 or tab=="Mapa":
-		for person in data.get("folk",[]):
-			if not person.get("alive",true):continue
-			var pos=int(person.pos)
-			if underground(pos):continue
-			var origin=Vector2(((pos%64)/8)*192+8,((pos/64)/8)*192+40)
-			draw_string(font,origin,str(person.name),0,-1,14,Color("ffcf79ee" if person.name==data.me.name else "d7f0c4ee"))
-
 func underground(i):
 	if i<0 or i>=4096:return false
 	var tile=int(data.tiles[i])
@@ -714,7 +524,7 @@ var cave_shade:GradientTexture2D
 
 func draw_interior(offset,z):
 	draw_set_transform(Vector2.ZERO)
-	draw_rect(Rect2(0,0,1280,720),Color("060911"))
+	draw_rect(get_viewport_rect(),Color("060911"))
 	draw_set_transform(offset,0,Vector2(z,z))
 	var here=int(data.me.pos)
 	var center=positions.get(int(data.id),point(here))
@@ -792,10 +602,9 @@ func draw_interior(offset,z):
 	draw_texture_rect(cave_shade,area,false)
 	for part in [Rect2(-30000,-30000,60000,30000+area.position.y),Rect2(-30000,area.end.y,60000,30000-area.end.y),Rect2(-30000,area.position.y,30000+area.position.x,area.size.y),Rect2(area.end.x,area.position.y,30000-area.end.x,area.size.y)]:
 		draw_rect(part,Color("060911"))
-	if z>0.8:FX.caption(self,data.me,light-Vector2(0,20*z+8))
 
 func draw_bursts(inside=false):
-	var origin=(Vector2(640,360)-cam*zoom).round()
+	var origin=((get_viewport_rect().size/2)-cam*zoom).round()
 	for b in bursts:
 		if (b.kind=="mine")!=inside:continue
 		var age=clampf((elapsed-b.t)/1.2,0,1)
@@ -852,101 +661,6 @@ func toggle_window():
 	get_window().mode=Window.MODE_WINDOWED if get_window().mode==Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
 
 const ICONS={"Fruta":"ico_fruta","Tora":"ico_tora","Fibra":"ico_fibra","Pedra":"ico_pedra","Tábua":"ico_tabua","Cabo":"ico_cabo","Carne":"ico_carne","Couro":"ico_couro","Lasca":"ico_lasca","Lenha":"ico_lenha","Metal":"ico_metal","Minério":"ico_minerio","Osso":"ico_osso","Faca":"ico_faca","Machado":"ico_machado","Picareta":"ico_picareta","Picareta de metal":"ico_picareta","Lança":"ico_lanca","Arco":"ico_arco","Martelo":"ico_martelo","Agulha de osso":"ico_agulha","Roupa de couro":"ico_roupa","Moeda":"ico_moeda"}
-
-func stock_row(icon,title,qty,tint="fff4d9"):
-	var box=PanelContainer.new()
-	var style=StyleBoxFlat.new()
-	style.bg_color=Color("16352e")
-	style.set_corner_radius_all(4)
-	style.content_margin_left=6
-	style.content_margin_right=6
-	style.content_margin_top=2
-	style.content_margin_bottom=2
-	box.add_theme_stylebox_override("panel",style)
-	var row=HBoxContainer.new()
-	row.add_theme_constant_override("separation",8)
-	box.add_child(row)
-	var pic=TextureRect.new()
-	pic.texture=art.get(icon)
-	pic.custom_minimum_size=Vector2(22,22)
-	pic.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	pic.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	pic.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
-	row.add_child(pic)
-	var name=Label.new()
-	name.text=title
-	name.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	name.add_theme_font_size_override("font_size",14)
-	name.add_theme_color_override("font_color",Color(tint))
-	row.add_child(name)
-	if str(qty)!="":
-		var n=Label.new()
-		n.text=str(qty)
-		n.custom_minimum_size.x=28
-		n.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-		n.add_theme_font_size_override("font_size",14)
-		n.add_theme_color_override("font_color",Color(GOLD if str(qty)!="0" else PALE))
-		row.add_child(n)
-	return box
-
-func stock_head(text):
-	var l=Label.new()
-	l.text=text
-	l.add_theme_font_size_override("font_size",12)
-	l.add_theme_color_override("font_color",Color(GOLD))
-	return l
-
-func fill_stock(a):
-	if stock==null:return
-	var inventory=FX.inventory(a)
-	var gear=FX.gear(a)
-	if a.get("needle",false):gear.append("Agulha de osso")
-	if a.get("clothes",false):gear.append("Roupa de couro")
-	var house=a.get("business",{}).get("sites",[]).size()>=1
-	var price=int(a.get("business",{}).get("price",0))
-	var sig="%s|%s|%s|%s|%s|%s|%s|%s|%s"%[inventory,gear,a.get("hearth",false),a.get("fire",false),a.get("fire_fuel",0),a.get("furnace"),a.get("furnace_fuel",0),int(a.get("coins",0)),price]
-	if sig==stock_sig and stock.get_child_count()>0:return
-	stock_sig=sig
-	for child in stock.get_children():child.queue_free()
-	stock.add_child(stock_head("Bolso"))
-	stock.add_child(stock_row("ico_moeda","Moeda",int(a.get("coins",0)),GOLD))
-	if a.get("business",{}).get("sites",[]).size()>=5:
-		stock.add_child(stock_row("ico_tabua","Preço da tábua",price if price>0 else "…",LIGHT if price>0 else PALE))
-	var groups=[
-		["Alimento",["Fruta","Carne"]],
-		["Madeira e fibra",["Tora","Tábua","Cabo","Lenha","Lasca","Fibra"]],
-		["Pedra e metal",["Pedra","Minério","Metal"]],
-		["Caça",["Couro","Osso"]]
-	]
-	for group in groups:
-		stock.add_child(stock_head(group[0]))
-		for item in group[1]:
-			var qty=int(inventory.get(item,0))
-			stock.add_child(stock_row(ICONS.get(item,"ico_pedra"),item,qty,LIGHT if qty>0 else PALE))
-	stock.add_child(stock_head("Equipamento"))
-	if gear.is_empty():
-		stock.add_child(stock_row("ico_faca","Nenhuma ferramenta","",PALE))
-	for item in gear:
-		stock.add_child(stock_row(ICONS.get(item,"ico_martelo"),item,""))
-	stock.add_child(stock_head("Abrigo e oficina"))
-	if a.get("hearth",false) or a.get("fire",false):
-		var title="Lareira acesa" if house and a.get("fire",false) else ("Lareira apagada" if house else ("Fogueira acesa" if a.get("fire",false) else "Fogueira apagada"))
-		var fuel=""
-		if a.get("fire",false) and a.get("fire_fuel")!=null and int(a.get("fire_fuel"))>0:
-			var left=int(a.get("fire_fuel"))
-			fuel="%dh"%maxi(1,left/60) if left>=60 else "%d min"%left
-		stock.add_child(stock_row("fireplace" if house else "campfire",title,fuel))
-	else:
-		stock.add_child(stock_row("campfire","Sem fogo","",PALE))
-	if a.get("furnace")!=null:
-		var lit=int(a.get("furnace_fuel",0))>0
-		var furnace_fuel=""
-		if lit:
-			var furnace_left=int(a.get("furnace_fuel",0))
-			furnace_fuel="%dh"%maxi(1,furnace_left/60) if furnace_left>=60 else "%d min"%furnace_left
-		stock.add_child(stock_row("furnace","Fornalha acesa" if lit else "Fornalha apagada",furnace_fuel,LIGHT if lit else PALE))
-	else:
-		stock.add_child(stock_row("furnace","Sem fornalha","",PALE))
 
 func draw_hearths():
 	if data.get("me")==null:return
@@ -1007,7 +721,7 @@ func world_buildings():
 	return out
 
 func world_from_screen(screen):
-	var offset=(Vector2(640,360)-cam*zoom).round()
+	var offset=((get_viewport_rect().size/2)-cam*zoom).round()
 	return (screen-offset)/zoom
 
 func pick_building(world):
@@ -1044,17 +758,18 @@ func fill_inspect():
 
 func close_inspect():
 	inspect_pos=-1
-	if screen=="world":build()
+	if screen=="world":hud.open_panel()
 
 func inspect_click(screen):
-	if inside_view():return
+	if inside_view() or not hud.visible:return
 	var hit=pick_building(world_from_screen(screen))
 	if hit==null:
 		if inspect_pos>=0:close_inspect()
 		return
 	inspect_pos=int(hit.pos)
 	tab=""
-	build()
+	hud.open_panel()
+	fill_inspect()
 
 func worker():
 	if data.get("me")==null:return null
@@ -1068,7 +783,7 @@ func chopping_tree(at):
 
 func draw_works():
 	if data.get("tiles",[]).size()!=4096:return
-	var origin=(Vector2(640,360)-cam*zoom).round()
+	var origin=((get_viewport_rect().size/2)-cam*zoom).round()
 	draw_set_transform(origin,0,Vector2(zoom,zoom))
 	var a=worker()
 	if a!=null and FX.busy(a) and (str(a.action).begins_with("Construindo") or str(a.action)=="Erguendo abrigo"):
@@ -1117,7 +832,7 @@ func scaffold(p,done,title):
 func draw_labor():
 	var a=worker()
 	if a==null or not FX.busy(a) or data.get("id")==null:return
-	var origin=(Vector2(640,360)-cam*zoom).round()
+	var origin=((get_viewport_rect().size/2)-cam*zoom).round()
 	draw_set_transform(origin,0,Vector2(zoom,zoom))
 	var i=int(data.id)
 	var p=positions.get(i,point(int(a.pos)))
@@ -1127,14 +842,15 @@ func draw_labor():
 func draw_action():
 	draw_hearths()
 
+func _input(e):
+	if screen=="world" and is_instance_valid(hud) and hud.shortcut(e):
+		get_viewport().set_input_as_handled()
+
 func _unhandled_input(e):
 	if screen=="menu":return
 	if e is InputEventKey and e.pressed:
 		if e.keycode==KEY_F11:toggle_window()
-		if e.keycode==KEY_ESCAPE:
-			if inspect_pos>=0 and screen=="world":close_inspect()
-			elif tab!="" and screen=="world":show_tab("")
-			else:back()
+		if e.keycode==KEY_ESCAPE and screen=="create":back()
 	if screen!="world":return
 	if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
 		if e.pressed:

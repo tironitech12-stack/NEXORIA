@@ -18,6 +18,7 @@ var clock := 0.0
 var elapsed := 0.0
 var active := false
 var started := false
+var reduced=false
 var music: Node
 var choices := Control.new()
 var popup := Control.new()
@@ -206,12 +207,19 @@ func settings():
 	mute.toggled.connect(func(v): music.muted=v)
 	panel.add_child(mute)
 	var full=CheckButton.new()
-	full.position=Vector2(26,180)
+	full.position=Vector2(26,163)
 	full.size=Vector2(520,48)
 	full.text="Tela cheia"
 	full.button_pressed=get_window().mode==Window.MODE_FULLSCREEN
 	full.pressed.connect(fullscreen_requested.emit)
 	panel.add_child(full)
+	var motion=CheckButton.new()
+	motion.position=Vector2(26,205)
+	motion.size=Vector2(520,42)
+	motion.text="Reduzir animações do HUD"
+	motion.button_pressed=reduced
+	motion.toggled.connect(func(v): reduced=v)
+	panel.add_child(motion)
 
 func leave():
 	if OS.has_feature("web"):

@@ -9,6 +9,74 @@ out.mkdir(exist_ok=True)
 r = Random(31)
 
 
+def hud_icons():
+    """16 px cells in dock order, then quill, wax, warning, sun and moon."""
+    sheet = Image.new("RGBA", (16*11,16))
+    for i in range(11):
+        tile = Image.new("RGBA",(16,16))
+        draw = ImageDraw.Draw(tile)
+        ink, gold, paper = "#351d16", "#ffcf79", "#fff1d0"
+        def box(x,y,w,h,color):
+            draw.rectangle((x,y,x+w-1,y+h-1),color)
+        if i == 0:
+            box(1,3,14,10,paper)
+            draw.line([(1,4),(8,9),(14,4)],"#b2723b")
+            box(7,8,3,3,"#c84432")
+        elif i == 1:
+            box(2,1,12,14,"#af5432")
+            box(3,2,2,12,gold)
+            box(5,12,9,2,paper)
+            box(7,4,5,3,gold)
+            box(10,11,2,5,"#e4473b")
+        elif i in (2,4):
+            for x,color in ([(5,gold)] if i==2 else [(1,"#95d6b3"),(9,gold)]):
+                box(x,2,6,6,color)
+                box(x-1,3,8,2,"#cc7737")
+                box(x+1,5,1,1,ink)
+                box(x+4,5,1,1,ink)
+                box(x-1,9,8,5,color)
+                box(x+2,9,2,3,"#965331")
+        elif i == 3:
+            box(5,1,6,2,paper)
+            box(6,3,4,5,paper)
+            for n in range(6):
+                box(6-n//2*2,7+n,4+n//2*4,2,"#70d4bd")
+            box(3,13,10,2,paper)
+            box(6,9,2,2,paper)
+            box(12,3,2,2,gold)
+        elif i == 5:
+            for y in [3,7,11]:
+                box(1,y,14,2,gold)
+        elif i == 6:
+            draw.polygon([(3,12),(6,4),(14,1),(12,8)],"#753e26")
+            draw.line((1,15,12,4),ink)
+            box(8,8,4,1,"#ffcf79")
+        elif i == 7:
+            draw.ellipse((1,1,14,14),"#ab3027",ink)
+            draw.ellipse((3,3,12,12),"#cf4734","#f08d5b")
+            draw.polygon([(5,5),(11,8),(5,10)],paper)
+        elif i == 8:
+            draw.polygon([(7,1),(15,14),(0,14)],gold)
+            box(7,6,2,4,ink)
+            box(7,11,2,2,ink)
+        elif i == 9:
+            for x,y in [(7,0),(7,14),(0,7),(14,7),(2,2),(12,2),(2,12),(12,12)]:
+                box(x,y,2,2,gold)
+            draw.ellipse((4,4,11,11),gold)
+        else:
+            draw.ellipse((1,1,14,14),paper)
+            draw.ellipse((6,0,16,10),(0,0,0,0))
+        sheet.paste(tile,(16*i,0))
+    sheet.save(out/"hud.png")
+
+
+if __name__ == "__main__":
+    import sys
+    if "--hud" in sys.argv:
+        hud_icons()
+        raise SystemExit
+
+
 def canvas(w, h):
     global im, d
     im = Image.new("RGBA", (w, h))

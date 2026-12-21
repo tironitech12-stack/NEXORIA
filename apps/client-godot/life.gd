@@ -85,7 +85,7 @@ func save():
 static func describe(a):
 	var l=a.life
 	var id=l.identity
-	var s="Objetivo  ·  "+GOALS[int(id.goal)]+"\nValor  ·  "+VALUES[int(id.value)]+"\n"+id.belief
+	var s="Objetivo  ·  "+GOALS[int(id.goal)]+"\nValores  ·  "+VALUES[int(id.value)]+"\nCrença  ·  "+id.belief
 	s+="\n\nCorpo   ·   %d cm   ·   %d anos\nSono %d%%   ·   Higiene %d%%\nTemperatura %.1f °C   ·   Dor %d%%\nDigestão %d min   ·   Excreção %d%%\nImunidade %d%%   ·   %s"%[l.height,l.age,l.sleep,l.hygiene,l.temperature/10.0,l.pain,l.digestion*4,l.waste,l.immunity,"Infecção" if a.sick else ("Ferimento" if l.wound else "Sem ferimentos")]
 	s+="\n\nEmoções\nMedo %d   ·   Alegria %d\nEstresse %d   ·   Confiança %d\nFrustração %d"%[l.fear,l.joy,l.stress,l.confidence,l.frustration]
 	s+="\n\nAtributos de nascimento"

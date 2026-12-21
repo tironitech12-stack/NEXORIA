@@ -1,0 +1,108 @@
+extends Panel
+const T=preload("res://theme.gd")
+const Book=preload("res://panels/science.gd")
+var game
+var tab
+var book
+var body
+var heading
+var sheet
+var signature
+var scroll
+
+func setup(c):
+	game=c
+	tab=c.tab
+	var journal=tab in ["Diário","Memórias"]
+	var chat=tab=="Conversa"
+	var person=tab=="Pessoa"
+	var inspect=c.inspect_pos>=0
+	var banner=T.put(self,Panel.new(),7,7,250,40)
+	banner.add_theme_stylebox_override("panel",T.frame("305841" if person else "663823"))
+	heading=T.label(banner,"Construção" if inspect else tab,12,0,191,40,T.GOLD,19)
+	T.button(banner,"×",211,3,35,34,c.close_inspect if inspect else c.show_tab.bind(""),"Fechar (Esc)")
+	if journal:T.picture(banner,T.icon(6),159,1,36,36)
+	var footer=99 if chat else (54 if person or journal else 10)
+	sheet=T.put(self,Panel.new(),8,54,248,size.y-54-footer)
+	sheet.add_theme_stylebox_override("panel",T.frame(T.PAPER,"c59760"))
+	if journal:sheet.draw.connect(lines)
+	scroll=T.put(sheet,ScrollContainer.new(),8,6,232,sheet.size.y-12)
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	var stack=VBoxContainer.new()
+	stack.custom_minimum_size.x=216
+	scroll.add_child(stack)
+	if person:
+		var pic=T.picture(stack,c.hud.portrait.texture,0,0,52,66)
+		pic.custom_minimum_size.y=66
+		T.button(self,"Editar IA e personalidade",10,size.y-46,244,38,edit_ai).disabled=c.demo
+	if tab=="Ciência":
+		book=Book.new()
+		stack.add_child(book)
+	body=RichTextLabel.new()
+	body.fit_content=true
+	body.scroll_active=false
+	body.custom_minimum_size.x=216
+	body.add_theme_color_override("default_color",Color(T.WOOD))
+	body.add_theme_font_size_override("normal_font_size",17)
+	body.add_theme_constant_override("line_separation",3)
+	body.selection_enabled=true
+	stack.add_child(body)
+	c.body=body
+	if inspect:
+		c.inspect_title=heading
+		c.inspect_body=body
+	if journal:
+		var labels=["Recentes","Anteriores","Memórias" if tab=="Diário" else "Diário"]
+		for i in 3:
+			var action=c.flip.bind(-1 if i==0 else 1) if i<2 else c.show_tab.bind(labels[i])
+			var ribbon=T.button(self,labels[i],9+i*83,size.y-46,80,38,action)
+			ribbon.add_theme_font_size_override("font_size",13)
+			ribbon.add_theme_stylebox_override("normal",T.frame(T.RED,"c28348"))
+			ribbon.disabled=tab=="Memórias" and i<2
+	if chat:
+		signature=T.label(self,"",12,size.y-96,240,30,T.GOLD)
+		if not c.demo and c.data.me.hp>0:
+			c.entry=T.put(self,LineEdit.new(),11,size.y-60,183,46)
+			c.entry.placeholder_text="Escreva uma dica…"
+			c.entry.max_length=220
+			c.entry.text_submitted.connect(c.talk)
+			var seal=T.button(self,"",199,size.y-61,53,48,send_letter,"Enviar")
+			seal.accessibility_name="Enviar"
+			T.picture(seal,T.icon(7),3,0,47,47)
+			c.entry.grab_focus()
+
+func send_letter():
+	game.talk(game.entry.text)
+
+func edit_ai():
+	preload("res://mind.gd").new().open(game,true)
+
+func lines():
+	for y in range(30,int(sheet.size.y),26):
+		sheet.draw_line(Vector2(5,y),Vector2(243,y),Color("98563635"),1)
+
+func _draw():
+	if tab in ["Diário","Memórias"]:
+		for y in range(8,int(size.y)-6,10):
+			for x in [4,size.x-5]:
+				draw_rect(Rect2(x,y,2,5),Color(T.GOLD))
+
+func update_page(text,a):
+	if tab=="Conversa":
+		signature.text="— "+("IA local" if a.model=="" else a.model)
+		signature.tooltip_text=signature.text
+		text="Querido habitante,\n\n"+text
+	if tab=="Ciência":book.populate(game,a)
+	if tab in ["Diário","Memórias"]:
+		body.bbcode_enabled=true
+		var entries=[]
+		for line in text.split("\n"):
+			var clean=line.replace("[","[lb]")
+			if line.begins_with("D") and line.substr(1,1).is_valid_int():
+				var date=clean.get_slice("   ",0)
+				clean="[color=#952f26]"+date+"[/color]\n"+clean.substr(date.length()).strip_edges()
+			entries.append(clean)
+		text="\n".join(entries)
+	if body.text!=text:
+		body.text=text
+		if tab=="Conversa":scroll.scroll_vertical=0

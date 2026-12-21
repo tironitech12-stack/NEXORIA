@@ -176,6 +176,9 @@ static func person(c,p,i,moving):
 		c.draw_texture_rect_region(tex,Rect2(base+Vector2(-10+lean,-29+bend),Vector2(20,22)),Rect2(0,0,20,22))
 	if not work:return
 	perform(c,a,base,act,lift,t)
+	var item=hand_item(a,c.data.tiles)
+	if item in ["Fruta","Fibra","Tora","Pedra","Tábua","Metal","Minério","Agulha de osso"]:
+		c.draw_texture_rect(c.art[c.ICONS[item]],Rect2(base+Vector2(7,-15+lift*3),Vector2(10,10)),false)
 
 static func cycle(t):
 	return fposmod(t*1.52,1.0)
@@ -376,17 +379,13 @@ static func rising_house(c,p,done):
 		c.draw_rect(Rect2(p+Vector2(-12,-16),Vector2(6,6)),Color("7ec8d8"))
 		c.draw_rect(Rect2(p+Vector2(6,-16),Vector2(6,6)),Color("7ec8d8"))
 
-static func caption(c,a,pos):
-	var view=outlook(a,c.data.tiles)
-	var action=view.doing
-	var goal=view.goal
-	var font=ThemeDB.fallback_font
-	var w=maxf(110,maxf(font.get_string_size(action,0,-1,15).x,font.get_string_size(goal,0,-1,12).x)+24)
-	var h=46 if goal!="" and goal!=action else 32
-	var origin=(pos-Vector2(w/2,38+h-32)).round()
-	c.draw_style_box(c.style("102622ee","729679"),Rect2(origin,Vector2(w,h)),)
-	c.draw_string(font,origin+Vector2(0,20),action,HORIZONTAL_ALIGNMENT_CENTER,w,15,Color("fff4d9"))
-	if h>32:
-		c.draw_string(font,origin+Vector2(0,36),goal,HORIZONTAL_ALIGNMENT_CENTER,w,12,GOLD)
-	if a.wait>0 and a.duration>0:
-		c.draw_rect(Rect2(origin+Vector2(7,h-6),Vector2((w-14)*(1.0-a.wait/a.duration),3)),GOLD)
+static func hand_item(a,tiles):
+	var act=str(a.action)
+	if act=="Coletando":
+		return {2:"Fruta",3:"Machado" if a.axe else "Tora",4:"Pedra",5:"Faca" if a.knife else "Fibra",7:"Fibra",19:"Cogumelo"}.get(int(tiles[int(a.pos)]),"—")
+	if act=="Rachando lenha":return "Machado" if a.axe else "Tora"
+	if act=="Extraindo minério":
+		return "Picareta de metal" if "Picareta de metal" in a.tools else "Picareta"
+	if act.begins_with("Caçando"):return "Arco" if act.contains("arco") else "Lança"
+	if act.begins_with("Construindo") and "Martelo" in a.tools:return "Martelo"
+	return {"Talhando cabos":"Faca" if a.knife else "Tábua","Testando amarras":"Fibra","Lascando pedras":"Pedra","Desdobrando tora":"Tora","Costurando couro":"Agulha de osso","Comendo fruta":"Fruta","Cunhando moedas":"Metal","Fundindo minério":"Minério","Instalando assoalho":"Tábua"}.get(act,"—")
