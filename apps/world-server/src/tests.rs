@@ -45,6 +45,7 @@ fn private_state() {
         traits: [0; 6],
         model: String::new(),
         prompt: "Explorador".into(),
+        style: Default::default(),
         profile: 0,
         identity: Default::default(),
         sex: 0,
@@ -135,6 +136,7 @@ fn no_overbudget_creation() {
         model: String::new(),
         prompt: String::new(),
         sex: 1,
+        style: Default::default(),
     };
     let answer = reply(
         &mut w,
@@ -174,6 +176,7 @@ fn create_named(name: &str) -> Request {
         traits: [0; 6],
         model: String::new(),
         prompt: String::new(),
+        style: Default::default(),
         profile: 0,
         identity: Default::default(),
         sex: 0,

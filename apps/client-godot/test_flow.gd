@@ -17,8 +17,8 @@ func run():
 		var pick=[3,2,2,3,2,1][i]
 		choices[i].select(pick)
 		choices[i].item_selected.emit(pick)
-	choices[6].select(1)
-	choices[6].item_selected.emit(1)
+	game.gender=1
+	game.build()
 	var life=game.Life.new()
 	life.open(game)
 	life.adjust(0,2)

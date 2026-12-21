@@ -51,6 +51,8 @@ pub struct Person {
     #[serde(default)]
     pub traits: [u8; 6],
     #[serde(default)]
+    pub style: crate::skin::Style,
+    #[serde(default)]
     pub model: String,
     #[serde(default)]
     pub prompt: String,
