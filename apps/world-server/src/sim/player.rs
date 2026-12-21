@@ -133,7 +133,7 @@ impl Land {
             self.attend(i, who);
         }
         if self.people[who].player {
-            self.deliver(i, who, text);
+            self.relay_speech(i, who, text);
             return Ok(());
         }
         self.converse(who, text);
@@ -149,7 +149,7 @@ impl Land {
         }
         Ok(())
     }
-    fn deliver(&mut self, i: usize, who: usize, text: &str) {
+    fn relay_speech(&mut self, i: usize, who: usize, text: &str) {
         let tick = self.tick;
         let speaker = self.people[i].name.clone();
         let listener = self.people[who].name.clone();

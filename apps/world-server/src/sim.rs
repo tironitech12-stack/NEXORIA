@@ -290,6 +290,16 @@ impl Land {
                 })
             });
             let claims = self.holds();
+            let mother_pos = if self.people[i].adult {
+                None
+            } else {
+                self.people[i].parents.first().and_then(|name| {
+                    self.people
+                        .iter()
+                        .find(|p| p.name == *name && p.hp > 0)
+                        .map(|p| p.pos)
+                })
+            };
             let (before, rest) = self.people.split_at_mut(i);
             let a = &mut rest[0];
             if a.hp <= 0 {
@@ -314,17 +324,6 @@ impl Land {
             }
             a.burn_fuel(t);
             a.claims = claims;
-            let mother_pos = if a.adult {
-                None
-            } else {
-                a.parents.first().and_then(|name| {
-                    before
-                        .iter()
-                        .chain(rest.iter().skip(1))
-                        .find(|p| p.name == *name && p.hp > 0)
-                        .map(|p| p.pos)
-                })
-            };
             let _sail = navigation::sailing(a.sails());
             if !a.adult {
                 a.act_child(t, &mut self.tiles, mother_pos);

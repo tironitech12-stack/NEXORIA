@@ -46,7 +46,7 @@ fn stage_name(stage: u8) -> &'static str {
 impl Land {
     pub fn family_life(&mut self) {
         self.court();
-        self.deliver();
+        self.deliver_births();
         self.raise();
     }
     fn court(&mut self) {
@@ -77,7 +77,7 @@ impl Land {
             let woman = self.people[i].name.clone();
             let pos = self.people[i].pos;
             let partners = self.people[i].life.partners.clone();
-            let Some((father, _)) =
+            let Some((father, _, _, _, _, _)) =
                 snapshot
                     .iter()
                     .find(|(name, other_pos, alive, adult, sex, their_partners)| {
@@ -116,7 +116,7 @@ impl Land {
             }
         }
     }
-    fn deliver(&mut self) {
+    fn deliver_births(&mut self) {
         let due: Vec<_> = self
             .people
             .iter()
