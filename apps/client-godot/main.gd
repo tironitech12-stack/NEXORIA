@@ -300,15 +300,18 @@ func _draw():
 				var diff=o[1]-positions.get(i,Vector2.ZERO)
 				if abs(diff.x)<22 and diff.y>=0 and diff.y<67:alpha=0.20
 		if o.size()==6:
-			FX.person(self,o[1],o[4],o[5])
+			if data.get('id')!=o[4] or not FX.busy(worker()):FX.person(self,o[1],o[4],o[5])
 		elif o[2].begins_with("tree") and chopping_tree(o[1]):
 			var tex=art[o[2]]
 			var sz=tex.get_size()*o[3]
-			var shake=sin(elapsed*28)*3.2
+			var age=maxf(0,FX.cycle(elapsed)-0.56)
+			var shake=sin(age*36)*4*exp(-age*9)
 			draw_texture_rect(tex,Rect2(o[1]+Vector2(shake-sz.x/2,-sz.y),sz),false,Color(1,1,1,0.78))
-			for j in 5:
-				var u=fposmod(elapsed*2.6+j*0.18,1)
-				draw_rect(Rect2(o[1]+Vector2(shake+sin(j+elapsed*5)*10*u,-18-u*22),Vector2(3,2)),Color("7dcc68") if j%2==0 else Color("d7a15a"))
+			if age>0:
+				for j in 5:
+					var u=age/0.44
+					var leaf=o[1]+Vector2(sin(j*7+u*4)*14,-40+j*3+u*u*25)
+					draw_line(leaf,leaf+Vector2.from_angle(j+u*6)*4,Color(0.69,0.85,0.24,1-u),2)
 		elif alpha<1:
 			var tex=art[o[2]]
 			var sz=tex.get_size()*o[3]
@@ -322,7 +325,14 @@ func _draw():
 	if data.get("weather",[false])[0]:
 		for i in 158:
 			var drop=Vector2(fposmod(i*237-elapsed*95,1280),fposmod(i*137+elapsed*435,720))
-			draw_line(drop,drop+Vector2(-3,10),Color("b5e6ee86"),1)
+			var depth=0.55+0.22*(i%3)
+			draw_line(drop,drop+Vector2(-3,12)*depth,Color(0.71,0.9,0.97,0.46*depth),1)
+			if i<38:
+				var ripple=fposmod(elapsed*2.1+i*0.37,1)
+				var hit=Vector2((i*367)%1280,(i*191)%720)
+				for side in [-1,1]:
+					var q=hit+Vector2(side*ripple*5,-sin(ripple*PI)*3)
+					draw_line(q,q+Vector2(side,1),Color(0.75,0.92,1,0.52*(1-ripple)),1)
 	var night=clampf(-sin((data.tick/1440.0+0.08)*TAU)*0.46,0,0.46)
 	draw_rect(Rect2(0,0,1280,720),Color(0.035,0.07,0.26,night))
 	draw_cave_light(offset,z)
@@ -1041,29 +1051,6 @@ func draw_labor():
 
 func draw_action():
 	draw_hearths()
-	var a=worker()
-	if a==null or not FX.busy(a):return
-	var origin=(Vector2(640,360)-cam*zoom).round()
-	draw_set_transform(origin,0,Vector2(zoom,zoom))
-	var p=positions.get(int(data.id),point(int(a.pos)))
-	var act=str(a.action)
-	var target=point(int(a.pos))
-	if act.begins_with("Caçando") and a.get("prey")!=null:
-		var prey=int(a.prey)
-		if prey>=0 and prey<seen_animals.size() and int(data.animals[prey])<4096:
-			target=positions.get(data.people.size()+prey,point(int(data.animals[prey])))
-			var hit=0.5+0.5*sin(elapsed*12)
-			draw_arc(target+Vector2(0,-10),8+hit*10,0,TAU,16,Color(1,0.9,0.65,0.8),2)
-			draw_circle(target+Vector2(0,-12),3+hit*2,Color(1,0.82,0.55,0.55))
-	elif act=="Coletando" and int(data.tiles[int(a.pos)])==3:
-		for j in 8:
-			var u=fposmod(elapsed*2.2+j*0.13,1)
-			var chip=target+Vector2(sin(j*1.4+elapsed*6)*14*u,-20-u*18)
-			draw_rect(Rect2(chip,Vector2(3,2)),Color("d7a15a") if j%2==0 else Color("7dcc68"))
-	elif act.begins_with("Construindo") or act=="Erguendo abrigo":
-		for j in 6:
-			var u=fposmod(elapsed*1.8+j*0.2,1)
-			draw_rect(Rect2(p+Vector2(10+j*2,-6-u*16),Vector2(3,2)),Color(0.88,0.7,0.4,1.0-u))
 
 func _unhandled_input(e):
 	if e is InputEventKey and e.pressed:

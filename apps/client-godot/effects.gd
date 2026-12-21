@@ -143,8 +143,10 @@ static func person(c,p,i,moving):
 	var phase=t*15+i
 	var work=busy(a) and (not moving or int(a.get("wait",0))>0)
 	var act=str(a.action) if work else ""
-	var lift=0.5+0.5*sin(t*11)
+	var lift=swing(cycle(t))
 	var base=p.round()
+	if work and (act=="Extraindo minério" or (act=="Coletando" and int(c.data.tiles[int(a.pos)]) in [3,4,17])):
+		base=c.point(int(a.pos))+Vector2(-23,0)
 	c.draw_line(base+Vector2(-6,0),base+Vector2(6,0),Color("102b2677"),3)
 	if moving and not work:
 		for side in [-1,1]:
@@ -152,136 +154,162 @@ static func person(c,p,i,moving):
 			var x=3 if side<0 else 10
 			c.draw_texture_rect_region(tex,Rect2(base+Vector2(x-10+stride,-6-minf(0,stride)),Vector2(7,6)),Rect2(x,23,7,6))
 			c.draw_line(base+Vector2(side*5,-12),base+Vector2(side*6-stride,-8),Color("d79763"),2)
-			var dust=fposmod(t*3+side*0.25,1)
-			c.draw_rect(Rect2(base+Vector2(side*(4+dust*4),-dust*4),Vector2(2,1)),Color(0.93,0.80,0.54,0.6*(1-dust)))
+			var dust=fposmod(phase/TAU+side*0.25,1)
+			var wet=c.data.get("weather",[false])[0]
+			for j in 3:
+				var foot=base+Vector2(side*(3+dust*(3+j*2)),-sin(dust*PI)*(2+j))
+				c.draw_rect(Rect2(foot.round(),Vector2(2,1)),Color(Color("9ce7f5") if wet else Color("edcc89"),0.68*(1-dust)))
 		c.draw_texture_rect_region(tex,Rect2(base+Vector2(-10,-29),Vector2(20,23)),Rect2(0,0,20,23))
 	else:
-		var bend=round(2+lift*5) if work else 0
-		var lean=round(lift*2) if work else 0
-		c.draw_texture_rect(tex,Rect2(base+Vector2(-10+lean,-29+bend),Vector2(20,29-bend)),false)
-		if work:
-			c.draw_line(base+Vector2(2,-16+bend),base+Vector2(10+lean,-12-lift*6),Color("e9a776"),3)
+		var bend=round(lift*3) if work else 0
+		var lean=round(lift*4-1) if work else 0
+		c.draw_texture_rect_region(tex,Rect2(base+Vector2(-10,-7),Vector2(20,7)),Rect2(0,22,20,7))
+		c.draw_texture_rect_region(tex,Rect2(base+Vector2(-10+lean,-29+bend),Vector2(20,22)),Rect2(0,0,20,22))
 	if not work:return
 	perform(c,a,base,act,lift,t)
 
+static func cycle(t):
+	return fposmod(t*1.52,1.0)
+
+static func swing(u):
+	if u<0.35:return lerpf(0.28,0.0,smoothstep(0,0.35,u))
+	if u<0.56:return pow((u-0.35)/0.21,2)
+	return 1.0-0.72*smoothstep(0.63,1,u)
+
+static func burst(c,p,u,col,hot=false):
+	if u<0 or u>=1:return
+	if u<0.22:
+		for axis in [Vector2.RIGHT,Vector2.DOWN]:
+			c.draw_line(p-axis*5,p+axis*5,Color(1,0.96,0.74,1-u*4),2)
+	for j in 9:
+		var v=Vector2(-1.0+0.25*j,-1.1-0.8*abs(sin(j*7.3)))*(11+j%4*3)
+		var q=p+v*u+Vector2(0,34*u*u)
+		var tail=v.normalized()*4 if hot else Vector2.from_angle(j+u*8)*3
+		c.draw_line(q.round(),(q+tail).round(),Color(col.lightened(0.17*(j%3)),1-u*u),1 if hot else 2)
+
+static func handle(c,p,q):
+	c.draw_line(p,q,Color("42281c"),4)
+	c.draw_line(p,q,Color("cd8844"),2)
+
+static func arm(c,b,h):
+	var elbow=(b+h)*0.5+Vector2(-1,3)
+	c.draw_line(b,elbow,Color("79432a"),4)
+	c.draw_line(elbow,h,Color("efa96c"),3)
+	c.draw_circle(h,2,Color("ffcb8c"))
+
 static func perform(c,a,base,act,lift,t):
-	var hand=base+Vector2(8,-12-8*lift)
-	var strike=lift>0.72
-	c.draw_line(base+Vector2(4,-14),hand,Color("e9a776"),2)
-	if act=="Coletando":
-		var kind=int(c.data.tiles[int(a.pos)])
-		if kind==3:
-			axe_swing(c,base,lift)
-			if strike:chips(c,base+Vector2(16,-18),t,Color("d7a15a"),Color("7dcc68"))
-		elif kind==4 or kind==17:
-			pick_swing(c,base,lift)
-			if strike:sparks(c,base+Vector2(14,-8),t)
-		elif kind==5 or kind==7:
-			c.draw_line(hand,hand+Vector2(8,-4+lift*8),Color("e8efe4"),2)
-			if strike:chips(c,base+Vector2(12,-6),t,Color("c6d86a"),Color("8fbf4a"))
-		else:
-			c.draw_circle(hand,3,Color("e34732"))
-			c.draw_line(hand,hand+Vector2(2,-4),Color("acdd62"),2)
-	elif act.begins_with("Construindo") or act in ["Erguendo abrigo","Instalando assoalho","Montando fogueira","Montando lareira"]:
-		if act=="Construindo · Fornalha":furnace(c,base+Vector2(22,0),0.35+0.65*lift,false)
-		hammer(c,base,lift)
-		if strike:chips(c,base+Vector2(18,-10),t,Color("e0b06a"),Color("f0d7a0"))
-	elif act in ["Desdobrando tora","Talhando cabos"] or act.begins_with("Fabricando"):
-		saw(c,base,lift,act=="Talhando cabos")
-		if strike:chips(c,base+Vector2(16,-4),t,Color("e0b06a"),Color("c48952"))
-	elif act=="Caçando com arco":
-		bow_shot(c,base,lift,a)
-	elif act=="Caçando com lança":
-		spear_thrust(c,base,lift)
-	elif act=="Extraindo minério" or act=="Lascando pedras":
-		pick_swing(c,base,lift)
-		if strike:sparks(c,base+Vector2(14,-6),t)
-	elif act.begins_with("Forjando") or act=="Encaixando lâmina" or act=="Cunhando moedas":
-		hammer(c,base,lift)
-		if strike:sparks(c,base+Vector2(12,-8),t)
-	elif act in ["Bebendo água","Bebendo água da caverna","Lavando-se"]:
-		c.draw_arc(base+Vector2(8,0),3+lift*6,0,PI,12,Color("85f4ff"),2)
-		c.draw_circle(hand,2,Color("b8f4ff"))
+	var u=cycle(t)
+	var age=(u-0.56)/0.44
+	var kind=int(c.data.tiles[int(a.pos)]) if act=="Coletando" else -1
+	var shoulder=base+Vector2(4,-15+3*lift)
+	var hand=base+Vector2(9,-10-6*lift)
+	var hot=act.begins_with("Forjando") or act in ["Cunhando moedas","Fundindo minério"]
+	var wood=act.begins_with("Construindo") or act.begins_with("Montando") or act in ["Erguendo abrigo","Instalando assoalho","Encaixando lâmina"]
+	var pick=kind in [4,17] or act in ["Extraindo minério","Lascando pedras"]
+	if kind==3 or pick or hot or wood:
+		var axe=kind==3
+		var angle=lerpf(-2.35,-0.23 if axe else 0.34,lift)
+		var d=Vector2.from_angle(angle)
+		var n=d.orthogonal()*-1
+		var grip=base+Vector2(5+3*lift,-17+4*lift)
+		var length=15 if axe or pick else 11
+		var head=grip+d*length
+		var contact=head+n*(6 if axe or pick else 4)
+		if hot or wood:
+			var anvil=base+Vector2(18,-5)
+			c.draw_rect(Rect2(anvil-Vector2(8,0),Vector2(16,5)),Color("444658") if hot else Color("754626"))
+			c.draw_line(anvil-Vector2(9,0),anvil+Vector2(9,0),Color("a6b2ba") if hot else GOLD,2)
+			if hot:
+				c.draw_circle(anvil,9,Color(1,0.32,0.04,0.16))
+				c.draw_line(anvil-Vector2(4,2),anvil+Vector2(4,-2),Color("ff9e32"),3)
+		if u>0.39 and u<0.6:
+			for j in 3:
+				c.draw_arc(grip,length+2-j*2,angle-1.25*lift,angle,12,Color(1,0.94,0.72,0.55-j*0.15),1.5)
+		handle(c,grip-d*5,head+d*2)
+		arm(c,shoulder,grip)
+		arm(c,shoulder-Vector2(6,0),grip+d*4)
+		var shape=[Vector2(-3,-4),Vector2(3,-4),Vector2(3,4),Vector2(-3,4)]
+		if axe:shape=[Vector2(-2,-3),Vector2(2,-3),Vector2(3,1),Vector2(5,6),Vector2(0,7),Vector2(-5,6),Vector2(-2,1)]
+		if pick:shape=[Vector2(-4,-8),Vector2(2,-3),Vector2(2,3),Vector2(-4,8),Vector2(-1,2),Vector2(-1,-2)]
+		var pts=PackedVector2Array()
+		for v in shape:pts.append(head+d*v.x+n*v.y)
+		c.draw_colored_polygon(pts,Color("91a8b6"))
+		pts.append(pts[0])
+		c.draw_polyline(pts,Color("28363e"),1.3)
+		c.draw_line(pts[2],pts[3],Color("fffde8"),2)
+		var impact=base+Vector2(24,-10) if axe else base+Vector2(20,-3)
+		burst(c,impact,age,Color("ce8945") if axe or wood else Color("8ca4af") if pick else Color("ff961e"),hot)
+		if pick:burst(c,impact,age*1.6,GOLD,true)
+	elif act in ["Desdobrando tora","Talhando cabos","Preparando caça"] or act.begins_with("Fabricando") or kind in [5,7,8]:
+		var knife=act in ["Talhando cabos","Preparando caça"] or kind>0
+		var slide=0.5-0.5*cos(TAU*u)
+		var h=base+Vector2(4+slide*10,-12+slide*4)
+		var color=Color("87be49") if kind>0 else Color("c56847") if act=="Preparando caça" else Color("d69750")
+		c.draw_line(base+Vector2(7,-3),base+Vector2(27,-3),color.darkened(0.4),6)
+		c.draw_line(base+Vector2(7,-5),base+Vector2(27,-5),color,2)
+		var end=h+Vector2(10 if knife else 16,5)
+		c.draw_line(h,end,Color("b4c7cb"),4)
+		if not knife:
+			for j in 6:
+				var q=h.lerp(end,j/6.0)
+				c.draw_line(q,q+Vector2(1,3),Color("f3ffff"),1)
+		handle(c,h-Vector2(3,1),h+Vector2(2,1))
+		arm(c,shoulder,h)
+		burst(c,base+Vector2(19,-5),age,color)
+	elif act.begins_with("Caçando"):
+		var target=base+Vector2(34,-10)
+		if a.get("prey")!=null:
+			var k=int(a.prey)
+			if k>=0 and k<c.data.animals.size() and int(c.data.animals[k])<4096:
+				target=c.positions.get(c.data.people.size()+k,c.point(int(c.data.animals[k])))+Vector2(0,-9)
+		var dir=shoulder.direction_to(target)
+		if dir.length_squared()<0.1:dir=Vector2.RIGHT
+		var side=dir.orthogonal()
+		var bow=act.contains("arco")
+		var tip=shoulder+dir*(17+lift*16)
+		if bow:
+			var center=shoulder+dir*6
+			c.draw_arc(center,10,dir.angle()-1.25,dir.angle()+1.25,12,GOLD,2)
+			var string=center-dir*(8*smoothstep(0,0.48,u) if u<0.5 else 0.0)
+			for signum in [-1,1]:c.draw_line(center+dir*3+side*9*signum,string,Color.WHITE,1)
+			arm(c,shoulder,center+dir*10)
+			tip=(string+dir*16).lerp(target,smoothstep(0.5,0.87,u))
+			if u>0.87:return
+		else:arm(c,shoulder,tip-dir*16)
+		c.draw_line(tip-dir*(16 if bow else 30),tip,Color("ca904a"),2 if bow else 3)
+		c.draw_colored_polygon(PackedVector2Array([tip+dir*3,tip-dir*4+side*2,tip-dir*4-side*2]),Color("e8f6ff"))
 	elif act=="Descansando":
-		c.draw_string(ThemeDB.fallback_font,base+Vector2(8,-26-lift*8),"z Z",0,-1,11,Color.WHITE)
-	elif act=="Comendo fruta" or act=="Preparando caça":
-		c.draw_circle(hand,3,Color("e34732") if act=="Comendo fruta" else Color("d88354"))
-	elif act.begins_with("Acendendo"):
-		c.draw_line(hand,hand+Vector2(7,-1),Color("8a5428"),2)
-		c.draw_circle(hand+Vector2(8,-2),1.6,Color("ffe080"))
-		if strike:sparks(c,base+Vector2(18,-4),t)
-	elif act=="Fundindo minério":
-		c.draw_rect(Rect2(hand+Vector2(-2,-2),Vector2(5,4)),Color("8a6a4a"))
-		hammer(c,base,lift)
-		if strike:sparks(c,base+Vector2(16,-8),t)
-	elif act=="Testando amarras" or act=="Plantando sementes" or act.begins_with("Costurando") or act.begins_with("Fazendo"):
-		c.draw_line(hand,hand+Vector2(8,-4+lift*6),Color("d7c27a"),2)
-		c.draw_arc(hand,6,0,TAU*lift,12,GOLD,2)
-	else:
-		hammer(c,base,lift)
-
-static func axe_swing(c,base,lift):
-	var grip=base+Vector2(6,-16)
-	var head=base+Vector2(-2+lift*4,-34+lift*16)
-	c.draw_line(grip,head,Color("8a5428"),4)
-	c.draw_line(head+Vector2(-8,-2),head+Vector2(7,3),Color("f4f7ef"),5)
-	c.draw_arc(grip,18,-2.4,-0.6+lift*1.2,10,Color(1,0.93,0.72,0.7),2)
-	if lift>0.62:chips(c,base+Vector2(0,-22),c.elapsed,Color("d7a15a"),Color("7dcc68"))
-
-static func pick_swing(c,base,lift):
-	var ang=-1.2+lift*2.0
-	var grip=base+Vector2(6,-17)
-	var head=grip+Vector2(cos(ang),sin(ang))*20
-	c.draw_line(grip,head,Color("8a5428"),4)
-	c.draw_line(head+Vector2(-7,3),head+Vector2(8,-4),Color("e4ebf0"),4)
-	if lift>0.7:sparks(c,base+Vector2(16,-6),c.elapsed)
-
-static func hammer(c,base,lift):
-	var ang=-1.55+lift*2.5
-	var grip=base+Vector2(7,-17)
-	var head=grip+Vector2(cos(ang),sin(ang))*20
-	c.draw_line(grip,head,Color("8a5428"),4)
-	c.draw_rect(Rect2(head-Vector2(6,4),Vector2(12,8)),Color("e7eef2"))
-	c.draw_rect(Rect2(head-Vector2(5,3),Vector2(10,3)),Color("9aa6ae"))
-	if lift>0.68:
-		c.draw_circle(base+Vector2(18,-6),4,Color(1,0.92,0.62,0.85))
-		chips(c,base+Vector2(18,-8),c.elapsed,Color("e0b06a"),Color("f0d7a0"))
-
-static func saw(c,base,lift,knife):
-	var x=8+lift*12
-	c.draw_line(base+Vector2(6,-2),base+Vector2(28,-2),Color("c48952"),5)
-	c.draw_line(base+Vector2(6,-4),base+Vector2(28,-4),Color("e0b06a"),2)
-	if knife:
-		c.draw_line(base+Vector2(6,-14),base+Vector2(x+12,-18),Color("f4f7ef"),3)
-	else:
-		c.draw_line(base+Vector2(x,-16),base+Vector2(x+14,-8),Color("f4f7ef"),3)
-		for tooth in 4:
-			c.draw_line(base+Vector2(x+tooth*3,-15+tooth),base+Vector2(x+2+tooth*3,-12+tooth),Color("d5dde2"),1)
-	if lift>0.55:chips(c,base+Vector2(20,-4),c.elapsed,Color("e0b06a"),Color("c48952"))
-
-static func bow_shot(c,base,lift,a):
-	c.draw_arc(base+Vector2(10,-14),9,-1.2,1.2,12,Color("e0b06a"),2)
-	c.draw_line(base+Vector2(10,-23),base+Vector2(10,-5),Color("f4efe4"),1)
-	var dest=base+Vector2(28,-12)
-	if a.get("prey")!=null:
-		var prey=int(a.prey)
-		if prey>=0 and prey<c.data.animals.size() and int(c.data.animals[prey])<4096:
-			dest=c.point(int(c.data.animals[prey]))
-	var tip=base.lerp(dest,clampf(lift,0,1))+Vector2(0,-12)
-	c.draw_line(tip-Vector2(8,0),tip,Color("f4efe4"),2)
-	c.draw_circle(tip,2,Color("f0d7a0"))
-
-static func spear_thrust(c,base,lift):
-	var reach=12+lift*22
-	c.draw_line(base+Vector2(2,-14),base+Vector2(reach,-18),Color("c49258"),4)
-	c.draw_colored_polygon(PackedVector2Array([base+Vector2(reach,-20),base+Vector2(reach+10,-18),base+Vector2(reach,-15)]),Color("f4f7ef"))
-	if lift>0.72:c.draw_circle(base+Vector2(reach+8,-18),3,Color(1,0.86,0.55,0.8))
-
-static func chips(c,origin,t,a,b):
-	for j in 7:
-		var u=fposmod(t*2.4+j*0.17,1)
-		var p=origin+Vector2(sin(j*1.7+t)*10*u,-8-u*16+j)
-		c.draw_rect(Rect2(p,Vector2(3,2)),Color(a if j%2==0 else b,1.0-u))
+		for j in 2:
+			var f=fposmod(t*0.65+j*0.5,1)
+			c.draw_string(ThemeDB.fallback_font,base+Vector2(6+f*9,-21-f*14),"z",0,-1,9+int(f*4),Color(0.8,0.96,1,1-f))
+	elif act.begins_with("Bebendo") or act=="Lavando-se":
+		arm(c,shoulder,hand)
+		c.draw_circle(hand,2,Color("b8f4ff"))
+		c.draw_arc(base+Vector2(8,0),3+u*7,0,PI,12,Color(0.6,0.96,1,1-u),1)
+		burst(c,base+Vector2(8,0),age,Color("60cfea"),true)
+	elif act.begins_with("Acendendo") or act.begins_with("Alimentando"):
+		arm(c,shoulder,hand)
+		handle(c,hand,hand+Vector2(9,5))
+		flame(c,hand+Vector2(9,5),lift*0.4)
+	elif act=="Plantando sementes":
+		hand.y+=lift*11
+		arm(c,shoulder,hand)
+		burst(c,base+Vector2(10,-1),age,Color("956033"))
+		for j in 3:c.draw_circle(base+Vector2(6+j*4,-2),1.3,GOLD)
+	elif act.begins_with("Costurando") or act.begins_with("Fazendo") or act=="Testando amarras":
+		c.draw_rect(Rect2(base+Vector2(5,-8),Vector2(12,7)),Color("a85a32"))
+		arm(c,shoulder,hand)
+		c.draw_line(hand,hand+Vector2(4,6),Color.WHITE,1)
+		c.draw_line(hand,base+Vector2(16,-5),GOLD,1)
+	elif act.contains("loja") or act.contains("preço") or act.contains("Negociando"):
+		arm(c,shoulder,hand)
+		c.draw_rect(Rect2(hand-Vector2(4,3),Vector2(9,7)),Color("ffe5a5"))
+		for j in 2:c.draw_line(hand+Vector2(-2,j*2-1),hand+Vector2(3,j*2-1),INK,1)
+	elif act.begins_with("Comendo") or kind>=0:
+		hand=base+Vector2(10-lift*6,-9-lift*6)
+		arm(c,shoulder,hand)
+		c.draw_circle(hand,3,Color("d94330"))
+		c.draw_line(hand+Vector2(0,-2),hand+Vector2(3,-5),Color("a9d456"),2)
 
 static func sparks(c,origin,t):
 	for j in 6:
@@ -289,9 +317,17 @@ static func sparks(c,origin,t):
 		c.draw_circle(origin+Vector2(cos(j+t)*12*u,-u*14),1.6,Color(1,0.86,0.45,1.0-u))
 
 static func flame(c,p,power):
-	var h=6+8*power
-	c.draw_colored_polygon(PackedVector2Array([p+Vector2(-4,0),p+Vector2(0,-h),p+Vector2(4,0)]),Color("ff9a30"))
-	c.draw_colored_polygon(PackedVector2Array([p+Vector2(-2,0),p+Vector2(0,-h*0.6),p+Vector2(2,0)]),Color("ffe080"))
+	var t=c.elapsed+p.x*0.09
+	c.draw_circle(p,11+power*6,Color(1,0.44,0.08,0.09))
+	for j in 3:
+		var q=p+Vector2((j-1)*2,0)
+		var h=(4+power*7+sin(t*13+j*3)*2)*(1.2 if j==1 else 0.8)
+		c.draw_colored_polygon(PackedVector2Array([q+Vector2(-3,0),q+Vector2(sin(t*7+j)*3,-h),q+Vector2(3,0)]),Color("ff7920") if j!=1 else Color("ffbf32"))
+	c.draw_circle(p+Vector2(0,-2),2.2,Color("fff7a0"))
+	for j in 4:
+		var u=fposmod(t*0.9+j*0.25,1)
+		c.draw_circle(p+Vector2(sin(t*3+j)*u*6,-6-u*21),1,Color(1,0.78,0.2,1-u))
+		c.draw_circle(p+Vector2(u*9+sin(j+t)*3,-12-u*27),2+3*u,Color(0.55,0.49,0.43,0.16*(1-u)))
 
 static func furnace(c,p,done,lit):
 	var h=10+16*clampf(done,0,1)

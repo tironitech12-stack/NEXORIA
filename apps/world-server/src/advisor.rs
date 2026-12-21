@@ -94,8 +94,6 @@ impl Advisor {
                     continue;
                 }
                 if let Some(answer) = result
-                    .get("acao")
-                    .unwrap_or(&result)
                     .as_str()
                     .filter(|v| !v.trim().is_empty())
                 {
@@ -150,8 +148,10 @@ impl Advisor {
                                 ),
                             );
                         }
+                        self.status = format!("Decisão GPT · {goal}");
+                    } else {
+                        self.status = "Decisão expirada · tarefa já mudou".into();
                     }
-                    self.status = format!("Decisão GPT · {goal}");
                 } else {
                     self.status = format!("{} · IA local", failure(&result))
                 }

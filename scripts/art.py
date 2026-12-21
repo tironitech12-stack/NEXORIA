@@ -187,18 +187,23 @@ def willow():
     line(29, 30, 29, 78, "2c221c", 7)
     line(28, 32, 28, 78, "6e4a30", 4)
     pal = ["163828", "245838", "347848", "4e9a52", "78c060"]
-    for j in range(28):
-        x = r.randint(14, 44)
-        y = r.randint(16, 34)
-        for k, c in enumerate(pal):
-            oval(x, y - k, max(2, 9 - k), max(2, 6 - k), c)
-    for i, x in enumerate(range(11, 49, 2)):
-        length = 22 + (i * 7) % 18
-        shade = pal[1 + i % 3]
-        line(x, 30, x + (1 if i % 2 else -1), 30 + length, shade, 1)
-        d.point((x, 30 + length), "#" + pal[4])
-        if i % 3 == 0:
-            d.point((x + 1, 34 + length // 2), "#" + pal[3])
+    for x in range(6, 54, 2):
+        start = 23 + abs(x - 30) // 3
+        end = r.randint(43, 65) - (8 if 21 < x < 37 else 0)
+        bend = r.randint(-4, 4)
+        for y in range(start, end):
+            u = x + int(bend * (y - start) / (end - start) + 1.5 * sin(y / 6))
+            shade = 1 + (x // 2 % 3)
+            line(u, y, u + 1, y, pal[shade - 1])
+            if (y + x) % 4 < 2:
+                line(u, y, u - 2, y + 3, pal[shade])
+                d.point((u - 2, y + 2), "#" + pal[shade + 1])
+    for x, y in [(15, 30), (42, 30), (26, 26), (39, 21), (21, 17), (32, 14)]:
+        for k, color in enumerate(pal):
+            oval(x - k, y - k, 13 - k, 11 - k, color)
+        for _ in range(26):
+            u, v = x + r.randint(-9, 7), y + r.randint(-7, 5)
+            line(u, v, u - 1, v + 2, pal[r.randint(2, 4)])
 
 
 def fruit_tree():
