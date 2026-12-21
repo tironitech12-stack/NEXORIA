@@ -1,0 +1,207 @@
+//! Envio incremental do estado. Remendo: `[v]` troca o valor, `[]` apaga a chave
+//! e `{chave: remendo}` desce em um objeto ou em uma lista (chave = índice).
+use serde_json::{Map, Value, json};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+fn diff(old: &Value, new: &Value) -> Option<Value> {
+    if old == new {
+        return None;
+    }
+    let mut patch = Map::new();
+    match (old, new) {
+        (Value::Object(a), Value::Object(b)) => {
+            for key in a.keys().filter(|k| !b.contains_key(*k)) {
+                patch.insert(key.clone(), json!([]));
+            }
+            for (key, value) in b {
+                let change = match a.get(key) {
+                    Some(before) => diff(before, value),
+                    None => Some(json!([value])),
+                };
+                if let Some(change) = change {
+                    patch.insert(key.clone(), change);
+                }
+            }
+        }
+        (Value::Array(a), Value::Array(b)) if a.len() <= b.len() => {
+            for (i, value) in b.iter().enumerate() {
+                let change = match a.get(i) {
+                    Some(before) => diff(before, value),
+                    None => Some(json!([value])),
+                };
+                if let Some(change) = change {
+                    patch.insert(i.to_string(), change);
+                }
+            }
+            let patch = Value::Object(patch);
+            let whole = json!([new]);
+            return Some(if patch.to_string().len() < whole.to_string().len() {
+                patch
+            } else {
+                whole
+            });
+        }
+        _ => return Some(json!([new])),
+    }
+    Some(Value::Object(patch))
+}
+
+/// Último estado enviado nesta conexão. Nasce e morre com ela: reconectar ou
+/// reiniciar o servidor sempre recomeça com o estado completo.
+pub struct Link {
+    rev: u64,
+    sent: Option<Value>,
+}
+impl Link {
+    pub fn new() -> Self {
+        // Começa no relógio para não repetir revisões de uma conexão anterior.
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        Self {
+            rev: now.map_or(1, |t| t.as_millis() as u64),
+            sent: None,
+        }
+    }
+    /// `have` é a revisão que o cliente diz ter; `keep` guarda este estado para o próximo envio.
+    pub fn pack(&mut self, have: Option<u64>, keep: bool, packet: Value) -> String {
+        let base = self.rev;
+        self.rev += 1;
+        let text = match &self.sent {
+            Some(sent) if have == Some(base) => {
+                let delta = diff(sent, &packet).unwrap_or_else(|| json!({}));
+                json!({"rev":self.rev,"base":base,"delta":delta}).to_string()
+            }
+            _ => {
+                let mut full = packet.clone();
+                full["rev"] = json!(self.rev);
+                full.to_string()
+            }
+        };
+        self.sent = keep.then_some(packet);
+        text
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Land, Request, Session, reply};
+    use std::collections::BTreeMap;
+
+    fn apply(old: &Value, patch: &Value) -> Value {
+        if let Some(set) = patch.as_array() {
+            return set[0].clone();
+        }
+        let mut out = old.clone();
+        for (key, change) in patch.as_object().unwrap() {
+            match &mut out {
+                Value::Object(o) if change == &json!([]) => {
+                    o.remove(key);
+                }
+                Value::Object(o) => {
+                    let next = apply(o.get(key).unwrap_or(&Value::Null), change);
+                    o.insert(key.clone(), next);
+                }
+                Value::Array(a) => {
+                    let i: usize = key.parse().unwrap();
+                    if i >= a.len() {
+                        a.resize(i + 1, Value::Null);
+                    }
+                    a[i] = apply(&a[i], change);
+                }
+                _ => panic!("remendo sem base"),
+            }
+        }
+        out
+    }
+    fn view(w: &mut Land) -> Value {
+        let session = Session {
+            key: "aa".into(),
+            demo: false,
+            room: "LOCAL".into(),
+        };
+        let mut ids = BTreeMap::from([("aa".to_string(), 0)]);
+        let raw = reply(w, &mut ids, session, Request::Poll { have: None }, "LOCAL");
+        serde_json::from_str(&raw).unwrap()
+    }
+    fn parse(raw: &str) -> Value {
+        serde_json::from_str(raw).unwrap()
+    }
+    fn world() -> Land {
+        let mut w = Land::new(518, false);
+        w.add("Ana", 0, 0);
+        w
+    }
+    fn rev(packet: &Value) -> Option<u64> {
+        packet["rev"].as_u64()
+    }
+
+    #[test]
+    fn map_travels_once_and_then_by_cell() {
+        let mut w = world();
+        let mut link = Link::new();
+        let first = parse(&link.pack(None, true, view(&mut w)));
+        assert_eq!(first["tiles"].as_array().unwrap().len(), 4096);
+        let same = link.pack(rev(&first), true, view(&mut w));
+        assert!(same.len() < 80, "{same}");
+        let same = parse(&same);
+        assert_eq!(same["delta"], json!({}));
+        assert_eq!(same["base"], first["rev"]);
+        w.tiles[70] = 9;
+        let changed = parse(&link.pack(rev(&same), true, view(&mut w)));
+        assert_eq!(changed["delta"]["tiles"], json!({"70":[9]}));
+    }
+    #[test]
+    fn unknown_revision_gets_everything() {
+        let mut w = world();
+        let mut link = Link::new();
+        let first = parse(&link.pack(None, true, view(&mut w)));
+        let second = parse(&link.pack(rev(&first), true, view(&mut w)));
+        for have in [rev(&first), Some(0), Some(u64::MAX), None] {
+            let full = parse(&link.pack(have, true, view(&mut w)));
+            assert_eq!(full["tiles"].as_array().unwrap().len(), 4096);
+            assert!(full.get("delta").is_none());
+        }
+        // Outra conexão (ou servidor reiniciado) não aceita a revisão antiga.
+        let full = parse(&Link::new().pack(rev(&second), true, view(&mut w)));
+        assert_eq!(full["tiles"].as_array().unwrap().len(), 4096);
+    }
+    #[test]
+    fn old_client_still_gets_full_map() {
+        let old = serde_json::from_str(r#"{"op":"Poll"}"#).unwrap();
+        assert!(matches!(old, Request::Poll { have: None }));
+        let new = serde_json::from_str(r#"{"op":"Poll","have":7}"#).unwrap();
+        assert!(matches!(new, Request::Poll { have: Some(7) }));
+        let mut w = world();
+        let mut link = Link::new();
+        for _ in 0..3 {
+            let packet = parse(&link.pack(None, false, view(&mut w)));
+            assert_eq!(packet["tiles"].as_array().unwrap().len(), 4096);
+            w.step();
+        }
+        assert!(link.sent.is_none());
+    }
+    #[test]
+    fn patches_rebuild_the_exact_state() {
+        let mut w = world();
+        let mut link = Link::new();
+        let mut state = view(&mut w);
+        let mut last = parse(&link.pack(None, true, state.clone()));
+        for tick in 0..400 {
+            w.step();
+            if tick == 200 {
+                w.add("Noa", 1, 1);
+            }
+            let now = view(&mut w);
+            last = parse(&link.pack(rev(&last), true, now.clone()));
+            state = apply(&state, &last["delta"]);
+            assert_eq!(state, now);
+        }
+    }
+    #[test]
+    fn removes_grows_shrinks_and_nulls() {
+        let old = json!({"a":1,"b":[1,2,3],"c":{"x":null},"d":[]});
+        let new = json!({"b":[1,2],"c":{"x":[]},"d":[1,2,3,4,5,6,7,8,9,10,11,12],"e":null});
+        assert_eq!(apply(&old, &diff(&old, &new).unwrap()), new);
+        assert_eq!(apply(&new, &diff(&new, &old).unwrap()), old);
+    }
+}

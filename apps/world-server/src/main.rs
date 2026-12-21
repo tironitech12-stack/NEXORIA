@@ -1,4 +1,5 @@
 mod advisor;
+mod delta;
 mod sim;
 use bevy_ecs::prelude::*;
 use rusqlite::{Connection, OptionalExtension};
@@ -52,7 +53,10 @@ enum Request {
     Talk {
         text: String,
     },
-    Poll {},
+    Poll {
+        #[serde(default)]
+        have: Option<u64>,
+    },
 }
 #[derive(Clone)]
 struct Session {
@@ -60,7 +64,7 @@ struct Session {
     demo: bool,
     room: String,
 }
-type Job = (Session, Request, mpsc::SyncSender<String>);
+type Job = (Session, Request, mpsc::SyncSender<serde_json::Value>);
 #[derive(Serialize, Deserialize)]
 struct Room {
     land: Land,
@@ -81,6 +85,7 @@ fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>) {
         return;
     };
     let mut session = None;
+    let mut link = delta::Link::new();
     while let Ok(msg) = ws.read() {
         let Ok(raw) = msg.to_text() else { break };
         let Ok(req) = serde_json::from_str::<Request>(raw) else {
@@ -98,12 +103,19 @@ fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>) {
             });
         }
         let Some(id) = session.clone() else { break };
+        let have = match &req {
+            Request::Poll { have } => *have,
+            _ => None,
+        };
+        // Um Poll sem revisão é de cliente antigo: não vale guardar o estado para ele.
+        let keep = have.is_some() || !matches!(req, Request::Poll { .. });
         let (out, rx) = mpsc::sync_channel(1);
         if tx.send((id, req, out)).is_err() {
             break;
         }
         let Ok(answer) = rx.recv() else { break };
-        if ws.send(tungstenite::Message::text(answer)).is_err() {
+        let text = link.pack(have, keep, answer);
+        if ws.send(tungstenite::Message::text(text)).is_err() {
             break;
         }
     }
@@ -580,7 +592,11 @@ fn main() {
                     &mut land,
                     &mut accounts,
                     session,
-                    if blocked { Request::Poll {} } else { req },
+                    if blocked {
+                        Request::Poll { have: None }
+                    } else {
+                        req
+                    },
                     "DEMO",
                 ))
                 .unwrap();
@@ -604,7 +620,11 @@ fn main() {
             if allowed {
                 last_client = Some(Instant::now());
             }
-            let mut req = if blocked { Request::Poll {} } else { req };
+            let mut req = if blocked {
+                Request::Poll { have: None }
+            } else {
+                req
+            };
             let chat = if allowed && let Request::Talk { text } = &req {
                 Some(text.trim().to_owned())
             } else {
@@ -667,7 +687,7 @@ fn main() {
                 );
             }
             packet["paused"] = json!(blocked || was_blocked);
-            let _ = out.send(packet.to_string());
+            let _ = out.send(packet);
         }
         thread::sleep(Duration::from_millis(12))
     }

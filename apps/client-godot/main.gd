@@ -38,6 +38,16 @@ func track(packet):
 		if not diff.is_empty():Sfx.play("item")
 
 var ws := WebSocketPeer.new()
+const Delta=preload("res://delta.gd")
+# O mundo anda a cada 0,4 s: espera quase isso e insiste rápido até ver o novo passo.
+const POLL_NEXT=0.32
+const POLL_SOON=0.1
+# Sem foco. Abaixo de 2 s, senão o servidor considera a pessoa ausente e pausa a IA dela.
+const POLL_IDLE=1.0
+var focused := true
+var state := {}
+var rev := 0
+var repeats := 0
 var key := ""
 var demo := false
 var subject := 0
@@ -121,13 +131,37 @@ func connect_local():
 	ws.inbound_buffer_size=2097152
 	ws.connect_to_url(server_url())
 	ready_ws=false
+	state={}
+	rev=0
 	retry=2.0
 
 func send(msg:Dictionary):
 	if ready_ws:
 		ws.send_text(JSON.stringify(msg))
 		waiting=true
-		timer=0.16
+		timer=0
+
+func receive(raw):
+	if not raw is Dictionary:return null
+	if raw.has("delta"):
+		if int(raw.base)!=rev:
+			rev=0
+			return null
+		state=Delta.apply(state,raw.delta)
+	else:state=raw
+	rev=int(raw.get("rev",0))
+	return state.duplicate()
+
+func pace(packet):
+	repeats=repeats+1 if packet.tick==data.get("tick") else 0
+	if not focused:return POLL_IDLE
+	return POLL_SOON if repeats in range(1,6) else POLL_NEXT
+
+func _notification(what):
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED]:focused=false
+	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN,NOTIFICATION_APPLICATION_RESUMED]:
+		focused=true
+		if not waiting:timer=0
 
 func _process(dt):
 	if screen=="world" and data.get("me")!=null:
@@ -141,13 +175,14 @@ func _process(dt):
 			ready_ws=true
 			send({"op":"Hello","key":key,"demo":demo,"room":"LOCAL"})
 		while ws.get_available_packet_count()>0:
-			var packet=JSON.parse_string(ws.get_packet().get_string_from_utf8())
+			var packet=receive(JSON.parse_string(ws.get_packet().get_string_from_utf8()))
 			waiting=false
 			if packet is Dictionary and packet.demo==demo:
 				if demo:
 					packet.me=packet.subjects[subject]
 					packet.id=subject
 				var changed=data.is_empty() or (data.me==null)!=(packet.me==null) or (packet.me!=null and data.me!=null and (data.me.hp>0)!=(packet.me.hp>0))
+				timer=pace(packet)
 				track(packet)
 				watch_world(packet)
 				data=packet
@@ -161,7 +196,7 @@ func _process(dt):
 		if waiting and timer < -8:
 			connect_local()
 		elif timer<=0 and not waiting:
-			send({"op":"Poll"})
+			send({"op":"Poll","have":rev} if rev>0 else {"op":"Poll"})
 	else:
 		ready_ws=false
 		status.text="Reconectando ao servidor…"
@@ -188,7 +223,7 @@ func capture():
 
 func watch_world(packet):
 	if packet.get("tiles",[]).size()!=4096:return
-	if seen_tiles.size()==4096:
+	if seen_tiles.size()==4096 and not is_same(seen_tiles,packet.tiles):
 		for i in 4096:
 			if int(seen_tiles[i])==3 and int(packet.tiles[i])==0:
 				bursts.append({"kind":"fell","pos":point(i),"t":elapsed,"art":tree_name(i,seen_tiles)})
@@ -202,7 +237,7 @@ func watch_world(packet):
 		for i in packet.animals.size():
 			if int(seen_animals[i])<4096 and int(packet.animals[i])==4096:
 				bursts.append({"kind":"hunt","pos":point(seen_animals[i]),"t":elapsed,"art":animal_name(i,packet)})
-	seen_tiles=packet.tiles.duplicate()
+	seen_tiles=packet.tiles
 	seen_animals=packet.get("animals",[]).duplicate()
 	bursts=bursts.filter(func(b):return elapsed-b.t<1.4)
 

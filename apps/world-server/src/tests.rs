@@ -69,7 +69,7 @@ fn private_state() {
             demo: false,
             room: "LOCAL".into(),
         },
-        Request::Poll {},
+        Request::Poll { have: None },
         "LOCAL",
     );
     assert!(!s.contains("Faça um abrigo"));
@@ -202,7 +202,13 @@ fn two_players_share_the_vale() {
         "LOCAL",
     );
     assert_eq!(w.people.len(), 2);
-    let packet = reply(&mut w, &mut ids, session("aa"), Request::Poll {}, "LOCAL");
+    let packet = reply(
+        &mut w,
+        &mut ids,
+        session("aa"),
+        Request::Poll { have: None },
+        "LOCAL",
+    );
     let view: serde_json::Value = serde_json::from_str(&packet).unwrap();
     let names: Vec<_> = view["people"]
         .as_array()
