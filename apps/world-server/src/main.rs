@@ -317,6 +317,7 @@ fn reply(
         .and_then(|l| l.as_object_mut())
     {
         l.remove("observed");
+        l.remove("archive");
     }
     if let Some(me) = view.get_mut("me").and_then(|a| a.as_object_mut()) {
         me.remove("visits");

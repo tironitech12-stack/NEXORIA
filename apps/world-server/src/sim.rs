@@ -5,6 +5,7 @@ use economy::{settle_purse, trade};
 mod actions;
 mod cognition;
 mod conversation;
+mod memory;
 pub mod life;
 mod navigation;
 mod projects;
