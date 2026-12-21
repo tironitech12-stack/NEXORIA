@@ -49,22 +49,6 @@ function Test-TerraListener {
     $listeners=[Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
     return [bool]($listeners | Where-Object { $_.Port -eq $port -and $_.Address.ToString() -in '127.0.0.1','0.0.0.0','::' })
 }
-if (Test-TerraListener) {
-    $listener=Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -in '127.0.0.1','0.0.0.0','::' } | Select-Object -First 1
-    $existing=if ($listener) { Get-Process -Id $listener.OwningProcess -ErrorAction SilentlyContinue }
-    if ($existing -and $existing.Path -eq (Join-Path $PWD 'world-server.exe')) {
-        throw "O servidor antigo do NEXORIA ainda esta aberto (PID $($existing.Id)). Feche world-server.exe antes de jogar."
-    }
-    if (!$existing -or $existing.Path -ne $exe -or $Smoke) {
-        throw "Porta $port em uso por outro processo. Nenhum servidor foi encerrado."
-    }
-    if ($Continuous) {throw 'O mundo ja esta ativo. Use Jogar.cmd para entrar.'}
-    if ($Online) {Write-Host 'Servidor ativo. Conecte a chave dentro do jogo em Escolher GPT.'}
-    $env:OPENAI_API_KEY=$null
-    $env:NEXORIA_OWNER=$null
-    $game=Start-Process $godot -ArgumentList $argsGame -Wait -PassThru
-    exit $game.ExitCode
-}
 if (!$Smoke -and !$Verify -and (Test-Path "$env:LOCALAPPDATA/NEXORIA/openai.dpapi") -and (Test-Path "$env:APPDATA/Godot/app_userdata/Terra Viva/local.key")) { $Online=$true }
 if ($Online -and !$Smoke) {
     $identity=Join-Path $env:APPDATA 'Godot\app_userdata\Terra Viva\local.key'
@@ -80,6 +64,31 @@ if ($Online -and !$Smoke) {
 } else {
     $env:NEXORIA_OWNER=$null
     $env:OPENAI_API_KEY=$null
+}
+if (Test-TerraListener) {
+    $listener=Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -in '127.0.0.1','0.0.0.0','::' } | Select-Object -First 1
+    $existing=if ($listener) { Get-Process -Id $listener.OwningProcess -ErrorAction SilentlyContinue }
+    if ($existing -and $existing.Path -eq (Join-Path $PWD 'world-server.exe')) {
+        throw "O servidor antigo do NEXORIA ainda esta aberto (PID $($existing.Id)). Feche world-server.exe antes de jogar."
+    }
+    if (!$existing -or $existing.Path -ne $exe -or $Smoke) {
+        throw "Porta $port em uso por outro processo. Nenhum servidor foi encerrado."
+    }
+    if ($Continuous) {throw 'O mundo ja esta ativo. Use Jogar.cmd para entrar.'}
+    if ($Online -and !$Smoke) {
+        try {
+            if ($listener.LocalAddress -ne '127.0.0.1') {throw 'A chave requer servidor local.'}
+            python "$PSScriptRoot\connect_local.py"
+            if ($LASTEXITCODE) {throw 'Falha ao conectar a OpenAI ao mundo ativo. Confira a chave e a identidade local.'}
+        } finally {
+            $env:OPENAI_API_KEY=$null
+            $env:NEXORIA_OWNER=$null
+        }
+    }
+    $env:OPENAI_API_KEY=$null
+    $env:NEXORIA_OWNER=$null
+    $game=Start-Process $godot -ArgumentList $argsGame -Wait -PassThru
+    exit $game.ExitCode
 }
 if ($Continuous) {
     Write-Host 'Mundo continuo ativo. Feche o jogo e mantenha esta janela aberta.'
