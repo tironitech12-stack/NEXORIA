@@ -6,14 +6,18 @@ impl Person {
     pub fn talk(&mut self, msg: &str, t: usize) {
         let folded = fold(msg);
         let previous = self.last_user_text();
-        let reply = self.answer(&folded, previous.as_deref(), t);
+        let reply = self.creation_request(msg).or_else(|| self.recognize(msg))
+            .unwrap_or_else(|| self.answer(&folded, previous.as_deref(), t));
         self.chat.push_front(format!(
             "{:02}:{:02}  Você  ·  {msg}\n{}  ·  IA local  ·  {reply}",
             t / 60 % 24,
             t % 60,
             self.name
         ));
-        self.chat.truncate(24);
+        if self.chat.len() > 24 && let Some(old) = self.chat.pop_back() {
+            self.life.archive.push_front(old);
+            self.life.archive.truncate(200);
+        }
         self.note(t, "Recebi um conselho.")
     }
 
@@ -1112,7 +1116,7 @@ impl Ask {
     }
 }
 
-fn fold(s: &str) -> String {
+pub(super) fn fold(s: &str) -> String {
     s.to_lowercase()
         .chars()
         .map(|c| match c {

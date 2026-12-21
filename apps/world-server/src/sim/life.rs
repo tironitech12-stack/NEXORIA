@@ -29,6 +29,8 @@ impl Identity {
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Life {
+    pub visitor_name: Option<String>,
+    pub archive: VecDeque<String>,
     pub identity: Identity,
     pub height: u16,
     pub metabolism: usize,
