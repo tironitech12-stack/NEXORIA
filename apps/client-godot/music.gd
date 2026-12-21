@@ -1,26 +1,39 @@
 extends Node
 
+# Uma faixa por vez: a atual some por completo, há um respiro, e só então a próxima entra.
 const TRACKS = ["menu", "dia", "tarde_calor", "noite", "caverna", "boss_lobo", "boss_forja", "boss_tempestade", "boss_legado", "boss_desafio"]
 const URGENT = ["boss_lobo", "boss_legado"]
 const BUILD = ["Construindo", "Erguendo", "Levando materiais", "Instalando", "Acendendo", "Fundindo", "Forjando", "Costurando", "Desdobrando", "Talhando", "Fabricando", "Lascando", "Encaixando", "Testando", "Extraindo"]
 const HUNT = ["Caçando", "Rastreando", "Preparando caça"]
-const MIN_HOLD := 10.0
-var changed_at := -100.0
-const FADE_SECONDS = 1.6
+const MIN_HOLD := 60.0
+const URGENT_HOLD := 20.0
+const STABLE := 5.0
+const FADE_SECONDS := 1.6
+const URGENT_FADE := 0.5
+const GAP_SECONDS := 0.5
+# Segundo em que o laço recomeça: a introdução toca só na primeira vez (valores de tools/music/mix.py).
+const LOOPS := {"menu": 8.2759}
 var players := {}
-var gains := {}
+var positions := {}
 var current := ""
+var sounding := ""
+var gain := 0.0
+var gap := 0.0
+var clock := 0.0
+var changed_at := -100.0
+var wanted := ""
+var wanted_at := 0.0
 
 func _ready():
 	for track in TRACKS:
 		var player := AudioStreamPlayer.new()
 		var stream: AudioStreamOggVorbis = load("res://audio/music/" + track + ".ogg")
 		stream.loop = true
+		stream.loop_offset = LOOPS.get(track, 0.0)
 		player.stream = stream
 		player.volume_db = -80
 		add_child(player)
 		players[track] = player
-		gains[track] = 0.0
 
 func world_track(tick: int, in_cave: bool, me: Dictionary = {}, rain: bool = false) -> String:
 	var action := str(me.get("action", ""))
@@ -50,29 +63,48 @@ func world_track(tick: int, in_cave: bool, me: Dictionary = {}, rain: bool = fal
 	return "dia" if minute < 840 else "tarde_calor"
 
 func select_track(track: String):
+	if track != wanted:
+		wanted = track
+		wanted_at = clock
 	if current == track:
 		return
-	var now := Time.get_ticks_msec() / 1000.0
-	if current != "" and current != "menu" and now - changed_at < MIN_HOLD and not (track in URGENT):
-		return
-	changed_at = now
+	# Entrar no mundo, voltar ao menu e perigo trocam na hora; o resto precisa se firmar.
+	var immediate := current in ["", "menu"] or track in ["", "menu"] or track in URGENT
+	if not immediate:
+		var hold := URGENT_HOLD if current in URGENT else MIN_HOLD
+		if clock - changed_at < hold or clock - wanted_at < STABLE:
+			return
+	changed_at = clock
 	current = track
-	if DisplayServer.get_name() == "headless":
-		return
-	if track != "" and not players[track].playing:
-		players[track].play()
 
 func _process(delta):
-	for track in TRACKS:
-		var player: AudioStreamPlayer = players[track]
-		if not player.playing:
-			continue
-		var target := 1.0 if track == current else 0.0
-		var gain := move_toward(gains[track], target, delta / FADE_SECONDS)
-		gains[track] = gain
-		player.volume_linear = 0.0 if Prefs.muted else Prefs.music * sin(gain * PI / 2)
-		if gain == 0.0 and target == 0.0:
-			player.stop()
+	clock += delta
+	if sounding != current:
+		var fade := URGENT_FADE if current in URGENT else FADE_SECONDS
+		gain = move_toward(gain, 0.0, delta / fade)
+		if gain > 0.0:
+			set_volume()
+			return
+		if sounding != "":
+			# Guarda o ponto para a faixa continuar de onde parou, sem repetir sempre o começo.
+			positions[sounding] = players[sounding].get_playback_position()
+			players[sounding].stop()
+			gap = 0.0 if current in URGENT else GAP_SECONDS
+			sounding = ""
+		gap -= delta
+		if gap > 0.0 or current == "":
+			return
+		sounding = current
+		if DisplayServer.get_name() != "headless":
+			players[sounding].volume_linear = 0.0
+			players[sounding].play(0.0 if sounding in URGENT else positions.get(sounding, 0.0))
+	elif sounding != "":
+		gain = move_toward(gain, 1.0, delta / FADE_SECONDS)
+	set_volume()
+
+func set_volume():
+	if sounding != "":
+		players[sounding].volume_linear = 0.0 if Prefs.muted else Prefs.music * sin(gain * PI / 2)
 
 func _exit_tree():
 	for player in players.values():

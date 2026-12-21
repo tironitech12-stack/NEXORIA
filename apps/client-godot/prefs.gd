@@ -11,6 +11,9 @@ var music := 0.65
 var sfx := 0.8
 var muted := false
 var reduced := false
+const PANELS = ["card", "inventory", "clock", "dock", "side"]
+var folds := {}
+var hide_empty := false
 var dark := ColorRect.new()
 var light := ColorRect.new()
 
@@ -39,6 +42,9 @@ func load_prefs():
 	sfx = clampf(float(cfg.get_value("audio", "sfx", .8)), 0, 1)
 	muted = bool(cfg.get_value("audio", "muted", false))
 	reduced = bool(cfg.get_value("ui", "reduced", false))
+	hide_empty = bool(cfg.get_value("hud", "hide_empty", false))
+	for id in PANELS:
+		folds[id] = bool(cfg.get_value("hud", id, false))
 
 func save_prefs():
 	var cfg := ConfigFile.new()
@@ -49,6 +55,9 @@ func save_prefs():
 	cfg.set_value("audio", "sfx", sfx)
 	cfg.set_value("audio", "muted", muted)
 	cfg.set_value("ui", "reduced", reduced)
+	cfg.set_value("hud", "hide_empty", hide_empty)
+	for id in PANELS:
+		cfg.set_value("hud", id, folds.get(id, false))
 	cfg.save(PATH)
 
 func apply():
@@ -61,6 +70,10 @@ func set_value(key: String, value):
 	apply()
 	save_prefs()
 	changed.emit()
+
+func set_fold(id: String, folded: bool):
+	folds[id] = folded
+	save_prefs()
 
 func toggle_mute():
 	set_value("muted", not muted)

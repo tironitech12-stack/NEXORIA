@@ -107,7 +107,10 @@ impl Person {
 
 #[test]
 fn recall_after_save() {
-    let mut a = Person::default();
+    let mut a = Person {
+        adult: true,
+        ..Default::default()
+    };
     a.talk("Meu nome é André.", 0);
     a.talk("Gosto de jabuticaba", 1);
     for t in 2..32 {

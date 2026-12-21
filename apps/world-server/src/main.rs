@@ -1,5 +1,7 @@
 mod advisor;
+mod delta;
 mod sim;
+mod skin;
 use bevy_ecs::prelude::*;
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -40,6 +42,15 @@ enum Request {
         prompt: String,
         #[serde(default)]
         sex: u8,
+        #[serde(default)]
+        style: skin::Style,
+    },
+    Appearance {
+        traits: [u8; 3],
+        style: skin::Style,
+    },
+    Sprites {
+        ids: Vec<usize>,
     },
     CreateRoom {},
     Unlock {
@@ -63,7 +74,10 @@ enum Request {
     Hail {
         who: usize,
     },
-    Poll {},
+    Poll {
+        #[serde(default)]
+        have: Option<u64>,
+    },
 }
 #[derive(Clone)]
 struct Session {
@@ -71,7 +85,7 @@ struct Session {
     demo: bool,
     room: String,
 }
-type Job = (Session, Request, mpsc::SyncSender<String>);
+type Job = (Session, Request, mpsc::SyncSender<serde_json::Value>);
 #[derive(Serialize, Deserialize)]
 struct Room {
     land: Land,
@@ -92,6 +106,7 @@ fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>) {
         return;
     };
     let mut session = None;
+    let mut link = delta::Link::new();
     while let Ok(msg) = ws.read() {
         let Ok(raw) = msg.to_text() else { break };
         let Ok(req) = serde_json::from_str::<Request>(raw) else {
@@ -109,12 +124,19 @@ fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>) {
             });
         }
         let Some(id) = session.clone() else { break };
+        let have = match &req {
+            Request::Poll { have } => *have,
+            _ => None,
+        };
+        // Um Poll sem revisão é de cliente antigo: não vale guardar o estado para ele.
+        let keep = have.is_some() || !matches!(req, Request::Poll { .. });
         let (out, rx) = mpsc::sync_channel(1);
         if tx.send((id, req, out)).is_err() {
             break;
         }
         let Ok(answer) = rx.recv() else { break };
-        if ws.send(tungstenite::Message::text(answer)).is_err() {
+        let text = link.pack(have, keep, answer);
+        if ws.send(tungstenite::Message::text(text)).is_err() {
             break;
         }
     }
@@ -245,6 +267,7 @@ fn reply(
         accounts.get(&key).copied()
     };
     let mut error = "";
+    let mut sprites = None;
     match req {
         Request::Create {
             name,
@@ -255,12 +278,15 @@ fn reply(
             model,
             prompt,
             sex,
+            style,
         } => {
             let name = name.trim();
             if !identity.valid() {
                 error = "Ajuste os atributos ao limite de 30 pontos."
             } else if prompt.chars().count() > 1500 {
                 error = "Limite de 1500 caracteres."
+            } else if let Err(e) = style.check() {
+                error = e
             } else if demo || me.is_some_and(|i| w.people[i].hp > 0) {
                 error = "Já existe uma vida ativa."
             } else if w.people.len() >= MAX_PEOPLE {
@@ -284,9 +310,32 @@ fn reply(
                 a.life.identity = identity;
                 a.model = model;
                 a.prompt = prompt;
-                a.sex = sex;
+                a.sex = sex.max(style.gender);
                 a.player = true;
+                a.style = style;
             }
+        }
+        Request::Appearance { traits, style } => {
+            if let Some(i) = me
+                && !demo
+                && traits.iter().all(|&v| v <= 3)
+            {
+                // O sexo vem do nascimento e a família depende dele; aqui só muda o visual.
+                match w.people[i].style.replace(style) {
+                    Ok(()) => w.people[i].traits[..3].copy_from_slice(&traits),
+                    Err(e) => error = e,
+                }
+            } else {
+                error = "Aparência inválida."
+            }
+        }
+        Request::Sprites { ids } => {
+            let found: BTreeMap<_, _> = ids
+                .iter()
+                .take(MAX_PEOPLE)
+                .filter_map(|&i| w.people.get(i).map(|a| (i, &a.style.sprite)))
+                .collect();
+            sprites = Some(json!(found));
         }
         Request::Personality { prompt } => {
             if let Some(i) = me
@@ -348,15 +397,9 @@ fn reply(
         .people
         .iter()
         .map(|a| {
-            json!([
-                a.pos,
-                a.look,
-                a.hp > 0,
-                &a.name,
-                &a.traits[..3],
-                a.sex,
-                a.player
-            ])
+            let (t, s) = (&a.traits, &a.style);
+            let looks = json!([t[0], t[1], t[2], a.sex, s.wear[0], s.wear[1], s.revision(),]);
+            json!([a.pos, a.look, a.hp > 0, &a.name, looks, a.sex, a.player])
         })
         .collect();
     let creations: Vec<_> = w
@@ -376,6 +419,7 @@ fn reply(
     if let Some(me) = view.get_mut("me").and_then(|a| a.as_object_mut()) {
         me.remove("visits");
         me.remove("cell_at");
+        me.remove("style");
     }
     if let Some(people) = view["subjects"].as_array_mut() {
         for a in people {
@@ -385,8 +429,12 @@ fn reply(
             if let Some(person) = a.as_object_mut() {
                 person.remove("visits");
                 person.remove("cell_at");
+                person.remove("style");
             }
         }
+    }
+    if let Some(sprites) = sprites {
+        view["sprites"] = sprites;
     }
     view.to_string()
 }
@@ -636,6 +684,7 @@ fn main() {
                     | Request::Personality { .. }
                     | Request::Walk { .. }
                     | Request::Hail { .. }
+                    | Request::Appearance { .. }
             );
             let mut session = session;
             session.room = LOCAL_ROOM.into();
@@ -646,7 +695,11 @@ fn main() {
                     &mut land,
                     &mut accounts,
                     session,
-                    if blocked { Request::Poll {} } else { req },
+                    if blocked {
+                        Request::Poll { have: None }
+                    } else {
+                        req
+                    },
                     "DEMO",
                 ))
                 .unwrap();
@@ -710,7 +763,11 @@ fn main() {
             if allowed {
                 *last_client = Some(Instant::now());
             }
-            let mut req = if blocked { Request::Poll {} } else { req };
+            let mut req = if blocked {
+                Request::Poll { have: None }
+            } else {
+                req
+            };
             let chat = if allowed && let Request::Talk { text } = &req {
                 Some(text.trim().to_owned())
             } else {
@@ -780,11 +837,13 @@ fn main() {
                 );
             }
             packet["paused"] = json!(blocked || was_blocked);
-            let _ = out.send(packet.to_string());
+            let _ = out.send(packet);
         }
         thread::sleep(Duration::from_millis(12))
     }
 }
 
+#[cfg(test)]
+mod skin_tests;
 #[cfg(test)]
 mod tests;

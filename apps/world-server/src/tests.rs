@@ -50,6 +50,7 @@ fn private_state() {
         traits: [0; 6],
         model: String::new(),
         prompt: "Explorador".into(),
+        style: Default::default(),
         profile: 0,
         identity: Default::default(),
         sex: 0,
@@ -75,7 +76,7 @@ fn private_state() {
             demo: false,
             room: "LOCAL".into(),
         },
-        Request::Poll {},
+        Request::Poll { have: None },
         "LOCAL",
     );
     assert!(!s.contains("Faça um abrigo"));
@@ -140,6 +141,7 @@ fn no_overbudget_creation() {
         model: String::new(),
         prompt: String::new(),
         sex: 1,
+        style: Default::default(),
     };
     let answer = reply(
         &mut w,
@@ -179,6 +181,7 @@ fn create_named(name: &str) -> Request {
         traits: [0; 6],
         model: String::new(),
         prompt: String::new(),
+        style: Default::default(),
         profile: 0,
         identity: Default::default(),
         sex: 0,
@@ -216,7 +219,13 @@ fn two_players_share_the_vale() {
     );
     assert!(w.people.iter().any(|p| p.name == "Noa" && p.player));
     assert!(w.people.iter().filter(|p| !p.player).count() >= 8);
-    let packet = reply(&mut w, &mut ids, session("aa"), Request::Poll {}, "LOCAL");
+    let packet = reply(
+        &mut w,
+        &mut ids,
+        session("aa"),
+        Request::Poll { have: None },
+        "LOCAL",
+    );
     let view: serde_json::Value = serde_json::from_str(&packet).unwrap();
     let names: Vec<_> = view["people"]
         .as_array()
@@ -338,6 +347,7 @@ fn playable_character_talks_and_leads() {
             profile: 0,
             identity: Default::default(),
             sex: 1,
+            style: Default::default(),
         },
         "LOCAL",
     );
