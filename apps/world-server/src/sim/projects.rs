@@ -435,24 +435,11 @@ impl Person {
         if self.hp <= 0
             || self.home.is_none()
             || !self.axe
-            || !self.has("Picareta")
-            || !self.has("Lança")
-            || !self.has("Arco")
             || self.business.idea.is_some()
             || self.business.wish.is_some()
             || self.business.goal > self.stage()
+            || self.focus != "construir"
         {
-            return;
-        }
-        let river = self.life.observed.values().any(|&tile| tile == 1)
-            || self.atlas.iter().any(|cell| cell.water > 0);
-        let urge = self.has_shop()
-            || (river && !self.sails())
-            || self.hunger >= 40
-            || self.thirst >= 40
-            || self.focus == "construir"
-            || t.is_multiple_of(120 + self.name.len() % 19);
-        if !urge {
             return;
         }
         if let Some(name) = catalog::choose(self, t) {
@@ -1038,12 +1025,14 @@ mod tests {
             ..Default::default()
         };
         a.focus = "construir".into();
+        a.prompt = "Quero construir obras no vale.".into();
+        a.life.identity.points[5] = 5;
         a.grow(20);
         assert!(a.business.wish.is_some());
         assert!(a.log.iter().any(|s| s.contains("Quero construir")));
     }
     #[test]
-    fn shop_keeps_choosing_new_work() {
+    fn shop_does_not_force_the_next_work() {
         let mut a = Person {
             hp: 100,
             floor: true,
@@ -1054,15 +1043,14 @@ mod tests {
             hearth: true,
             furnace: Some(18),
             tools: vec!["Picareta".into(), "Lança".into(), "Arco".into()],
+            prompt: "Vivo numa cabana e só pesco.".into(),
             ..Default::default()
         };
         a.business.sites = vec![10, 20, 30, 40, 50];
         a.business.goal = 5;
         a.life.observed.insert(11, 1);
         a.grow(20);
-        let wish = a.business.wish.clone().expect("próxima obra");
-        let work = catalog::find(&wish).expect("catálogo");
-        assert!(matches!(work.effect, "barco" | "travessia"), "{wish}");
+        assert!(a.business.wish.is_none());
     }
     #[test]
     fn house_consumes_boards() {

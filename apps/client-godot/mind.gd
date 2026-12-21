@@ -73,7 +73,7 @@ func open(c,in_world):
 	editor.text=c.data.me.get("prompt","") if playing else c.personality
 	add(editor,24,353,692,107)
 	text_label("Ollama no computador não gera cobrança. GPT online pode gerar custos.",24,468)
-	text_label("Sem modelo local ou pago, a IA local continua decidindo e evoluindo.",24,495)
+	text_label("Sem modelo, cada um decide pelo próprio jeito: pode avançar, pescar ou ficar quieto.",24,495)
 	button("Cancelar",24,547,130,queue_free)
 	button("Aplicar",542,547,175,apply_selection)
 	selected=c.data.me.model if playing else c.model

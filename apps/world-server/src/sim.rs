@@ -281,6 +281,7 @@ impl Land {
         }
         self.guide_seeks();
         self.sync_social();
+        self.keep_pacts();
         economy::notice_shops(self);
         for i in 0..self.people.len() {
             let shop = self.people[i].shop_pos();
@@ -353,7 +354,11 @@ impl Land {
                 }
                 cognition::contact(a, b, t);
                 cognition::contact(b, a, t);
-                cognition::greet(a, b, t);
+                let busy = (a.focus == "conversa" && t < a.until && a.hail != b.name)
+                    || (b.focus == "conversa" && t < b.until && b.hail != a.name);
+                if !busy {
+                    cognition::greet(a, b, t);
+                }
                 if t.is_multiple_of(3) {
                     trade(a, b, t);
                     trade(b, a, t);
@@ -366,6 +371,50 @@ impl Land {
         self.family_life();
         self.settlement();
         self.sync_buildings();
+    }
+    fn keep_pacts(&mut self) {
+        let t = self.tick;
+        let snapshot: Vec<_> = self
+            .people
+            .iter()
+            .map(|p| (p.name.clone(), p.pos, p.hp > 0))
+            .collect();
+        for a in &mut self.people {
+            let Some(pact) = a.life.pact.clone() else {
+                continue;
+            };
+            let partner = snapshot
+                .iter()
+                .find(|(name, _, alive)| *alive && name == &pact.with);
+            if a.hp <= 0 || t >= pact.until || partner.is_none() {
+                if a.hp > 0 && !pact.with.is_empty() {
+                    a.note(t, &format!("O combinado com {} terminou.", pact.with));
+                }
+                a.life.pact = None;
+                if a.seek == pact.with {
+                    a.seek.clear();
+                }
+                continue;
+            }
+            if a.focus == "conversa" && t < a.until {
+                continue;
+            }
+            let (_, pos, _) = partner.unwrap();
+            if pact.goal == "construir" && !a.skill {
+                continue;
+            }
+            a.focus = pact.goal.clone();
+            a.until = pact.until;
+            if a.home.is_some() && distance(a.pos, *pos) > 3 {
+                a.seek = pact.with.clone();
+                a.seek_cell = None;
+                a.focus = "encontrar".into();
+                a.target = Some(*pos);
+            } else if a.seek == pact.with {
+                a.seek.clear();
+                a.focus = pact.goal.clone();
+            }
+        }
     }
     fn guide_seeks(&mut self) {
         let snapshot: Vec<_> = self
@@ -560,6 +609,7 @@ impl Land {
                     "sexo": other.sex,
                     "confianca": other.trust.get(&me.name).copied().unwrap_or(0),
                     "seguindo": other.lead == me.name,
+                    "combinado": me.life.pact.as_ref().filter(|p| p.with == other.name).map(|p| p.task.clone()),
                 })
             })
             .collect()
@@ -568,6 +618,65 @@ impl Land {
         let company = self.company(i);
         self.people[i].company = company;
         self.people[i].talk(text, self.tick);
+    }
+    pub fn apply_council(
+        &mut self,
+        i: usize,
+        other: &str,
+        agreed: bool,
+        task: &str,
+        goal: &str,
+        goal_other: &str,
+        line: &str,
+        reply: &str,
+    ) {
+        let Some(j) = self
+            .people
+            .iter()
+            .position(|p| p.name.eq_ignore_ascii_case(other) && p.hp > 0)
+        else {
+            return;
+        };
+        if i == j {
+            return;
+        }
+        let tick = self.tick;
+        let name = self.people[i].name.clone();
+        let stamp = format!("{:02}:{:02}", tick / 60 % 24, tick % 60);
+        let talk = format!("{stamp}  {name}  ·  {line}\n{other}  ·  {reply}");
+        self.people[i].hear(talk.clone());
+        self.people[j].hear(talk);
+        if !agreed {
+            self.people[i].life.pact = None;
+            self.people[j].life.pact = None;
+            self.people[i].note(tick, &format!("Não combinamos nada com {other}."));
+            self.people[j].note(tick, &format!("Não combinamos nada com {name}."));
+            return;
+        }
+        let task = task.chars().take(120).collect::<String>();
+        if task.is_empty() {
+            return;
+        }
+        for (who, partner, goal) in [(i, other, goal), (j, name.as_str(), goal_other)] {
+            if !matches!(
+                goal,
+                "madeira" | "construir" | "minerar" | "caçar" | "explorar"
+            ) {
+                continue;
+            }
+            self.people[who].life.pact = Some(life::Pact {
+                with: partner.into(),
+                goal: goal.into(),
+                task: task.clone(),
+                until: tick + 360,
+                asked: true,
+            });
+            self.people[who].note(tick, &format!("Combinamos com {partner}: {task}."));
+            if goal == "construir" {
+                self.people[who]
+                    .propose_creation(task.as_str(), &format!("Obra combinada com {partner}"));
+            }
+        }
     }
     pub fn stance(&self, i: usize) -> serde_json::Value {
         let a = &self.people[i];
@@ -579,6 +688,7 @@ impl Land {
             "valor": a.life.identity.value,
             "parceiros": a.life.partners,
             "encontros": a.ties,
+            "combinado": a.life.pact,
         })
     }
 }
@@ -611,8 +721,11 @@ impl Person {
         self.think(t, m, &mut [wolf]);
     }
     fn think(&mut self, t: usize, m: &mut [u8], animals: &mut [usize]) {
-        let wolf = animals[0];
         life::physiology(self, t);
+        self.mind(t, m, animals);
+    }
+    pub(super) fn mind(&mut self, t: usize, m: &mut [u8], animals: &mut [usize]) {
+        let wolf = animals[0];
         if self.hp <= 0 {
             self.action = if self.sick {
                 "Doença"
@@ -673,6 +786,8 @@ impl Person {
             self.seek(t, m, 1, "Indo ao rio", "Bebendo água", 5)
         } else if self.hunger >= 50 && self.goods.get("Carne").copied().unwrap_or(0) > 0 {
             self.start("Preparando caça", 6)
+        } else if self.hunger >= 50 && self.goods.get("Peixe").copied().unwrap_or(0) > 0 {
+            self.start("Preparando peixe", 6)
         } else if self.hunger >= 50 && self.bag[0] > 0 {
             self.start("Comendo fruta", 5)
         } else if self.life.waste >= 60 {
@@ -747,13 +862,18 @@ impl Person {
             } else {
                 self.start("Encaixando lâmina", 20)
             }
-        } else if (!self.has("Picareta") || !self.has("Lança"))
+        } else if (cognition::wants_pick(self) || cognition::wants_hunt_gear(self))
+            && (!self.has("Picareta") || !self.has("Lança"))
             && self.goods.get("Cabo").copied().unwrap_or(0) == 0
             && self.goods.get("Tábua").copied().unwrap_or(0) > 0
         {
             self.start("Talhando cabos", 8)
         } else if self.goods.get("Tábua").copied().unwrap_or(0) < 2
-            && (!self.floor || !self.has("Lança") || self.focus == "madeira" && t < self.until)
+            && (!self.floor
+                || ((cognition::wants_pick(self) || cognition::wants_hunt_gear(self))
+                    && !self.has("Lança"))
+                || self.focus == "madeira" && t < self.until
+                || self.focus == "construir" && t < self.until)
         {
             if self.bag[1] > 0 {
                 self.start("Desdobrando tora", 12)
@@ -796,7 +916,16 @@ impl Person {
                 .any(|(&q, &v)| v == 4 && m.get(q) == Some(&4) && distance(p, q) <= 12)
         {
             self.seek(t, m, 4, "Buscando pedras", "Coletando", 8)
-        } else if self.business.idea.is_some() && self.creation_work(t, m) {
+        } else if self.business.idea.is_some() {
+            if t >= self.until {
+                cognition::decide(self, t);
+            }
+            if self.focus == "construir" && self.creation_work(t, m) {
+            } else if self.focus == "pescar" {
+                self.fish(t, m)
+            } else if matches!(self.focus.as_str(), "ficar" | "descansar") {
+                self.stay_put(t, m)
+            }
         } else if t < self.until && self.focus == "madeira" && self.bag[1] < 7 {
             self.seek(t, m, 3, "Buscando madeira", "Coletando", 4)
         } else if self.has("Picareta")
@@ -820,7 +949,17 @@ impl Person {
             self.explore(m, t)
         } else if t < self.until && self.focus == "caverna" {
             self.follow_cave_hint(t, m)
-        } else if let Some(&(tool, w, f, k)) = RECIPES.iter().find(|r| !self.has(r.0)) {
+        } else if t < self.until && self.focus == "pescar" {
+            self.fish(t, m)
+        } else if t < self.until
+            && matches!(self.focus.as_str(), "ficar" | "descansar")
+            && !self.needs_gear()
+        {
+            self.stay_put(t, m)
+        } else if let Some(&(tool, w, f, k)) = RECIPES
+            .iter()
+            .find(|r| !self.has(r.0) && cognition::wants_recipe(self, r.0))
+        {
             if self.stone < k {
                 self.seek(t, m, 4, "Buscando pedras", "Coletando", 7)
             } else if self.bag[1] < w {
@@ -830,27 +969,45 @@ impl Person {
             } else {
                 self.start(&format!("Fabricando {tool}"), 16)
             }
-        } else if self.bag[1] < 3 {
+        } else if self.bag[1] < 3
+            && (self.focus == "madeira"
+                || self.focus == "construir"
+                || self.traits[5] >= 2
+                || cognition::wants_pick(self)
+                || cognition::wants_hunt_gear(self))
+        {
             self.seek(t, m, 3, "Buscando madeira", "Coletando", 4)
-        } else if self.bag[2] < 2 {
+        } else if self.bag[2] < 2
+            && (self.focus == "construir"
+                || cognition::wants_pick(self)
+                || cognition::wants_hunt_gear(self))
+        {
             self.seek(t, m, 5, "Buscando fibras", "Coletando", 3)
-        } else if self.bag[0] == 0 {
+        } else if self.bag[0] == 0
+            && self.hunger >= 28
+            && !(cognition::likes_fish(self) && cognition::river_known(self))
+        {
             self.seek(t, m, 2, "Procurando frutos", "Coletando", 5)
         } else {
             if t >= self.until {
                 cognition::decide(self, t);
             }
-            self.grow(t);
-            if self.creation_work(t, m) {
+            if self.focus == "construir" {
+                self.grow(t);
+            }
+            if self.focus == "construir" && self.creation_work(t, m) {
                 return;
             }
-            if self.craft_work(t, m) || self.plan_work(t, m) || self.buy(t, m) {
+            if !matches!(self.focus.as_str(), "ficar" | "pescar" | "descansar")
+                && (self.craft_work(t, m) || self.plan_work(t, m) || self.buy(t, m))
+            {
                 return;
             }
             if self.cave_work(t, m) {
                 return;
             }
-            if self.life.garden.is_none()
+            if cognition::wants_garden(self)
+                && self.life.garden.is_none()
                 && self.life.plot.is_none_or(|q| m[q] != 8)
                 && self.home.is_some_and(|h| {
                     adjacent(h).any(|q| m[q] == 0 && !projects::tile_taken(m, &self.claims, q))
@@ -868,22 +1025,36 @@ impl Person {
                 }
                 return;
             }
+            if self.focus == "pescar" {
+                self.fish(t, m);
+                return;
+            }
+            if matches!(self.focus.as_str(), "ficar" | "descansar") {
+                self.stay_put(t, m);
+                return;
+            }
+            if self.focus == "encontrar" && t < self.until {
+                self.seek_friend(t, m);
+                return;
+            }
             let personality = self.prompt.to_lowercase();
             let interest = cognition::priority(self, t);
             let mine = self.goods.get("Minério").copied().unwrap_or(0);
-            let food = self.goods.get("Carne").copied().unwrap_or(0);
-            if interest == "explorar" {
-                self.explore(m, t)
-            } else if self.has("Picareta")
-                && mine
-                    < if interest == "minerar" {
-                        9
-                    } else {
-                        2 + self.traits[5] as u32
-                            + if personality.contains("miner") { 4 } else { 0 }
-                    }
-                && interest != "caçar"
+            let food = self.goods.get("Carne").copied().unwrap_or(0)
+                + self.goods.get("Peixe").copied().unwrap_or(0);
+            if matches!(interest, "ficar" | "descansar")
+                && self.home.is_some()
+                && self.axe
+                && self.has("Picareta")
             {
+                self.stay_put(t, m);
+            } else if interest == "pescar" {
+                self.fish(t, m)
+            } else if interest == "madeira" {
+                self.seek(t, m, 3, "Buscando madeira", "Coletando", 4)
+            } else if interest == "explorar" {
+                self.explore(m, t)
+            } else if interest == "minerar" && self.has("Picareta") && mine < 9 {
                 self.seek(
                     t,
                     m,
@@ -892,10 +1063,12 @@ impl Person {
                     "Extraindo minério",
                     if self.has("Picareta de metal") { 6 } else { 10 },
                 )
-            } else if self.has("Lança")
+            } else if interest == "caçar"
+                && self.has("Lança")
                 && !personality.contains("vegetarian")
                 && !personality.contains("não caçar")
-                && food < if interest == "caçar" { 8 } else { 2 }
+                && !self.avoids_hunt()
+                && food < 8
             {
                 let range = if self.has("Arco") { 5 } else { 1 };
                 let visible: Vec<_> = animals
@@ -940,6 +1113,47 @@ impl Person {
                 self.explore(m, t)
             }
         }
+    }
+    fn stay_put(&mut self, _t: usize, m: &[u8]) {
+        if self.focus == "descansar" || self.energy < 70 {
+            if let Some(h) = self.home
+                && h != self.pos
+                && let Some(q) = route(self.pos, m, |q| q == h)
+            {
+                self.pos = q;
+                self.action = "Voltando ao abrigo".into();
+                return;
+            }
+            self.start("Descansando", 10);
+            return;
+        }
+        if let Some(h) = self.home
+            && h != self.pos
+            && let Some(q) = route(self.pos, m, |q| q == h)
+        {
+            self.pos = q;
+            self.action = "Voltando ao abrigo".into();
+            return;
+        }
+        self.action = if self.home.is_some() {
+            "Ficando no abrigo".into()
+        } else {
+            "Observando o vale".into()
+        };
+        self.wait = 8;
+    }
+    fn fish(&mut self, t: usize, m: &[u8]) {
+        if !cognition::river_known(self) {
+            self.explore(m, t);
+            return;
+        }
+        self.seek(t, m, 1, "Indo pescar", "Pescando", 8);
+    }
+    fn needs_gear(&self) -> bool {
+        RECIPES
+            .iter()
+            .any(|recipe| !self.has(recipe.0) && cognition::wants_recipe(self, recipe.0))
+            || (self.has("Picareta") && self.stone < 3)
     }
     pub(super) fn has(&self, name: &str) -> bool {
         self.tools.iter().any(|s| s == name)
@@ -1235,9 +1449,15 @@ mod checks {
             w.step()
         }
         let a = &w.people[0];
-        // A pick yields three stones, so replenishing below three leaves 3–5.
-        assert!((3..=5).contains(&a.stone));
-        assert!(a.has("Picareta") && a.has("Lança") && a.has("Arco"));
+        assert!(a.home.is_some() && a.floor);
+        assert!(
+            !cognition::wants_pick(a) || a.has("Picareta"),
+            "quem quer minerar faz a picareta"
+        );
+        assert!(
+            !cognition::wants_hunt_gear(a) || a.has("Lança"),
+            "quem quer caçar faz a lança"
+        );
         for _ in 0..400 {
             w.step()
         }
@@ -1245,9 +1465,15 @@ mod checks {
         assert!(a.atlas.iter().any(|c| c.seen && c.visits > 0));
         assert!(
             a.fire
+                || a.life.plot.is_some()
+                || a.life.garden.is_some()
                 || a.business.goal >= 1
                 || a.business.wish.is_some()
                 || !a.business.creations.is_empty()
+                || matches!(
+                    a.focus.as_str(),
+                    "ficar" | "pescar" | "descansar" | "explorar"
+                )
         );
     }
     #[test]
@@ -1573,5 +1799,21 @@ mod checks {
             w.people[0].chat
         );
         assert!(w.people[0].ties.get("ze").copied().unwrap_or(0) >= 2);
+        assert!(
+            w.people[0]
+                .log
+                .iter()
+                .any(|line| line.contains("Combinamos com ze")),
+            "{:?}",
+            w.people[0].log
+        );
+        assert_eq!(
+            w.people[0].life.pact.as_ref().map(|p| p.with.as_str()),
+            Some("ze")
+        );
+        assert_eq!(
+            w.people[1].life.pact.as_ref().map(|p| p.with.as_str()),
+            Some("Tironi")
+        );
     }
 }

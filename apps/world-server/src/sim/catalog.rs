@@ -6813,8 +6813,47 @@ pub fn choose(person: &super::Person, t: usize) -> Option<String> {
         if work.metal > 0 && !person.has("Picareta") {
             continue;
         }
+        let voice = {
+            let mut text = fold(&person.prompt);
+            text.push(' ');
+            text.push_str(&fold(&person.life.identity.belief));
+            for taste in &person.tastes {
+                text.push(' ');
+                text.push_str(&fold(taste));
+            }
+            text.push(' ');
+            text.push_str(&fold(&person.life.specialty));
+            text
+        };
+        let ambition = person.life.identity.points[5] as i32;
+        let likes_fish = ["pesca", "pescar", "pesco", "peixe", "rio"]
+            .iter()
+            .any(|word| voice.contains(word))
+            || person.life.specialty == "Pesca"
+            || person
+                .tastes
+                .iter()
+                .any(|taste| fold(taste).contains("agua"));
+        let wants_cross = ["atravess", "barco", "ponte", "outro lado", "balsa"]
+            .iter()
+            .any(|word| voice.contains(word));
+        let simple = [
+            "cabana",
+            "ficar",
+            "quiet",
+            "simples",
+            "so pesca",
+            "so pesco",
+            "nao constru",
+        ]
+        .iter()
+        .any(|word| voice.contains(word));
         let mut score =
             8 - (work.boards as i32 / 6 + work.metal as i32 * 2 + work.stone as i32 / 4);
+        score += ambition;
+        if person.focus == "construir" {
+            score += 4;
+        }
         if matches!(
             work.effect,
             "barco"
@@ -6828,10 +6867,24 @@ pub fn choose(person: &super::Person, t: usize) -> Option<String> {
                 | "cuidado"
                 | "porto"
         ) {
-            score += 6;
+            score += 4;
         }
         if river && matches!(work.effect, "barco" | "travessia") && !person.sails() {
-            score += 20;
+            if wants_cross {
+                score += 12;
+            } else if ambition >= 4 && person.life.identity.goal == 1 {
+                score += 6;
+            } else {
+                score -= 3;
+            }
+        }
+        let work_name = fold(work.name);
+        if likes_fish
+            && (work_name.contains("pesca")
+                || work_name.contains("peixe")
+                || work.effect == "comida" && work.place == "margem")
+        {
+            score += 12;
         }
         if person.hunger >= 40 && work.effect == "comida" {
             score += 6;
@@ -6841,6 +6894,24 @@ pub fn choose(person: &super::Person, t: usize) -> Option<String> {
         }
         if person.bag[0] < 2 && work.effect == "estoque" {
             score += 3;
+        }
+        if person.life.identity.goal == 0 && matches!(work.effect, "comida" | "cultivo") {
+            score += 4;
+        }
+        if person.life.identity.goal == 2 && work.effect == "oficina" {
+            score += 3;
+        }
+        if person.life.specialty == "Construção" {
+            score += 3;
+        }
+        if person.life.identity.points[4] >= 4 {
+            score += 2;
+        }
+        if ambition <= 2 && work.boards > 8 {
+            score -= 6;
+        }
+        if simple {
+            score -= 8;
         }
         let salt = person
             .name
@@ -6857,7 +6928,8 @@ pub fn choose(person: &super::Person, t: usize) -> Option<String> {
             best = Some((work, score));
         }
     }
-    best.map(|(work, _)| work.name.to_string())
+    best.filter(|(_, score)| *score >= 16)
+        .map(|(work, _)| work.name.to_string())
 }
 
 pub fn cost_line(work: &Work) -> String {
@@ -6891,7 +6963,7 @@ pub fn cost_line(work: &Work) -> String {
 mod tests {
     use super::*;
     #[test]
-    fn river_prefers_crossing_after_shop() {
+    fn river_alone_does_not_force_a_crossing() {
         let mut person = crate::sim::Person {
             name: "Tironi".into(),
             home: Some(10),
@@ -6899,10 +6971,39 @@ mod tests {
             hp: 100,
             furnace: Some(20),
             hearth: true,
+            prompt: "Prefiro ficar perto da cabana.".into(),
             tools: vec!["Picareta".into(), "Lança".into(), "Arco".into()],
             ..Default::default()
         };
         person.business.sites = vec![10, 20, 30, 40, 50];
+        person.life.identity.points[5] = 1;
+        person.life.observed.insert(11, 1);
+        if let Some(name) = choose(&person, 12) {
+            let work = find(&name).expect("catálogo");
+            assert!(
+                !matches!(work.effect, "barco" | "travessia"),
+                "{name} {}",
+                work.effect
+            );
+        }
+    }
+    #[test]
+    fn explorer_who_wants_the_other_bank_may_choose_a_crossing() {
+        let mut person = crate::sim::Person {
+            name: "Ivo".into(),
+            home: Some(10),
+            axe: true,
+            hp: 100,
+            furnace: Some(20),
+            hearth: true,
+            prompt: "Quero atravessar o rio e conhecer o outro lado.".into(),
+            focus: "construir".into(),
+            tools: vec!["Picareta".into(), "Lança".into(), "Arco".into()],
+            ..Default::default()
+        };
+        person.business.sites = vec![10, 20, 30, 40, 50];
+        person.life.identity.points[5] = 5;
+        person.life.identity.goal = 1;
         person.life.observed.insert(11, 1);
         let name = choose(&person, 12).expect("obra");
         let work = find(&name).expect("catálogo");

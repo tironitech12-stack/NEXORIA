@@ -100,7 +100,8 @@ impl Person {
             .collect();
         json!({"nome_do_interlocutor":self.life.visitor_name,
             "conversas":select(past,3), "marcos":select(milestones,6),
-            "mapa":select(observations,6),"habilidades":self.life.skills})
+            "mapa":select(observations,6),"habilidades":self.life.skills,
+            "combinado":self.life.pact})
     }
 }
 

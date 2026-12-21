@@ -43,6 +43,22 @@ impl Person {
                 self.life.digestion = 35;
                 "Comi uma porção de carne."
             }
+            "Preparando peixe" if self.goods.get("Peixe").copied().unwrap_or(0) > 0 => {
+                *self.goods.get_mut("Peixe").unwrap() -= 1;
+                self.hunger = 0;
+                self.life.digestion = 35;
+                "Comi um peixe."
+            }
+            "Pescando" if adjacent(p).any(|q| m[q] == 1) => {
+                let skill = self.life.skills.get("Pesca").copied().unwrap_or(0);
+                let n = 1 + u32::from(skill >= 6) + u32::from(self.life.identity.points[11] >= 4);
+                *self.goods.entry("Peixe".into()).or_default() += n;
+                if n == 1 {
+                    "Pesquei · +1 peixe."
+                } else {
+                    "Pesquei · peixes na bolsa."
+                }
+            }
             "Caçando com lança" | "Caçando com arco" => {
                 let range = if self.action == "Caçando com arco" && self.has("Arco") {
                     5

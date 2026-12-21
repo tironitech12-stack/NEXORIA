@@ -326,8 +326,9 @@ impl Land {
                     if a.focus == "conversa" {
                         a.focus.clear();
                     }
-                } else if a.focus == "conversa" {
-                    a.until = a.until.max(t + 8);
+                } else if a.focus == "conversa" && t >= a.until {
+                    a.hail.clear();
+                    a.focus.clear();
                 }
             }
         }
@@ -384,81 +385,12 @@ impl Land {
 
 impl Person {
     pub fn act_player(&mut self, t: usize, m: &mut [u8], animals: &mut [usize]) {
-        let wolf = animals[0];
-        life::physiology(self, t);
-        if self.hp <= 0 {
-            self.action = if self.sick {
-                "Doença"
-            } else if self.thirst == 100 {
-                "Desidratação"
-            } else if self.hunger == 100 {
-                "Inanição"
-            } else {
-                "Velhice"
-            }
-            .into();
-            self.note(t, &format!("Fim da vida · {}", self.action));
-            return;
-        }
-        self.touch_visit();
-        self.mark_cell(t);
-        let p = self.pos;
-        if distance(p, wolf) < 3 + self.traits[4] as usize {
-            self.life.danger = Some(wolf);
-            self.target = None;
-            self.walk = None;
-            self.life.fear = 95 - self.life.identity.points[6] * 10;
-            self.wait = 0;
-            self.duration = 0;
-            self.action = "Fugindo do lobo".into();
-            if let Some(q) = adjacent(p)
-                .filter(|&q| !cave::blocked(m[q]))
-                .max_by_key(|&q| distance(q, wolf))
-            {
-                self.pos = q
-            }
-            if distance(p, wolf) == 0 {
-                self.life.wound = t;
-                self.life.pain = 55;
-                self.hp = (self.hp - 10).max(1);
-                self.note(t, "Mordida de lobo.")
-            }
-            return;
-        }
-        if self.wait > 0 {
-            self.progress(t, m, animals);
-            return;
-        }
-        if !self.hail.is_empty() && self.focus == "conversa" && t < self.until {
-            self.action = format!("Conversando com {}", self.hail);
-            return;
-        }
-        if t < self.until && self.focus == "encontrar" {
-            self.seek_friend(t, m);
-            return;
-        }
-        if self.thirst >= 70 {
-            self.seek(t, m, 1, "Indo ao rio", "Bebendo água", 5);
-            return;
-        }
-        if self.hunger >= 70 && self.bag[0] > 0 {
-            self.start("Comendo fruta", 5);
-            return;
-        }
-        if self.hunger >= 70 {
-            self.seek(t, m, 2, "Procurando frutos", "Coletando", 5);
-            return;
-        }
-        if self.energy < 12 {
-            self.start("Descansando", 16);
-            return;
-        }
-        if let Some(dest) = self.walk {
+        if self.hp > 0
+            && self.wait == 0
+            && let Some(dest) = self.walk
+        {
             if dest >= 4096 || self.pos == dest {
                 self.walk = None;
-                if self.hail.is_empty() {
-                    self.action = "Observando o vale".into();
-                }
             } else if let Some(q) = route(self.pos, m, |q| q == dest) {
                 self.pos = q;
                 self.action = if self.hail_who.is_some() {
@@ -468,27 +400,15 @@ impl Person {
                 };
                 if self.pos == dest {
                     self.walk = None;
-                    if self.hail_who.is_none() && self.hail.is_empty() {
-                        self.action = "Observando o vale".into();
-                    }
                 }
+                return;
             } else {
                 self.walk = None;
                 self.hail_who = None;
                 self.action = "Sem caminho".into();
             }
-            return;
         }
-        if self.action.is_empty()
-            || self.action == "Caminhando"
-            || self.action.starts_with("Indo até")
-        {
-            self.action = if self.hail.is_empty() {
-                "Observando o vale".into()
-            } else {
-                format!("Conversando com {}", self.hail)
-            };
-        }
+        self.think(t, m, animals);
     }
     pub(super) fn follow_lead(&mut self, t: usize, m: &[u8]) {
         let Some(dest) = self.lead_at.filter(|&p| p < 4096) else {

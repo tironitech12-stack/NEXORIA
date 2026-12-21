@@ -8,6 +8,7 @@ const GIRL: &[&str] = &[
     "Nina", "Lara", "Eva", "Luz", "Maya", "Rita", "Dora", "Elisa",
 ];
 const BOY: &[&str] = &["Davi", "Caio", "Enzo", "Leo", "Ivo", "Nuno", "Teo", "Rui"];
+type ParentSnap = (String, usize, bool, life::Identity, String, [u8; 6], u8);
 
 fn stage_of(lived: usize) -> u8 {
     if lived >= STAGE_AT[3] {
@@ -233,12 +234,7 @@ impl Land {
             }
         }
     }
-    fn mark_growth(
-        &mut self,
-        i: usize,
-        parents: &[(String, usize, bool, life::Identity, String, [u8; 6], u8)],
-        tiles: &[u8],
-    ) {
+    fn mark_growth(&mut self, i: usize, parents: &[ParentSnap], tiles: &[u8]) {
         let tick = self.tick;
         let stage = self.people[i].stage;
         let name = self.people[i].name.clone();
@@ -293,11 +289,7 @@ impl Land {
             }
         }
     }
-    fn become_adult(
-        &mut self,
-        i: usize,
-        parents: &[(String, usize, bool, life::Identity, String, [u8; 6], u8)],
-    ) {
+    fn become_adult(&mut self, i: usize, parents: &[ParentSnap]) {
         if self.people[i].adult {
             return;
         }

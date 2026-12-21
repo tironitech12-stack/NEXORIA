@@ -24,10 +24,15 @@ fn replay() {
 #[test]
 fn society() {
     let mut w = Land::new(519, true);
-    for _ in 0..1500 {
+    for _ in 0..1800 {
         w.step()
     }
-    assert!(w.people.iter().all(|a| a.home.is_some()));
+    assert!(
+        w.people
+            .iter()
+            .filter(|a| a.adult && a.hp > 0 && a.parents.is_empty())
+            .all(|a| a.home.is_some())
+    );
     assert!(w.people.iter().any(|a| a.ties.values().any(|v| *v > 1)));
 }
 #[test]

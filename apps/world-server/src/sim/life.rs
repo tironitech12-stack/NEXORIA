@@ -28,7 +28,17 @@ impl Identity {
 }
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
+pub struct Pact {
+    pub with: String,
+    pub goal: String,
+    pub task: String,
+    pub until: usize,
+    pub asked: bool,
+}
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Life {
+    pub pact: Option<Pact>,
     pub visitor_name: Option<String>,
     pub archive: VecDeque<String>,
     pub identity: Identity,
@@ -93,6 +103,7 @@ impl Life {
             "Cheguei",
             "Conversei",
             "Falei",
+            "Combinamos",
             "falhou",
             "Troquei",
             "Registrei",
@@ -146,6 +157,7 @@ impl Life {
             "Coletando" => "Coleta",
             "Testando amarras" | "Erguendo abrigo" => "Construção",
             "Caçando com arco" | "Caçando com lança" => "Caça",
+            "Pescando" => "Pesca",
             "Extraindo minério" => "Mineração",
             "Plantando sementes" => "Cultivo",
             "Lascando pedras" | "Encaixando lâmina" => "Artesanato",

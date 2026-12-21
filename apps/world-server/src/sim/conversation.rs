@@ -4,7 +4,7 @@ use super::*;
 
 impl Person {
     pub fn talk(&mut self, msg: &str, t: usize) {
-        if !self.adult {
+        if !self.adult && !self.parents.is_empty() {
             let reply = self.child_reply();
             self.chat.push_front(format!(
                 "{:02}:{:02}  Você  ·  {msg}\n{}  ·  IA local  ·  {reply}",
@@ -578,11 +578,22 @@ impl Person {
             ));
         }
         if let Some(idea) = &self.business.idea {
-            text.push_str(&format!(" Agora quero terminar {}.", idea.name));
+            if matches!(self.focus.as_str(), "ficar" | "pescar" | "descansar") {
+                text.push_str(&format!(
+                    " Deixei {} de lado por agora, porque escolhi outro rumo.",
+                    idea.name
+                ));
+            } else {
+                text.push_str(&format!(" Agora quero terminar {}.", idea.name));
+            }
         } else if let Some(wish) = &self.business.wish {
-            text.push_str(&format!(" A próxima obra é {wish}."));
-        } else if self.has_shop() && !self.sails() {
-            text.push_str(" Depois da loja, quero uma obra nova e uma travessia do rio.");
+            if self.focus == "construir" {
+                text.push_str(&format!(" Quero construir {wish}."));
+            }
+        } else if self.focus == "pescar" {
+            text.push_str(" Quero pescar e viver perto do rio.");
+        } else if matches!(self.focus.as_str(), "ficar" | "descansar") {
+            text.push_str(" Por agora prefiro ficar no meu ritmo.");
         }
         text
     }
@@ -926,6 +937,12 @@ impl Person {
         prompt.contains("vegetarian")
             || prompt.contains("nao cacar")
             || prompt.contains("nao caçar")
+            || prompt.contains("so pesca")
+            || prompt.contains("so pesco")
+            || self
+                .tastes
+                .iter()
+                .any(|taste| fold(taste).contains("sem caca"))
     }
 }
 

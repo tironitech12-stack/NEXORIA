@@ -120,6 +120,35 @@ impl Advisor {
                 .into();
                 continue;
             }
+            if task.get("council").is_some() {
+                let Some(i) = task.get("quem").and_then(Value::as_u64).map(|v| v as usize) else {
+                    continue;
+                };
+                let Some(other) = task.get("outro").and_then(Value::as_str) else {
+                    continue;
+                };
+                if let Some(answer) = result.as_object() {
+                    let agreed = answer
+                        .get("acordo")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let goal = answer.get("acao").and_then(Value::as_str).unwrap_or("");
+                    let goal_other = answer
+                        .get("acao_dele")
+                        .and_then(Value::as_str)
+                        .unwrap_or(goal);
+                    let plan = answer.get("tarefa").and_then(Value::as_str).unwrap_or("");
+                    let line = answer.get("fala").and_then(Value::as_str).unwrap_or("");
+                    let reply = answer.get("resposta").and_then(Value::as_str).unwrap_or("");
+                    if !line.is_empty() && !reply.is_empty() {
+                        w.apply_council(i, other, agreed, plan, goal, goal_other, line, reply);
+                        self.status = "Conversa entre habitantes".into();
+                    }
+                } else {
+                    self.status = format!("{} · combinado local mantido", failure(&result));
+                }
+                continue;
+            }
             if self.owner.is_none() {
                 continue;
             }
@@ -199,6 +228,9 @@ impl Advisor {
                             | "caverna"
                             | "construir"
                             | "encontrar"
+                            | "ficar"
+                            | "descansar"
+                            | "pescar"
                     )
                 }) {
                     if a.hp > 0 && tick >= a.until {
@@ -210,6 +242,7 @@ impl Advisor {
                                 );
                             }
                             if a.business.idea.is_none() {
+                                a.focus = "construir".into();
                                 a.grow(tick);
                                 if let Some(name) = a.business.wish.clone() {
                                     a.propose_creation(&name, &format!("Construir {name}"));
@@ -243,6 +276,56 @@ impl Advisor {
                 } else {
                     self.status = format!("{} · IA local", failure(&result))
                 }
+            }
+        }
+        if self.chat_pending.is_none() && Instant::now() >= self.next {
+            let pending = w.people.iter().enumerate().find_map(|(i, a)| {
+                let pact = a.life.pact.as_ref()?;
+                if pact.asked || a.hp <= 0 || a.model.is_empty() || !self.models.contains(&a.model)
+                {
+                    return None;
+                }
+                let j = w
+                    .people
+                    .iter()
+                    .position(|p| p.name == pact.with && p.hp > 0)?;
+                Some((i, j, pact.with.clone(), pact.task.clone()))
+            });
+            if let Some((i, j, other, plan)) = pending {
+                let a = &w.people[i];
+                let b = &w.people[j];
+                let task = json!({
+                    "council": true,
+                    "quem": i,
+                    "outro": other,
+                    "model": a.model,
+                    "nome": a.name,
+                    "personalidade": a.prompt,
+                    "plano_local": plan,
+                    "eu": w.stance(i),
+                    "ele": {
+                        "nome": b.name,
+                        "personalidade": b.prompt,
+                        "atividade": b.action,
+                        "abrigo": b.home.is_some(),
+                        "madeira": b.bag[1],
+                        "fome": b.hunger,
+                        "sede": b.thirst
+                    },
+                    "outros": w.company(i),
+                    "lembranças": a.recall(&plan, 0)
+                });
+                if self.tx.try_send(task).is_ok() {
+                    if let Some(pact) = w.people[i].life.pact.as_mut() {
+                        pact.asked = true;
+                    }
+                    if let Some(pact) = w.people[j].life.pact.as_mut() {
+                        pact.asked = true;
+                    }
+                    self.next = Instant::now() + Duration::from_secs(20);
+                    self.status = "Habitantes combinando estratégia…".into();
+                }
+                return;
             }
         }
         if let Some(i) = id
