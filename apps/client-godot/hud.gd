@@ -170,6 +170,7 @@ func refresh_card():
 	if a.life.wound:warnings.append("Ferimento")
 	if a.sick:warnings.append("Infecção")
 	if "Fugindo" in a.action or "perigo" in plan.why.to_lower():warnings.append("Perigo")
+	if not warnings.is_empty() and not alert.visible:Sfx.play("alert")
 	alert.visible=not warnings.is_empty()
 	alert.tooltip_text=" · ".join(warnings)
 	var tick=int(game.data.tick)

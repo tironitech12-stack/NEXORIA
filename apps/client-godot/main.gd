@@ -35,6 +35,7 @@ func track(packet):
 		if stage<titles.size():diff.append(titles[stage]+" pronta")
 	if is_instance_valid(hud) and screen=="world":
 		for message in diff:hud.toast(message)
+		if not diff.is_empty():Sfx.play("item")
 
 var ws := WebSocketPeer.new()
 var key := ""
@@ -130,7 +131,7 @@ func send(msg:Dictionary):
 
 func _process(dt):
 	if screen=="world" and data.get("me")!=null:
-		music.select_track(music.world_track(int(data.tick),underground(int(data.me.pos))))
+		music.select_track(music.world_track(int(data.tick),underground(int(data.me.pos)),data.me,bool(data.get("weather",[false])[0])))
 	elapsed+=dt
 	timer-=dt
 	retry-=dt
@@ -233,7 +234,7 @@ func sprite(n,p,s=1.0):
 	var sz=tex.get_size()*s
 	var w=sz.x*0.38
 	draw_set_transform(((get_viewport_rect().size/2)-cam*zoom).round()+p*zoom,0,Vector2(zoom,zoom*0.35))
-	draw_circle(Vector2.ZERO,w,Color("09282165"))
+	draw_circle(Vector2.ZERO,w,Color(0.035,0.157,0.129,0.396*Prefs.shadow_alpha()))
 	draw_set_transform(((get_viewport_rect().size/2)-cam*zoom).round(),0,Vector2(zoom,zoom))
 	draw_texture_rect(tex,Rect2((p-Vector2(sz.x/2,sz.y)).round(),sz),false)
 
@@ -326,7 +327,7 @@ func _draw():
 	draw_bursts()
 	draw_set_transform(Vector2.ZERO)
 	if data.get("weather",[false])[0]:
-		for i in 158:
+		for i in int(158*Prefs.density()):
 			var drop=Vector2(fposmod(i*237-elapsed*95,get_viewport_rect().size.x),fposmod(i*137+elapsed*435,get_viewport_rect().size.y))
 			var depth=0.55+0.22*(i%3)
 			draw_line(drop,drop+Vector2(-3,12)*depth,Color(0.71,0.9,0.97,0.46*depth),1)
@@ -847,6 +848,9 @@ func _input(e):
 		get_viewport().set_input_as_handled()
 
 func _unhandled_input(e):
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_M:
+		Prefs.toggle_mute()
+		return
 	if screen=="menu":return
 	if e is InputEventKey and e.pressed:
 		if e.keycode==KEY_F11:toggle_window()
