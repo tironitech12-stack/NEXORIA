@@ -184,7 +184,7 @@ impl Land {
     ) -> Option<usize> {
         (0..4096)
             .filter(|&q| ignore != Some(q) && fits(&self.tiles, extra, q, kind, ignore))
-            .min_by_key(|&q| distance(q, home) * 10 + q)
+            .min_by_key(|&q| (distance(q, home), q))
     }
     pub fn settle_builds(&mut self) {
         if self.tiles.len() != 4096 {
@@ -231,7 +231,7 @@ impl Land {
                     continue;
                 }
                 let extra = self.holds();
-                if fits(&self.tiles, &extra, site, kind, Some(site)) {
+                if distance(site, home) <= 14 && fits(&self.tiles, &extra, site, kind, Some(site)) {
                     continue;
                 }
                 self.tiles[site] = 0;
@@ -247,7 +247,8 @@ impl Land {
             }
             if let Some(plot) = self.people[i].furnace.filter(|&p| p < 4096) {
                 let extra = self.holds();
-                if !fits(&self.tiles, &extra, plot, FURNACE, Some(plot))
+                if (distance(plot, home) > 14
+                    || !fits(&self.tiles, &extra, plot, FURNACE, Some(plot)))
                     && let Some(q) = self.plot_for(home, FURNACE, Some(plot), &extra)
                 {
                     self.people[i].furnace = Some(q);
@@ -1003,8 +1004,10 @@ mod tests {
         for (i, &site) in sites.iter().enumerate() {
             let kind = 9 + i as u8;
             assert_eq!(w.tiles[site], kind);
+            assert!(distance(site, home) <= 14);
             spots.push((site, kind));
         }
+        assert!(distance(furnace, home) <= 14);
         for i in 0..spots.len() {
             for j in i + 1..spots.len() {
                 assert!(

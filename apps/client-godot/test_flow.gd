@@ -5,8 +5,11 @@ func _initialize():
 func run():
 	var game=load("res://main.tscn").instantiate()
 	root.add_child(game)
-	await create_timer(1).timeout
-	assert(game.ready_ws and game.data.me==null)
+	for i in 24:
+		await create_timer(0.25).timeout
+		if game.ready_ws and not game.data.is_empty():
+			break
+	assert(game.ready_ws and not game.data.is_empty() and game.data.me==null)
 	game.screen="create"
 	game.build()
 	var choices=game.ui.get_children().filter(func(c):return c is OptionButton)
@@ -48,7 +51,10 @@ func run():
 	for child in game.ui.get_children():
 		if child is Button and child.text=="Começar uma vida":
 			child.pressed.emit()
-	await create_timer(1).timeout
+	for i in 24:
+		await create_timer(0.25).timeout
+		if game.screen=="world" and game.data.me!=null:
+			break
 	assert(game.screen=="world" and game.data.me.name=="Tainá")
 	assert(game.reason.text.contains("Fazendo") and game.reason.text.contains("Objetivo") and game.reason.text.contains("Por quê"))
 	assert(game.data.me.traits[0]==3 and game.data.me.look==1)
@@ -58,11 +64,17 @@ func run():
 	edit.open(game,true)
 	edit.editor.text="Prefiro não caçar."
 	edit.apply_selection()
-	await create_timer(0.4).timeout
+	for i in 16:
+		await create_timer(0.25).timeout
+		if game.data.me.prompt=="Prefiro não caçar.":
+			break
 	assert(game.data.me.prompt=="Prefiro não caçar.")
 	game.show_tab("Conversa")
 	game.talk("Onde tem água?")
-	await create_timer(0.6).timeout
+	for i in 16:
+		await create_timer(0.25).timeout
+		if game.body.text.contains("rio"):
+			break
 	assert(game.body.text.contains("rio"))
 	for tab in ["Pessoa","Ciência","Relações","Diário","Memórias"]:
 		game.show_tab(tab)
@@ -72,7 +84,10 @@ func run():
 	assert(not game.follow)
 	game.recenter()
 	game.back()
-	await create_timer(1).timeout
+	for i in 24:
+		await create_timer(0.25).timeout
+		if game.data.get("me")!=null and game.data.me.chat.size()==1 and game.data.me.prompt=="Prefiro não caçar.":
+			break
 	assert(game.data.me.chat.size()==1 and game.data.me.prompt=="Prefiro não caçar.")
 	print("FLOW OK")
 	quit()
