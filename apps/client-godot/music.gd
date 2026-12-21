@@ -12,7 +12,10 @@ const FADE_SECONDS := 1.6
 const URGENT_FADE := 0.5
 const GAP_SECONDS := 0.5
 # Segundo em que o laço recomeça: a introdução toca só na primeira vez (valores de tools/music/mix.py).
-const LOOPS := {"menu": 8.2759}
+const LOOPS := {
+	"menu": 8.2759, "dia": 10.9091, "tarde_calor": 12.6316, "noite": 15.4839, "caverna": 13.7143,
+	"boss_lobo": 6.3158, "boss_tempestade": 7.619, "boss_desafio": 6.6667, "boss_forja": 8.8889, "boss_legado": 14.5455,
+}
 var players := {}
 var positions := {}
 var current := ""
