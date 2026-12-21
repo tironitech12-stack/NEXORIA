@@ -83,6 +83,9 @@ const LIGHT="fff4d9"
 const PALE="b2d6be"
 const PROFILES=["Inventivo","Cauteloso","Coletor"]
 
+var music = preload("res://music.gd").new()
+var opening = preload("res://intro.gd").new()
+
 func _ready():
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	for n in ["vale","tree0","tree1","tree2","tree3","tree4","tree5","stump","fruit","berry","stone","reed","fern","flower","mushroom","bush","hut","house","bench","depot","sawmill","shop","campfire","fireplace","furnace","animal0","animal1","animal2","animal3","animal4","animal5","person0","person1","person2","person3","cave","rock","ore","pool","glowshroom","crystal","ico_fruta","ico_tora","ico_fibra","ico_pedra","ico_tabua","ico_cabo","ico_carne","ico_couro","ico_lasca","ico_lenha","ico_metal","ico_minerio","ico_osso","ico_faca","ico_machado","ico_picareta","ico_lanca","ico_arco","ico_martelo","ico_agulha","ico_roupa","ico_moeda"]:
@@ -96,6 +99,12 @@ func _ready():
 		file.store_string(key)
 	smoke="--smoke" in OS.get_cmdline_user_args()
 	demo=smoke
+	add_child(music)
+	opening.music=music
+	opening.art=art
+	opening.play_requested.connect(play_from_menu)
+	opening.fullscreen_requested.connect(toggle_window)
+	add_child(opening)
 	build()
 	connect_local()
 
@@ -125,6 +134,8 @@ func send(msg:Dictionary):
 		timer=0.16
 
 func _process(dt):
+	if screen=="world" and data.get("me")!=null:
+		music.select_track(music.world_track(int(data.tick),underground(int(data.me.pos))))
 	elapsed+=dt
 	timer-=dt
 	retry-=dt
@@ -234,6 +245,7 @@ func sprite(n,p,s=1.0):
 	draw_texture_rect(tex,Rect2((p-Vector2(sz.x/2,sz.y)).round(),sz),false)
 
 func _draw():
+	if screen=="menu": return
 	var z=zoom
 	var center=Vector2(640,360)
 	var offset=(center-cam*z).round()
@@ -409,29 +421,19 @@ func show_tab(n):
 	inspect_pos=-1
 	build()
 
+func play_from_menu():
+	if data.get("me")!=null:
+		open_world()
+	else:
+		screen="create"
+		build()
+
 func build():
 	for c in ui.get_children():c.queue_free()
 	status=label("",32,684,15,GOLD)
+	opening.set_active(screen=="menu" and not smoke)
 	if screen=="menu":
-		panel(70,48,520,624)
-		label("N E X O R I A     /     01",106,72,15,GOLD)
-		label(ProjectSettings.get_setting("application/config/name"),104,104,48)
-		label("Vale das Águas",107,168,24,PALE)
-		label("Todos jogam no mesmo vale.\nNão há salas: encontre o setor dos amigos.",107,214,16)
-		label("Vale compartilhado   ·   setores a1–h8",107,278,16,GOLD)
-		button("Continuar" if data.get("me")!=null else "Criar habitante",106,330,448,func():
-			if data.get("me")!=null: open_world()
-			else:
-				screen="create"
-				build(),true)
-		button("Sociedade experimental",106,390,448,func():
-			demo=true
-			data={}
-			positions.clear()
-			connect_local())
-		button("Tela cheia   ·   F11",106,450,448,toggle_window)
-		label("Peça ao personagem para ir até o amigo e interagir de perto.",107,530,14,PALE)
-		label("No celular, gire a tela e use o dedo para mover o mapa.",107,590,14,PALE)
+		return
 	elif screen=="create":
 		Custom.create(self)
 	else:
@@ -1126,6 +1128,7 @@ func draw_action():
 	draw_hearths()
 
 func _unhandled_input(e):
+	if screen=="menu":return
 	if e is InputEventKey and e.pressed:
 		if e.keycode==KEY_F11:toggle_window()
 		if e.keycode==KEY_ESCAPE:
