@@ -29,7 +29,11 @@ static func make():
 			box.draw_center=false
 			box.shadow_size=0
 		theme.set_stylebox(state,"Button",box)
-		if state in ["normal","focus"]:theme.set_stylebox(state,"LineEdit",box)
+		if state in ["normal","focus"]:
+			var field=box.duplicate()
+			field.content_margin_left=9
+			field.content_margin_right=6
+			theme.set_stylebox(state,"LineEdit",field)
 	theme.set_color("font_color","Button",Color(CREAM))
 	theme.set_color("font_color","LineEdit",Color(CREAM))
 	theme.set_color("font_placeholder_color","LineEdit",Color(GOLD))
@@ -73,3 +77,13 @@ static func button(parent,text,x,y,w,h,action,hint=""):
 	b.pressed.connect(func():Sfx.play("click"))
 	b.add_theme_font_size_override("font_size",14)
 	return put(parent,b,x,y,w,h)
+
+static func arrow(b,dir):
+	# Seta em pixels: não depende dos símbolos da fonte. Fica à esquerda em abas largas.
+	b.draw.connect(func():
+		var mid=Vector2(minf(b.size.x/2,17),b.size.y/2).round()
+		for i in 4:
+			var at=mid+dir*(4-i*2)
+			var half=1+i*2
+			var box=Vector2(2,half*2) if dir.x!=0 else Vector2(half*2,2)
+			b.draw_rect(Rect2(at-box/2,box),Color(GOLD)))

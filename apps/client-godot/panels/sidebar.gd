@@ -9,6 +9,8 @@ var heading
 var sheet
 var signature
 var scroll
+var footer
+var feet=[]
 
 func setup(c):
 	game=c
@@ -19,14 +21,16 @@ func setup(c):
 	var inspect=c.inspect_pos>=0
 	var banner=T.put(self,Panel.new(),7,7,250,40)
 	banner.add_theme_stylebox_override("panel",T.frame("305841" if person else "663823"))
-	heading=T.label(banner,"Construção" if inspect else tab,12,0,191,40,T.GOLD,19)
-	T.button(banner,"×",211,3,35,34,c.close_inspect if inspect else c.show_tab.bind(""),"Fechar (Esc)")
-	if journal:T.picture(banner,T.icon(6),159,1,36,36)
-	var footer=99 if chat else (54 if person or journal else 10)
-	sheet=T.put(self,Panel.new(),8,54,248,size.y-54-footer)
+	heading=T.label(banner,"Construção" if inspect else tab,10,0,124 if journal else 160,40,T.GOLD,19)
+	c.hud.folds.side.attach(self,banner)
+	c.hud.folds.side.corner.position=Vector2(173,4)
+	T.button(banner,"×",210,4,35,32,c.close_inspect if inspect else c.show_tab.bind(""),"Fechar (Esc)")
+	if journal:T.picture(banner,T.icon(6),136,3,34,34)
+	footer=99 if chat else (54 if person or journal else 10)
+	sheet=T.put(self,Panel.new(),8,54,248,100)
 	sheet.add_theme_stylebox_override("panel",T.frame(T.PAPER,"c59760"))
 	if journal:sheet.draw.connect(lines)
-	scroll=T.put(sheet,ScrollContainer.new(),8,6,232,sheet.size.y-12)
+	scroll=T.put(sheet,ScrollContainer.new(),8,6,232,88)
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	var stack=VBoxContainer.new()
 	stack.custom_minimum_size.x=216
@@ -34,7 +38,7 @@ func setup(c):
 	if person:
 		var pic=T.picture(stack,c.hud.portrait.texture,0,0,52,66)
 		pic.custom_minimum_size.y=66
-		T.button(self,"Editar IA e personalidade",10,size.y-46,244,38,edit_ai).disabled=c.demo
+		foot(T.button(self,"Editar IA e personalidade",10,0,244,38,edit_ai),46).disabled=c.demo
 	if tab=="Ciência":
 		book=Book.new()
 		stack.add_child(book)
@@ -55,21 +59,34 @@ func setup(c):
 		var labels=["Recentes","Anteriores","Memórias" if tab=="Diário" else "Diário"]
 		for i in 3:
 			var action=c.flip.bind(-1 if i==0 else 1) if i<2 else c.show_tab.bind(labels[i])
-			var ribbon=T.button(self,labels[i],9+i*83,size.y-46,80,38,action)
-			ribbon.add_theme_font_size_override("font_size",13)
+			var ribbon=foot(T.button(self,labels[i],9+i*83,0,80,38,action),46)
+			ribbon.add_theme_font_size_override("font_size",14)
 			ribbon.add_theme_stylebox_override("normal",T.frame(T.RED,"c28348"))
 			ribbon.disabled=tab=="Memórias" and i<2
 	if chat:
-		signature=T.label(self,"",12,size.y-96,240,30,T.GOLD)
+		signature=foot(T.label(self,"",12,0,240,30,T.GOLD),96)
 		if not c.demo and c.data.me.hp>0:
-			c.entry=T.put(self,LineEdit.new(),11,size.y-60,183,46)
+			c.entry=foot(T.put(self,LineEdit.new(),11,0,183,46),60)
 			c.entry.placeholder_text="Escreva uma dica…"
 			c.entry.max_length=220
 			c.entry.text_submitted.connect(c.talk)
-			var seal=T.button(self,"",199,size.y-61,53,48,send_letter,"Enviar")
+			var seal=foot(T.button(self,"",199,0,53,48,send_letter,"Enviar"),61)
 			seal.accessibility_name="Enviar"
 			T.picture(seal,T.icon(7),3,0,47,47)
-			c.entry.grab_focus()
+			if not c.hud.folds.side.folded():c.entry.grab_focus()
+	resized.connect(fit)
+	fit()
+
+func foot(node,up):
+	feet.append([node,up])
+	return node
+
+func fit():
+	# Acompanha a altura do painel: a folha estica e o rodapé fica embaixo.
+	sheet.size.y=maxf(40,size.y-54-footer)
+	scroll.size.y=sheet.size.y-12
+	for f in feet:f[0].position.y=size.y-f[1]
+	queue_redraw()
 
 func send_letter():
 	game.talk(game.entry.text)
