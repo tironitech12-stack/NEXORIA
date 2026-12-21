@@ -1324,7 +1324,6 @@ impl Person {
     pub fn sails(&self) -> bool {
         self.business.creations.iter().any(|c| {
             c.effect.as_deref() == Some("barco")
-                || catalog::find(&c.design.name).is_some_and(|work| work.effect == "barco")
         })
     }
     fn work_dismantle(&mut self, t: usize, m: &[u8]) {

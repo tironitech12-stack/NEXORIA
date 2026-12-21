@@ -6699,57 +6699,30 @@ pub fn find(text: &str) -> Option<&'static Work> {
         .map(|(_, work)| work)
 }
 
-pub fn infer(name: &str, detail: &str) -> Work {
-    if let Some(found) = find(name).or_else(|| find(detail)) {
+pub fn infer(name: &str, _detail: &str) -> Work {
+    let key = fold(name);
+    let key = key.trim_start_matches("uma ").trim_start_matches("um ");
+    if let Some(found) = WORKS
+        .iter()
+        .find(|w| fold(w.name) == key || w.aliases.iter().any(|a| fold(a) == key))
+    {
         return *found;
     }
-    let key = fold(&format!("{name} {detail}"));
-    let water = ["barco", "balsa", "canoa", "ponte", "cais", "porto", "rio"]
-        .iter()
-        .any(|word| key.contains(word));
+    // A intenção descrita pelo autor não concede habilidades à obra.
     Work {
-        name: "Obra",
+        name: "Obra livre",
         aliases: &[],
-        boards: if key.contains("pedra") { 2 } else { 4 },
+        boards: 0,
         logs: 3,
-        fiber: 2,
-        stone: if key.contains("pedra") || key.contains("poco") || key.contains("poço") {
-            4
-        } else {
-            0
-        },
+        fiber: 0,
+        stone: 0,
         handles: 0,
-        metal: if key.contains("metal") || key.contains("ferro") {
-            1
-        } else {
-            0
-        },
+        metal: 0,
         time: 18,
-        place: if water { "margem" } else { "terra" },
-        effect: if ["barco", "balsa", "canoa", "ponte", "atravess"]
-            .iter()
-            .any(|word| key.contains(word))
-        {
-            if key.contains("ponte") || key.contains("atravess") && key.contains("ponte") {
-                "travessia"
-            } else if key.contains("barco") || key.contains("balsa") || key.contains("canoa") {
-                "barco"
-            } else {
-                "travessia"
-            }
-        } else if key.contains("cerca") || key.contains("muro") {
-            "cerca"
-        } else if key.contains("agua") || key.contains("água") || key.contains("poco") {
-            "agua"
-        } else if key.contains("guardar") || key.contains("estoque") {
-            "estoque"
-        } else {
-            "uso"
-        },
+        place: "terra",
+        effect: "",
         shape: if key.contains("torre") {
             "tower"
-        } else if key.contains("cerca") || key.contains("muro") {
-            "fence"
         } else {
             "blocks"
         },

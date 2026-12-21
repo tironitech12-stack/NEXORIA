@@ -835,7 +835,7 @@ func fill_inspect():
 	for c in data.get("creations",[]):
 		if int(c.pos)!=inspect_pos:continue
 		inspect_title.text=str(c.design.name)
-		inspect_body.text="Obra  ·  %s  ·  Dia %d\nPor %s  ·  %d toras\n\nIdeia de quem construiu\n%s\n\nEfeito atual  ·  %s"%[cell_name(inspect_pos),int(c.tick)/1440+1,c.builder,int(c.logs),c.design.description,"em uso" if c.get("effect")==null else str(c.effect)]
+		inspect_body.text="Obra  ·  %s  ·  Dia %d\nPor %s  ·  %d toras\n\nIdeia de quem construiu\n%s\n\nEfeito atual  ·  %s"%[cell_name(inspect_pos),int(c.tick)/1440+1,c.builder,int(c.logs),c.design.description,"Apenas visual" if c.get("effect")==null or str(c.effect) in ["","uso"] else str(c.effect)]
 		return
 	var found=null
 	for b in world_buildings():

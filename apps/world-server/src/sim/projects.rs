@@ -158,7 +158,7 @@ impl Land {
         let mut extra = Vec::new();
         for a in &self.people {
             extra.extend(a.business.creations.iter().map(|c| (c.pos, 21)));
-            if a.wait > 0 && a.action == "Construindo em blocos" {
+            if a.wait > 0 && a.business.idea.is_some() && a.action.starts_with("Construindo") {
                 extra.push((a.pos, 21));
             }
             if a.hp <= 0 {
@@ -412,9 +412,7 @@ impl Person {
         self.business.shop.is_some()
             || self.stage() >= 5
             || self.business.creations.iter().any(|c| {
-                conversation::fold(&c.design.name).contains("loja")
-                    || c.effect.as_deref() == Some("comercio")
-                        && conversation::fold(&c.design.name).contains("loja")
+                c.effect.is_some() && conversation::fold(&c.design.name).contains("loja")
             })
     }
     pub fn shop_pos(&self) -> Option<usize> {
@@ -426,7 +424,7 @@ impl Person {
                     self.business
                         .creations
                         .iter()
-                        .any(|c| c.pos == p && conversation::fold(&c.design.name).contains("loja"))
+                        .any(|c| c.pos == p && c.effect.is_some() && conversation::fold(&c.design.name).contains("loja"))
                 })
             }
         })

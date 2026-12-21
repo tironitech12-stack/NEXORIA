@@ -78,10 +78,7 @@ impl Person {
         {
             return false;
         }
-        let work = catalog::find(&name)
-            .or_else(|| catalog::find(description))
-            .copied()
-            .unwrap_or_else(|| catalog::infer(&name, description));
+        let work = catalog::infer(&name, description);
         self.business.wish = Some(name.clone());
         self.business.idea = Some(Design::from_work(&name, &clean(description, 140), work));
         true
@@ -161,6 +158,12 @@ impl Person {
         }
         let status = if self.propose_creation(&name, &detail) {
             let idea = self.business.idea.as_ref()?;
+            if idea.effect.is_empty() {
+                return Some(format!(
+                    "Projeto livre · Vou construir {} com {} toras. Por enquanto será apenas visual.",
+                    idea.name, idea.logs
+                ));
+            }
             format!(
                 "Vou construir {}. Preciso de {}. O efeito será {}.",
                 idea.name,
@@ -200,7 +203,7 @@ impl Person {
                     && distance(home, q) <= 18
                     && occupied
                         .iter()
-                        .all(|&(p, k)| p == q || !projects::sprites_overlap(q, 21, p, k))
+                        .all(|&(p, k)| !projects::sprites_overlap(q, 21, p, k))
             })
             .min_by_key(|&q| (distance(self.pos, q), q))
     }
@@ -282,16 +285,25 @@ impl Person {
         if idea.effect == "travessia" || idea.place == "rio" {
             self.open_crossing(m);
         }
-        self.settle_landmark(m, &idea);
-        let effect = idea.effect.clone();
-        self.note(t, &format!("Construí {}. Efeito · {}.", idea.name, effect));
+        let effect = (!idea.effect.is_empty()).then(|| idea.effect.clone());
+        if effect.is_some() {
+            self.settle_landmark(m, &idea);
+        }
+        self.note(
+            t,
+            &format!(
+                "Construí {}. Efeito · {}.",
+                idea.name,
+                effect.as_deref().unwrap_or("apenas visual")
+            ),
+        );
         self.business.creations.push(Creation {
             pos: self.pos,
             builder: self.name.clone(),
             logs: idea.logs,
             design: idea,
             tick: t,
-            effect: Some(effect),
+            effect,
         });
         self.business.idea = None;
         self.business.wish = None;
@@ -469,4 +481,30 @@ fn bridge_opens_river_for_everyone() {
     assert!(m.contains(&22));
     let _sail = navigation::sailing(false);
     assert!(route(64, &m, |q| q == 67).is_some());
+}
+
+#[test]
+fn custom_model_does_not_open_river() {
+    let mut a = Person {
+        hp: 100,
+        bag: [0, 3, 0],
+        pos: 64,
+        ..Default::default()
+    };
+    let mut map = vec![0; 4096];
+    map[65] = 1;
+    let answer = a
+        .creation_request("construa Maquete de barco e ponte | Imaginar como atravessar o rio")
+        .unwrap();
+    assert!(answer.contains("apenas visual"));
+    a.finish_creation(3, &mut map);
+    assert_eq!(map[65], 1);
+    assert!(!a.sails());
+    assert_eq!(a.bag[1], 0);
+    let saved = serde_json::to_string(&a.business).unwrap();
+    let restored: projects::Enterprise = serde_json::from_str(&saved).unwrap();
+    let c = &restored.creations[0];
+    assert_eq!(c.design.description, "Imaginar como atravessar o rio");
+    assert_eq!(c.design.shape, "blocks");
+    assert!(c.effect.is_none());
 }
