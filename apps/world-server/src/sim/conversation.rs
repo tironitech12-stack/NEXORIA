@@ -71,10 +71,10 @@ impl Person {
         if ask.why && (ask.action || ask.topics() <= 2) {
             return self.reply_why();
         }
-        if ask.where_q {
-            if let Some(reply) = self.reply_where(&ask) {
-                return reply;
-            }
+        if ask.where_q
+            && let Some(reply) = self.reply_where(&ask)
+        {
+            return reply;
         }
 
         let mut parts = Vec::new();
@@ -984,6 +984,7 @@ impl Ask {
                     "saldo",
                     "moeda",
                     "moedas",
+                    "cunh",
                     "quanto voce tem de dinheiro",
                 ],
             ),
@@ -1271,6 +1272,17 @@ mod tests {
         a.talk("Quanto custa a tábua?", 8);
         assert!(
             a.chat[0].to_lowercase().contains("preço") || a.chat[0].contains("loja"),
+            "{}",
+            a.chat[0]
+        );
+    }
+
+    #[test]
+    fn money_question_explains_minting() {
+        let mut a = person();
+        a.talk("De onde vêm as moedas?", 9);
+        assert!(
+            a.chat[0].contains("fornalha") || a.chat[0].contains("cunh"),
             "{}",
             a.chat[0]
         );

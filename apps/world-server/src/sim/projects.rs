@@ -705,6 +705,28 @@ impl Person {
                 return true;
             }
         }
+        if economy::wants_coins(self)
+            && let Some(plot) = self.furnace
+        {
+            if self.furnace_fuel == 0 {
+                if self.stock("Lenha") < 2 {
+                    if settled {
+                        self.seek(t, m, 3, "Buscando madeira", "Coletando", 4);
+                        return true;
+                    }
+                } else if self.go_to(m, plot, "Levando lenha à fornalha") {
+                    if self.pos == plot {
+                        self.start("Acendendo fornalha", 10);
+                    }
+                    return true;
+                }
+            } else if self.go_to(m, plot, "Levando metal à fornalha") {
+                if self.pos == plot {
+                    self.start("Cunhando moedas", 14);
+                }
+                return true;
+            }
+        }
         false
     }
     pub(super) fn plan_work(&mut self, t: usize, m: &[u8]) -> bool {

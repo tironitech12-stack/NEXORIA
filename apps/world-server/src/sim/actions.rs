@@ -214,6 +214,17 @@ impl Person {
                 self.tools.push("Martelo".into());
                 "Forjei um martelo · −1 metal, −1 cabo."
             }
+            "Cunhando moedas"
+                if self.has("Martelo")
+                    && self.furnace == Some(p)
+                    && self.furnace_fuel > 0
+                    && economy::spare_metal(self) >= 1 =>
+            {
+                *self.goods.get_mut("Metal").unwrap() -= 1;
+                self.coins += economy::COINS_PER_METAL;
+                self.minted += economy::COINS_PER_METAL;
+                "Cunhei moedas na fornalha · −1 metal, +4 moedas."
+            }
             "Forjando picareta de metal"
                 if self.has("Picareta")
                     && self.has("Martelo")
@@ -490,6 +501,27 @@ mod tests {
         a.burn_fuel(501);
         a.burn_fuel(502);
         assert_eq!(a.furnace_fuel, 0);
+    }
+    #[test]
+    fn minting_turns_metal_into_coins() {
+        let mut a = Person {
+            pos: 128,
+            coins: 0,
+            purse: true,
+            purse_settled: true,
+            ..Default::default()
+        };
+        a.tools.push("Martelo".into());
+        a.goods.insert("Metal".into(), 1);
+        a.furnace = Some(128);
+        a.furnace_fuel = 20;
+        let mut m = [0; 4096];
+        let mut animals = [800];
+        a.start("Cunhando moedas", 1);
+        a.progress(1, &mut m, &mut animals);
+        assert_eq!(a.goods["Metal"], 0);
+        assert_eq!(a.coins, 4);
+        assert_eq!(a.minted, 4);
     }
     #[test]
     fn practice_reduces_time() {

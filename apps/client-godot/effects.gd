@@ -73,6 +73,7 @@ static func project(a):
 	if not a.tools.has("Martelo") and int(a.goods.get("Metal",0))>=1:return ["Martelo","1 metal + 1 cabo"]
 	if a.tools.has("Martelo") and a.tools.has("Picareta") and not a.tools.has("Picareta de metal") and int(a.goods.get("Metal",0))>=1:
 		return ["Picareta de metal","martelo + 1 metal"]
+	if a.action=="Cunhando moedas":return ["Cunhagem","1 metal → 4 moedas"]
 	return ["Atividade",a.action]
 static func outlook(a,tiles):
 	var doing=describe(a,tiles) if a.hp>0 else "Fim da vida"
@@ -132,7 +133,7 @@ static func busy(a):
 	if int(a.get("wait",0))>0:return true
 	for prefix in ["Buscando","Indo","Levando","Explorando","Voltando","Fugindo","Rastreando","Visitando","Procurando","Avaliando","Observando","Saindo"]:
 		if act.begins_with(prefix):return false
-	return act=="Coletando" or act.begins_with("Construindo") or act.begins_with("Fabricando") or act.begins_with("Forjando") or act.begins_with("Montando") or act.begins_with("Acendendo") or act.begins_with("Caçando") or act in ["Desdobrando tora","Talhando cabos","Instalando assoalho","Erguendo abrigo","Extraindo minério","Lascando pedras","Encaixando lâmina","Testando amarras","Plantando sementes","Preparando caça","Costurando couro","Fundindo minério","Fazendo agulha de osso","Definindo preço","Abastecendo loja","Atendendo na loja","Negociando tábuas"]
+	return act=="Coletando" or act.begins_with("Construindo") or act.begins_with("Fabricando") or act.begins_with("Forjando") or act.begins_with("Montando") or act.begins_with("Acendendo") or act.begins_with("Caçando") or act in ["Desdobrando tora","Talhando cabos","Instalando assoalho","Erguendo abrigo","Extraindo minério","Lascando pedras","Encaixando lâmina","Testando amarras","Plantando sementes","Preparando caça","Costurando couro","Fundindo minério","Fazendo agulha de osso","Definindo preço","Abastecendo loja","Atendendo na loja","Negociando tábuas","Cunhando moedas"]
 
 static func person(c,p,i,moving):
 	var tex=c.Custom.avatar(c,c.data.people[i][1],c.data.people[i][4])
@@ -194,7 +195,7 @@ static func perform(c,a,base,act,lift,t):
 	elif act=="Extraindo minério" or act=="Lascando pedras":
 		pick_swing(c,base,lift)
 		if strike:sparks(c,base+Vector2(14,-6),t)
-	elif act.begins_with("Forjando") or act=="Encaixando lâmina":
+	elif act.begins_with("Forjando") or act=="Encaixando lâmina" or act=="Cunhando moedas":
 		hammer(c,base,lift)
 		if strike:sparks(c,base+Vector2(12,-8),t)
 	elif act in ["Bebendo água","Bebendo água da caverna","Lavando-se"]:

@@ -136,6 +136,7 @@ pub fn motive(a: &Person) -> String {
         "Forjando picareta de metal" | "Levando metal à fornalha" => {
             "Forja a picareta com o martelo".into()
         }
+        "Cunhando moedas" => "Cunha moedas com metal, martelo e fornalha acesa".into(),
         "Instalando assoalho" | "Levando tábuas ao abrigo" => {
             "Coloca o assoalho para descansar mais rápido".into()
         }

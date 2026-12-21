@@ -1,4 +1,4 @@
-use super::grant_purse;
+use super::settle_purse;
 use super::*;
 
 pub const WALL: u8 = 14;
@@ -92,7 +92,7 @@ impl Land {
             self.animal_kinds.push(species(i, self.tick, self.seed));
         }
         for person in &mut self.people {
-            grant_purse(person);
+            settle_purse(person);
             person.energy = person.energy.max(0);
             if person.pos < 4096 && blocked(self.tiles[person.pos]) {
                 person.pos = MOUTH_POS;

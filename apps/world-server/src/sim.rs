@@ -1,7 +1,7 @@
 pub(crate) mod atlas;
 mod cave;
 mod economy;
-use economy::{grant_purse, trade};
+use economy::{settle_purse, trade};
 mod actions;
 mod cognition;
 mod conversation;
@@ -89,6 +89,10 @@ pub struct Person {
     pub coins: u32,
     #[serde(default)]
     pub purse: bool,
+    #[serde(default)]
+    pub purse_settled: bool,
+    #[serde(default)]
+    pub minted: u32,
     #[serde(default)]
     pub cave_seen: bool,
     #[serde(default)]
@@ -180,7 +184,7 @@ impl Land {
             ..Default::default()
         };
         a.life.born(name, self.tick);
-        economy::grant_purse(&mut a);
+        economy::settle_purse(&mut a);
         a.note(self.tick, "Cheguei ao vale.");
         self.people.push(a)
     }
@@ -561,7 +565,7 @@ impl Person {
             && self.has("Picareta")
             && self.craft_work(t, m)
         {
-            return;
+            // craft_work already chose the next action.
         } else if t < self.until && self.focus == "explorar" {
             self.explore(m, t)
         } else if t < self.until && self.focus == "caverna" {

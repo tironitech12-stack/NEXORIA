@@ -1,14 +1,30 @@
 use super::*;
 
-pub const STARTING_COINS: u32 = 12;
 pub const BOARD_BASE: i32 = 2;
+pub const COINS_PER_METAL: u32 = 4;
+const OLD_FREE_PURSE: u32 = 12;
 
-pub(super) fn grant_purse(a: &mut Person) {
-    if a.purse {
-        return;
+pub(super) fn settle_purse(a: &mut Person) {
+    if a.purse
+        && !a.purse_settled
+        && a.minted == 0
+        && a.business.sales == 0
+        && a.business.purchases == 0
+    {
+        a.coins = a.coins.saturating_sub(OLD_FREE_PURSE);
     }
-    a.coins = a.coins.max(STARTING_COINS);
     a.purse = true;
+    a.purse_settled = true;
+}
+
+pub(super) fn spare_metal(a: &Person) -> u32 {
+    let metal = a.goods.get("Metal").copied().unwrap_or(0);
+    let reserved = u32::from(a.has("Martelo") && a.has("Picareta") && !a.has("Picareta de metal"));
+    metal.saturating_sub(reserved)
+}
+
+pub(super) fn wants_coins(a: &Person) -> bool {
+    a.has("Martelo") && a.furnace.is_some() && spare_metal(a) >= 1 && a.coins < 8
 }
 
 pub(super) fn willing_to_pay(a: &Person, price: u8) -> bool {
@@ -117,22 +133,26 @@ pub(super) fn notice_shops(w: &mut Land) {
 
 impl Person {
     pub fn reply_money(&self) -> String {
-        format!(
-            "Meu saldo é {} moedas. {}",
-            self.coins,
-            if self.stage() >= 5 {
-                self.reply_shop()
-            } else {
-                "Ainda não vendo na loja, então o dinheiro fica guardado para quando houver comércio.".into()
-            }
-        )
+        let origin = if self.minted > 0 {
+            format!(
+                "Cunhei {} moedas na fornalha, com martelo e metal.",
+                self.minted
+            )
+        } else if self.coins > 0 {
+            "Essas moedas entraram por venda.".into()
+        } else if !self.has("Martelo") || self.furnace.is_none() {
+            "Ainda não cunhei. Preciso de fornalha, martelo e metal: 1 metal vira 4 moedas.".into()
+        } else {
+            "Ainda não cunhei. Com a fornalha acesa, 1 metal vira 4 moedas.".into()
+        };
+        format!("Meu saldo é {} moedas. {origin}", self.coins)
     }
 
     pub fn reply_price(&self) -> String {
         if self.stage() < 5 {
             return format!(
-                "Ainda não coloquei tábua à venda. Preciso da loja para pensar num preço. Meu saldo é {} moedas.",
-                self.coins
+                "Ainda não coloquei tábua à venda. Preciso da loja para pensar num preço. {}",
+                self.reply_money()
             );
         }
         if self.business.price == 0 || self.business.reprice {
@@ -226,6 +246,7 @@ mod tests {
         let mut buyer = Person {
             coins: 5,
             purse: true,
+            minted: 4,
             hunger: 10,
             ..Default::default()
         };
@@ -233,5 +254,35 @@ mod tests {
         assert!(!willing_to_pay(&buyer, 4));
         buyer.coins = 12;
         assert!(willing_to_pay(&buyer, 3));
+    }
+
+    #[test]
+    fn new_person_starts_without_coins() {
+        let mut w = Land::new(518, false);
+        w.add("Lia", 0, 0);
+        assert_eq!(w.people[0].coins, 0);
+        assert!(w.people[0].purse_settled);
+    }
+
+    #[test]
+    fn old_free_purse_is_removed_until_metal_is_minted() {
+        let mut a = Person {
+            coins: 12,
+            purse: true,
+            ..Default::default()
+        };
+        settle_purse(&mut a);
+        assert_eq!(a.coins, 0);
+        a.coins = 4;
+        settle_purse(&mut a);
+        assert_eq!(a.coins, 4);
+        let mut minted = Person {
+            coins: 4,
+            purse: true,
+            minted: 4,
+            ..Default::default()
+        };
+        settle_purse(&mut minted);
+        assert_eq!(minted.coins, 4);
     }
 }
