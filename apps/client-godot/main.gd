@@ -342,14 +342,14 @@ func _draw():
 	for i in data.animals.size():
 		if data.animals[i]==40960:continue
 		var p=positions.get(data.people.size()+i,point(data.animals[i]))
-		p.y-=abs(sin(elapsed*8+i))*1.4
+		if p.distance_to(point(data.animals[i]))>1:p.y-=abs(sin(elapsed*8+i))*1.4
 		var n=animal_name(i)
 		objects.append([p.y,p,n,1.05 if n=="animal1" else (0.95 if n=="animal2" else 0.82)])
 	for i in data.people.size():
 		if not data.people[i][2] or underground(int(data.people[i][0])):continue
 		var p=positions.get(i,point(data.people[i][0]))
 		var moving=p.distance_to(point(data.people[i][0]))>1
-		p.y-=abs(sin(elapsed*12))*2 if moving else sin(elapsed*3)*0.45
+		p.y-=abs(sin(elapsed*12))*2 if moving else 0.0
 		objects.append([p.y,p,"person"+str(int(data.people[i][1])),1.0,i,moving])
 	objects.sort_custom(func(a,b):return a[0]<b[0])
 	for o in objects:
@@ -1065,7 +1065,6 @@ func draw_labor():
 	draw_set_transform(origin,0,Vector2(zoom,zoom))
 	var i=int(data.id)
 	var p=positions.get(i,point(int(a.pos)))
-	p.y-=sin(elapsed*3)*0.45
 	FX.person(self,p,i,false)
 
 func draw_action():
