@@ -1,5 +1,54 @@
 use super::*;
 use serde_json::Value;
+pub struct Collective {
+    model: String,
+    cursor: usize,
+    next: Instant,
+    pending: Option<mpsc::Receiver<(Value,Value)>>,
+    pub status: String,
+}
+impl Collective {
+    pub fn new(db:&Connection)->Self {
+        let model=std::env::var("NEXORIA_WORLD_MODEL").unwrap_or_default();
+        db.execute_batch("CREATE TABLE IF NOT EXISTS world_round(id INTEGER PRIMARY KEY, sent INTEGER, cursor INTEGER)").unwrap();
+        let cursor=db.query_row("SELECT cursor FROM world_round WHERE id=1",[],|r|r.get(0)).optional().unwrap().unwrap_or(0);
+        Self{model,cursor,next:Instant::now(),pending:None,status:"IA local".into()}
+    }
+    pub fn update(&mut self,w:&mut Land,db:&Connection)->bool{
+        if self.model.is_empty() || std::env::var_os("OPENAI_API_KEY").is_none(){return false}
+        if let Some(rx)=&self.pending {
+            match rx.try_recv() {
+                Ok((task,result))=>{
+                    self.pending=None;
+                    let n=w.enact(&task,&result);
+                    self.status=if n>0 {format!("{} · {n} decisões no último grupo",self.model)}
+                        else {format!("IA local · HTTP {} · 0 decisões",result["http"])};
+                    println!("Rodízio: {} · cursor {} · vivos {}",self.status,self.cursor,w.people.iter().filter(|a|a.hp>0).count());
+                    return n>0
+                },
+                Err(mpsc::TryRecvError::Empty)=>return false,
+                Err(_)=>{self.pending=None; self.status="IA local · falha na consulta".into();}
+            }
+        }
+        if Instant::now()<self.next{return false}
+        self.next=Instant::now()+Duration::from_secs(2);
+        let mut cursor=self.cursor;
+        let group=w.round(&mut cursor);
+        if group.is_empty(){return false}
+        if !matches!(db.execute("INSERT INTO world_round VALUES(1,unixepoch(),?1) ON CONFLICT(id) DO UPDATE SET sent=excluded.sent,cursor=excluded.cursor WHERE excluded.sent>=world_round.sent+60",[cursor]),Ok(1)){return false}
+        self.cursor=cursor;
+        self.next=Instant::now()+Duration::from_secs(60);
+        let task=json!({"model":self.model,"grupo":group});
+        let (tx,rx)=mpsc::sync_channel(1);
+        self.pending=Some(rx);
+        self.status=format!("{} · consultando o grupo",self.model);
+        thread::spawn(move||{
+            let result=call(&task,None).unwrap_or(Value::Null);
+            let _=tx.send((task,result));
+        });
+        false
+    }
+}
 use std::{
     io::Write,
     process::{Command, Stdio},
@@ -396,6 +445,7 @@ impl Advisor {
                 }
             }
         }
+        if std::env::var_os("NEXORIA_WORLD_MODEL").is_some() { return; }
         let Some(owner) = id else { return };
         let model = w.people[owner].model.clone();
         if model.is_empty() || !self.models.contains(&model) { return; }
@@ -517,6 +567,12 @@ fn ollama_up() -> bool {
         std::time::Duration::from_millis(200),
     )
     .is_ok()
+}
+pub fn public_models() -> Vec<String> {
+    let models = call(&json!({"preview":true}), None).unwrap_or_default();
+    ["gpt-4.1-mini", "gpt-4.1", "gpt-4.1-nano", "gpt-4o-mini", "gpt-4o", "gpt-5-mini", "gpt-5", "gpt-6-luna"]
+        .into_iter().filter(|id| models.as_array().is_some_and(|list| list.iter().any(|v| v.as_str() == Some(*id))))
+        .map(String::from).collect()
 }
 fn call(task: &Value, token: Option<&str>) -> Option<Value> {
     let mut cmd = Command::new(if cfg!(windows) { "python" } else { "python3" });

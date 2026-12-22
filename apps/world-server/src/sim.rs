@@ -1,4 +1,7 @@
 mod discovery;
+mod settlers;
+mod dialogue;
+mod visits;
 mod geography;
 // Keep the original strip first so all saved tile and sector IDs remain valid.
 const STRIP: usize = 64 * 640;
@@ -82,7 +85,7 @@ pub struct Person {
     pub prey: Option<usize>,
     #[serde(default)]
     pub recent: VecDeque<usize>,
-    #[serde(default)]
+    #[serde(default, with="visits")]
     pub visits: Vec<u16>,
     #[serde(default)]
     visit_at: Option<usize>,
@@ -305,6 +308,7 @@ impl Land {
         for i in born {
             self.animal_kinds[i] = cave::species(i, t, self.seed);
         }
+        self.end_distant_talks();
         self.guide_seeks();
         self.sync_social();
         self.keep_pacts();
@@ -388,7 +392,7 @@ impl Land {
             let pos = a.pos;
             for b in before
                 .iter_mut()
-                .filter(|b| b.hp > 0 && distance(pos, b.pos) <= 2)
+                .filter(|b| b.hp > 0 && dialogue::audible(&self.tiles,pos,b.pos))
             {
                 if !a.ties.contains_key(&b.name) {
                     a.note(t, &format!("Conheci {}.", b.name));
@@ -400,7 +404,7 @@ impl Land {
                 cognition::contact(b, a, t);
                 let busy = (a.focus == "conversa" && t < a.until && a.hail != b.name)
                     || (b.focus == "conversa" && t < b.until && b.hail != a.name);
-                if !busy {
+                if !busy && a.life.dialogue.is_none() && b.life.dialogue.is_none() && std::env::var_os("NEXORIA_WORLD_MODEL").is_none() {
                     cognition::greet(a, b, t);
                 }
                 if t.is_multiple_of(3) {
@@ -411,6 +415,7 @@ impl Land {
                 projects::sale(b, a, t);
             }
         }
+        self.end_distant_talks();
         self.finish_hails();
         self.family_life();
         self.settlement();
@@ -615,6 +620,9 @@ impl Land {
                     "cell": atlas::pos_name(a.pos),
                     "alive": a.hp > 0,
                     "action": a.action,
+                    "ambition": if a.player || a.life.intrigue { "" } else { &a.life.ambition },
+                    "dialogue": if a.player { "" } else { &a.life.last_line },
+                    "ally": a.life.pact.as_ref().map(|p|p.with.as_str()).unwrap_or(""),
                     "sex": a.sex,
                     "player": a.player,
                     "lead": a.lead,
@@ -636,9 +644,10 @@ impl Land {
         self.people
             .iter()
             .enumerate()
-            .filter(|(j, other)| *j != i && other.hp > 0)
+            .filter(|(j, other)| *j != i && other.hp > 0 && (distance(me.pos,other.pos)<=sight || me.ties.contains_key(&other.name)))
             .map(|(_, other)| {
                 let dist = distance(me.pos, other.pos);
+                if dist>sight {return serde_json::json!({"nome":other.name,"conhecido":true,"avistado":false,"perto":false,"encontros":me.ties.get(&other.name)});}
                 serde_json::json!({
                     "nome": other.name,
                     "setor": atlas::pos_name(other.pos),
@@ -903,6 +912,8 @@ impl Person {
                     },
                 )
             }
+        } else if self.life.dialogue.is_some() && self.hunger<50 {
+            self.action="Conversando pessoalmente".into();
         } else if !self.hail.is_empty() && self.focus == "conversa" && t < self.until {
             self.action = format!("Conversando com {}", self.hail);
         } else if !self.lead.is_empty() && self.guide_ready() {

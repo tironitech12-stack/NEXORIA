@@ -96,6 +96,7 @@ fn recipe(item: &str) -> Option<&'static Recipe> {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Village {
+    pub(super) settled: bool,
     era: usize,
     stock: BTreeMap<String, u32>,
     learned: BTreeSet<String>,

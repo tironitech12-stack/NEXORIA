@@ -22,7 +22,7 @@ const VOCATIONS: [&str;8] = [
     "Gosto de construir, fabricar ferramentas e aprender metalurgia com parceiros.",
     "Quero caçar e proteger meus amigos. Sou reservado e desconfio de estranhos.",
 ];
-const VALE_CAP: usize = 24;
+const VALE_CAP: usize = crate::MAX_PEOPLE;
 const LEAD_TRUST: u8 = 8;
 
 pub fn sex_from_name(name: &str) -> u8 {
@@ -110,7 +110,7 @@ impl Land {
         if !player.player || player.hp <= 0 {
             return Err("Chamado indisponível.");
         }
-        if distance(player.pos, target.pos) > 2 {
+        if !self.can_hear(i,who) {
             let dest = target.pos;
             let name = target.name.clone();
             let a = &mut self.people[i];
@@ -141,7 +141,7 @@ impl Land {
         let Some(who) = who else {
             return Err("Aproxime-se e chame alguém para conversar.");
         };
-        if distance(self.people[i].pos, self.people[who].pos) > 2 {
+        if !self.can_hear(i,who) {
             return Err("Chegue mais perto para conversar.");
         }
         if self.people[i].hail != self.people[who].name {
@@ -200,6 +200,8 @@ impl Land {
             .map(|(j, _)| j)
     }
     fn attend(&mut self, i: usize, who: usize) {
+        self.people[i].life.dialogue=None;
+        self.people[who].life.dialogue=None;
         let player_name = self.people[i].name.clone();
         let npc_name = self.people[who].name.clone();
         let tick = self.tick;
@@ -384,7 +386,7 @@ impl Land {
                 self.people[i].hail_who = None;
                 continue;
             }
-            if distance(self.people[i].pos, self.people[who].pos) <= 2 {
+            if self.can_hear(i,who) {
                 self.attend(i, who);
             } else {
                 self.people[i].walk = Some(self.people[who].pos);

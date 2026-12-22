@@ -10,6 +10,7 @@ var selected:=""
 var catalog=[]
 var previous_status:=""
 var hosted=false
+var preview=[]
 var request_deadline:=0
 
 func local_connection():
@@ -59,10 +60,10 @@ func open(c,in_world):
 		secret.max_length=512
 		secret.placeholder_text="Código privado do servidor" if hosted else "Chave da API OpenAI, se for usar GPT"
 		add(secret,24,48,507,40)
-		button("Consultar modelos",542,48,175,connect_key)
+		button("Desbloquear" if hosted else "Consultar modelos",542,48,175,connect_key)
 		secret.text_submitted.connect(func(_s):connect_key())
 	add(note,24,93,691,27)
-	search.placeholder_text="Buscar por nome, por exemplo llama ou GPT"
+	search.placeholder_text="Buscar modelo GPT" if hosted else "Buscar por nome, por exemplo llama ou GPT"
 	search.text_changed.connect(func(_s):fill())
 	add(search,24,126,692,38)
 	add(items,24,170,692,144)
@@ -72,8 +73,8 @@ func open(c,in_world):
 	editor.placeholder_text="Ex.: Sou cauteloso, gosto de explorar e prefiro não caçar."
 	editor.text=c.data.me.get("prompt","") if playing else c.personality
 	add(editor,24,353,692,107)
-	text_label("Ollama no computador não gera cobrança. GPT online pode gerar custos.",24,468)
-	text_label("O modelo atende o vale. Decisões em rodízio, até uma por minuto, além das conversas.",24,495)
+	text_label("O código libera o uso pago. Nunca informe uma chave de API." if hosted else "Ollama no computador não gera cobrança. GPT online pode gerar custos.",24,468)
+	text_label("O modelo pessoal atende suas conversas. O vale usa um modelo separado." if hosted else "O modelo atende o vale. Decisões em rodízio e conversas.",24,495)
 	button("Cancelar",24,547,130,queue_free)
 	button("Aplicar",542,547,175,apply_selection)
 	selected=c.data.me.model if playing else c.model
@@ -86,7 +87,7 @@ func connect_key():
 	var value=secret.text.strip_edges()
 	secret.clear()
 	if value.length()<12 or " " in value:
-		note.text="Confira a chave e tente novamente."
+		note.text="Informe o código privado do servidor." if hosted else "Confira a chave e tente novamente."
 		return
 	if not game.ready_ws:
 		note.text="Aguarde a conexão com o servidor do jogo."
@@ -101,19 +102,26 @@ func connect_key():
 func fill():
 	items.clear()
 	var options=[""]
+	if hosted and catalog.is_empty():options.append_array(preview)
 	if "gpt-6-luna" in catalog:options.append("gpt-6-luna")
 	for model_id in catalog:
 		if model_id!="gpt-6-luna":options.append(model_id)
 	for id in options:
 		if id!="" and not search.text.strip_edges().is_empty() and not id.to_lower().contains(search.text.strip_edges().to_lower()):continue
 		var i=items.add_item("IA local" if id=="" else id)
+		if id!="" and not catalog.has(id):
+			items.set_item_text(i,id+"   ·   requer código")
+			items.set_item_disabled(i,true)
 		items.set_item_metadata(i,id)
 		if id==selected:items.select(i)
 
 func refresh():
+	preview=game.data.get("model_preview",[])
 	catalog=game.data.get("models",[])
 	previous_status=game.data.get("ai_status","")
-	if not local_connection() and not hosted and catalog.is_empty():
+	if hosted and catalog.is_empty():
+		note.text=previous_status if previous_status!="" else "Digite o código para liberar os modelos pessoais."
+	elif not local_connection() and not hosted and catalog.is_empty():
 		note.text="IA local disponível nesta sessão."
 	else:
 		note.text=("%d modelos   ·   "%catalog.size()+previous_status) if catalog.size() else (previous_status if previous_status!="" else "Instale o Ollama para IA grátis no computador, ou conecte uma conta paga.")
@@ -127,7 +135,7 @@ func _process(_delta):
 		request_deadline=0
 		if catalog.is_empty() and game.data.get("ai_status","")=="":
 			note.text="Servidor ocupado. Tente novamente."
-	if game!=null and (previous_status!=game.data.get("ai_status","") or catalog!=game.data.get("models",[])):
+	if game!=null and (previous_status!=game.data.get("ai_status","") or preview!=game.data.get("model_preview",[]) or catalog!=game.data.get("models",[])):
 		refresh()
 
 func apply_selection():
@@ -135,7 +143,7 @@ func apply_selection():
 		note.text="Reduza o prompt para 1.500 caracteres."
 		return
 	if selected!="" and not catalog.has(selected):
-		note.text="Conecte a conta ou selecione IA local."
+		note.text="Desbloqueie o modelo com o código privado." if hosted else "Conecte a conta ou selecione IA local."
 		return
 	if playing:
 		game.send({"op":"Personality","prompt":editor.text})

@@ -1043,6 +1043,7 @@ fn remark(a: &Person, b: &Person) -> String {
     }
 }
 fn share_if_hungry(a: &mut Person, b: &mut Person, t: usize) {
+    if b.life.intrigue && b.bag[0] <= 4 { return; }
     if a.hunger > 50 && a.bag[0] == 0 && b.bag[0] > 1 {
         b.bag[0] -= 1;
         a.bag[0] += 1;

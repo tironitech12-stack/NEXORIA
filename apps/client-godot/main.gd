@@ -352,7 +352,7 @@ func _draw():
 		if k==22:
 			var corner=p-Vector2(12,12)
 			draw_texture(art["work_piso de ponte"],corner)
-			var row=i%STRIP_SIZE/64
+			var row=floori(p.y/24)
 			if row==0 or data.tiles[i-64]!=22:draw_texture(art["work_borda norte"],corner)
 			if row==639 or data.tiles[i+64]!=22:draw_texture(art["work_borda sul"],corner)
 			continue
@@ -584,7 +584,8 @@ func refresh():
 			if a.get("tastes",[]).size():text+="\nGostos   ·   "+", ".join(a.tastes)
 			text+="\n\n"+Life.describe(a)+"\n"
 			for i in 6:text+="\n"+Custom.FIELDS[i]+"   ·   "+Custom.LEVELS[i][int(a.traits[i])]
-			text+="\n\n"+(data.get("ai_status","IA local") if a.model!="" else "IA local")
+			text+="\n\n"+data.get("world_ai","IA local")
+			if a.model!="":text+="\n"+data.get("ai_status","")
 			if a.model!="":text+="\nModelo escolhido · "+a.model
 			if a.get("prompt","")!="":text+="\n\nPersonalidade\n"+a.prompt
 			if a.get("parents",[]).size()>=2:
@@ -639,6 +640,7 @@ func relations_text(a):
 		lines.append("Ainda não encontrou outra pessoa de perto.")
 		lines.append("")
 	lines.append("Habitantes e setores")
+	lines.append(data.get("world_ai","IA local"))
 	var folk=data.get("folk",[])
 	if folk.is_empty():
 		lines.append("Ninguém mais no vale agora.")
@@ -654,6 +656,11 @@ func relations_text(a):
 		if not person.get("adult",true):extra+="  ·  %d anos"%int(person.get("age",0))
 		if person.get("expecting",false):extra+="  ·  esperando bebê"
 		lines.append("%s  ·  setor %s%s"%[person.name,person.get("cell","?"),extra])
+		if not person.get("player",false):
+			lines.append("   "+str(person.get("action","")))
+			if person.get("ambition","")!="":lines.append("   Objetivo · "+person.ambition)
+			if person.get("ally","")!="":lines.append("   Aliança · "+person.ally)
+			if person.get("dialogue","")!="":lines.append("   "+person.dialogue)
 	lines.append("")
 	lines.append("Clique no mapa para andar. Clique numa pessoa para chamar e conversar. Se ela confiar, peça: Siga-me.")
 	return "\n".join(lines)
@@ -682,7 +689,7 @@ func draw_deposit(id,p):
 
 func draw_land(i,k,p):
 	var rect=Rect2(p-Vector2(12,12),Vector2(24,24))
-	var row=i%STRIP_SIZE/64
+	var row=floori(p.y/24)
 	var col=tile_x(i)
 	var n=(i*73 ^ (i>>3))%17
 	if k==1 or k==23:

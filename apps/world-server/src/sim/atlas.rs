@@ -8,16 +8,30 @@ pub const SPAN: usize = 8;
 #[derive(Clone, Copy, Default, Serialize, Deserialize, Debug)]
 #[serde(default)]
 pub struct Cell {
+    #[serde(skip_serializing_if = "empty")]
     pub visits: u16,
+    #[serde(skip_serializing_if = "empty")]
     pub seen: bool,
+    #[serde(skip_serializing_if = "empty")]
     pub fruit: u8,
+    #[serde(skip_serializing_if = "empty")]
     pub wood: u8,
+    #[serde(skip_serializing_if = "empty")]
     pub stone: u8,
+    #[serde(skip_serializing_if = "empty")]
     pub fiber: u8,
+    #[serde(skip_serializing_if = "empty")]
     pub water: u8,
+    #[serde(skip_serializing_if = "empty")]
     pub homes: u8,
+    #[serde(skip_serializing_if = "empty")]
     pub cave: u8,
+    #[serde(skip_serializing_if = "empty")]
     pub last: usize,
+}
+
+fn empty<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
 }
 
 pub fn cell_id(p: usize) -> usize {
@@ -45,7 +59,12 @@ pub fn parse_cell(s: &str) -> Option<usize> {
     let bytes = s.as_bytes();
     for i in 0..bytes.len().saturating_sub(1) {
         let col = bytes[i];
-        let row = bytes[i+1..].iter().take_while(|b| b.is_ascii_digit()).fold(0usize, |v,b| v.saturating_mul(10).saturating_add((b-b'0') as usize));
+        let row = bytes[i + 1..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .fold(0usize, |v, b| {
+                v.saturating_mul(10).saturating_add((b - b'0') as usize)
+            });
         if (b'a'..=b'h').contains(&col) && (1..=ROWS).contains(&row) {
             let strip = match &bytes[..i] {
                 [.., b'l', b'l'] => 2,
@@ -93,27 +112,37 @@ pub fn summary(cell: &Cell) -> String {
 impl Person {
     pub(super) fn ensure_atlas(&mut self) {
         if self.atlas.len() != CELLS {
-
             self.atlas.resize(CELLS, Cell::default());
         }
     }
     pub(super) fn survey(&mut self, t: usize, m: &[u8]) {
         self.ensure_atlas();
         let mut counts = vec![Cell::default(); CELLS];
-        for (p, &tile) in m.iter().enumerate().take(crate::sim::AREA) {
-            let id = cell_id(p);
-            match tile {
-                1 => counts[id].water = counts[id].water.saturating_add(1),
-                2 | 8 => counts[id].fruit = counts[id].fruit.saturating_add(1),
-                3 => counts[id].wood = counts[id].wood.saturating_add(1),
-                4 => counts[id].stone = counts[id].stone.saturating_add(1),
-                5 => counts[id].fiber = counts[id].fiber.saturating_add(1),
-                6 | 9..=13 => counts[id].homes = counts[id].homes.saturating_add(1),
-                16 => counts[id].cave = counts[id].cave.saturating_add(1),
-                _ => {}
+        let mut known_cells = [false; CELLS];
+        for &p in self.life.observed.keys().filter(|&&p| p < crate::sim::AREA) {
+            known_cells[cell_id(p)] = true;
+        }
+        known_cells[cell_id(self.pos)] = true;
+        for id in 0..CELLS {
+            if !known_cells[id] && !self.atlas[id].seen {
+                continue;
+            }
+            let corner = cell_spot(id) - 4 * 64 - 4;
+            for offset in 0..64 {
+                let p = corner + offset / 8 * 64 + offset % 8;
+                let Some(&tile) = m.get(p) else { continue };
+                match tile {
+                    1 => counts[id].water = counts[id].water.saturating_add(1),
+                    2 | 8 => counts[id].fruit = counts[id].fruit.saturating_add(1),
+                    3 => counts[id].wood = counts[id].wood.saturating_add(1),
+                    4 => counts[id].stone = counts[id].stone.saturating_add(1),
+                    5 => counts[id].fiber = counts[id].fiber.saturating_add(1),
+                    6 | 9..=13 => counts[id].homes = counts[id].homes.saturating_add(1),
+                    16 => counts[id].cave = counts[id].cave.saturating_add(1),
+                    _ => {}
+                }
             }
         }
-        let mut known_cells = [false; CELLS];
         for (&p, &tile) in &self.life.observed {
             if p >= crate::sim::AREA {
                 continue;

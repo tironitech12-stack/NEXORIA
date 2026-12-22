@@ -18,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 const LOCAL_ROOM: &str = "LOCAL";
-const MAX_PEOPLE: usize = 24;
+const MAX_PEOPLE: usize = 96;
 #[derive(Deserialize)]
 #[serde(tag = "op", deny_unknown_fields)]
 enum Request {
@@ -636,6 +636,13 @@ fn main() {
         .into_iter()
         .map(|(code, room)| (code, live_room(room)))
         .collect();
+    let mut collective = advisor::Collective::new(&db);
+    if env_flag("NEXORIA_SETTLERS") {
+        let local = rooms.get_mut(LOCAL_ROOM).unwrap();
+        let mut land = local.world.resource_mut::<Land>();
+        land.prepare_play(&local.accounts);
+        land.settle_fifty();
+    }
     let mut demo_world = {
         let mut world = World::new();
         world.insert_resource(demo.unwrap_or_else(|| Land::new(519, true)));
@@ -673,6 +680,14 @@ fn main() {
             && !s.starts_with("sk-")
             && std::env::var("OPENAI_API_KEY").is_ok_and(|k| !k.trim().is_empty() && k != *s)
     });
+    // Only publish standard chat IDs, never an individual session's catalog.
+    let preview = std::sync::Arc::new(std::sync::OnceLock::<Vec<String>>::new());
+    if access.is_some() {
+        let public = preview.clone();
+        thread::spawn(move || {
+            let _ = public.set(advisor::public_models());
+        });
+    }
     let mut advisors = vec![(advisor::Advisor::new(), None::<Instant>)];
     let mut blocked = false;
     let mut retry = Instant::now();
@@ -690,6 +705,7 @@ fn main() {
             dirty = true;
         }
         if !blocked && let Some(local) = rooms.get_mut(LOCAL_ROOM) {
+            dirty |= collective.update(&mut local.world.resource_mut::<Land>(), &db);
             for (advisor, seen) in advisors.iter_mut() {
                 if advisor.discovering_local() || seen.is_some_and(|time| time.elapsed() < Duration::from_secs(2)) {
                     advisor.update(&mut local.world.resource_mut::<Land>(), &local.accounts);
@@ -820,11 +836,15 @@ fn main() {
                 advisor.chat_to(&land, i, &text, direct);
             }
             packet["ai_unlock"] = json!(access.is_some());
+            if !allowed && access.is_some() {
+                packet["model_preview"] = json!(preview.get().map(Vec::as_slice).unwrap_or_default());
+            }
             if connecting && !allowed {
                 packet["ai_denied"] = json!(true);
                 packet["error"] =
                     json!("OpenAI indisponível. Confira o código e as sessões disponíveis.");
             }
+            packet["world_ai"] = json!(collective.status);
             if allowed || advisor.shared() {
                 packet["chat_pending"] = json!(advisor.pending());
                 packet["models"] = json!(advisor.models);

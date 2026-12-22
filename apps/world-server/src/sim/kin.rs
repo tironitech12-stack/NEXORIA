@@ -1,6 +1,6 @@
 use super::*;
 
-const VALE_CAP: usize = 24;
+const VALE_CAP: usize = crate::MAX_PEOPLE;
 const ROMANCE_NEED: u16 = 6;
 const PREGNANCY: usize = 160;
 const STAGE_AT: [usize; 4] = [40, 110, 230, 400];

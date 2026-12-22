@@ -38,6 +38,11 @@ pub struct Pact {
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Life {
+    pub dialogue: Option<super::dialogue::Dialogue>,
+    pub last_line: String,
+    pub intrigue: bool,
+    pub ambition: String,
+    pub betrayed: Option<String>,
     pub outcomes: BTreeMap<String, (i8, usize)>,
     pub trial: Option<(String, usize, u64, u16)>,
     pub pact: Option<Pact>,

@@ -6,6 +6,8 @@ swap_size_mb = 512
   dockerfile = "Dockerfile"
 
 [env]
+  NEXORIA_SETTLERS = "1"
+  NEXORIA_WORLD_MODEL = "gpt-4.1-mini"
   NEXORIA_BIND = "0.0.0.0"
   NEXORIA_PUBLIC = "1"
   NEXORIA_WEB = "/app/web"
