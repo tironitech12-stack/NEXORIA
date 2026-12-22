@@ -297,13 +297,17 @@ impl Person {
                 effect.as_deref().unwrap_or("apenas visual")
             ),
         );
-        if matches!(conversation::fold(&idea.name).as_str(),"fazenda"|"horta"|"pomar")
-            && self.life.plot.is_none()
-            && let Some(q)=adjacent(self.pos).find(|&q|m[q]==0 && !projects::tile_taken(m,&self.claims,q)) {
-            self.life.plot=Some(q);
-            self.life.garden=Some(t+260);
-            m[q]=7;
-            self.note(t,"Plantei a primeira safra perto da obra.");
+        if matches!(
+            conversation::fold(&idea.name).as_str(),
+            "fazenda" | "horta" | "pomar"
+        ) && self.life.plot.is_none()
+            && let Some(q) =
+                adjacent(self.pos).find(|&q| m[q] == 0 && !projects::tile_taken(m, &self.claims, q))
+        {
+            self.life.plot = Some(q);
+            self.life.garden = Some(t + 260);
+            m[q] = 7;
+            self.note(t, "Plantei a primeira safra perto da obra.");
         }
         self.business.creations.push(Creation {
             pos: self.pos,

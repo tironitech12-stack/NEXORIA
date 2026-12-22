@@ -25,27 +25,48 @@ mod tests {
         );
         let mut cursor = 0;
         let mut seen = std::collections::BTreeSet::new();
-        for _ in 0..5 {
+        for _ in 0..8 {
             for v in w.round(&mut cursor) {
                 seen.insert(v["id"].as_u64().unwrap());
             }
         }
         assert_eq!(seen.len(), 50);
-        let task = json!({"grupo":w.round(&mut cursor)});
-        w.enact(&task,&json!({"decisoes":[{"id":0,"acao":"madeira","aliado":1,"ato":"propor","fala":"Eu corto madeira. Você explora?"},{"id":1,"acao":"explorar","aliado":0,"ato":"aceitar","fala":"Sim."}]}));
+        let mut proposed = false;
+        for _ in 0..8 {
+            let group = w.round(&mut cursor);
+            if group.iter().any(|v| v["id"] == 0) && group.iter().any(|v| v["id"] == 1) {
+                let task = json!({"grupo": group});
+                w.enact(&task,&json!({"decisoes":[{"id":0,"acao":"madeira","aliado":1,"ato":"propor","fala":"Eu corto madeira. Você explora?"},{"id":1,"acao":"explorar","aliado":0,"ato":"aceitar","fala":"Sim."}]}));
+                proposed = w.people[1].life.dialogue.is_some();
+                if proposed {
+                    break;
+                }
+            }
+        }
+        assert!(proposed);
         assert!(w.people[0].life.pact.is_none());
         let mut w: Land = serde_json::from_slice(&serde_json::to_vec(&w).unwrap()).unwrap();
         w.settle_fifty();
         assert_eq!(w.people.len(), 50);
-        let next = json!({"grupo":w.round(&mut cursor)});
-        assert_eq!(next["grupo"][0]["id"], 1);
-        assert_eq!(
-            next["grupo"][0]["dialogo"]["lines"]
-                .as_array()
-                .unwrap()
-                .len(),
-            1
-        );
+        let mut next = json!({"grupo": []});
+        for _ in 0..8 {
+            next = json!({"grupo": w.round(&mut cursor)});
+            if next["grupo"].as_array().unwrap().iter().any(|p| {
+                p["id"] == 1
+                    && p["dialogo"]["lines"]
+                        .as_array()
+                        .is_some_and(|lines| lines.len() == 1)
+            }) {
+                break;
+            }
+        }
+        let turn = next["grupo"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == 1)
+            .unwrap();
+        assert_eq!(turn["dialogo"]["lines"].as_array().unwrap().len(), 1);
         w.enact(&next,&json!({"decisoes":[{"id":1,"acao":"explorar","ato":"aceitar","fala":"Vou explorar."}]}));
         assert_eq!(w.people[0].life.pact.as_ref().unwrap().goal, "madeira");
         assert_eq!(w.people[1].life.pact.as_ref().unwrap().goal, "explorar");

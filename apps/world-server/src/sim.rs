@@ -1,8 +1,8 @@
-mod discovery;
-mod settlers;
 mod dialogue;
-mod visits;
+mod discovery;
 mod geography;
+mod settlers;
+mod visits;
 // Keep the original strip first so all saved tile and sector IDs remain valid.
 const STRIP: usize = 64 * 640;
 const WIDTH: usize = 320;
@@ -21,16 +21,16 @@ mod economy;
 use economy::{settle_purse, trade};
 mod actions;
 mod cognition;
-mod learning;
 mod conversation;
 mod creations;
 mod kin;
+mod learning;
 pub mod life;
 mod memory;
 mod navigation;
 mod player;
-mod work;
 mod projects;
+mod work;
 use bevy_ecs::prelude::*;
 use creations::{Creation, Design};
 use navigation::*;
@@ -85,7 +85,7 @@ pub struct Person {
     pub prey: Option<usize>,
     #[serde(default)]
     pub recent: VecDeque<usize>,
-    #[serde(default, with="visits")]
+    #[serde(default, with = "visits")]
     pub visits: Vec<u16>,
     #[serde(default)]
     visit_at: Option<usize>,
@@ -189,7 +189,7 @@ pub struct Land {
     #[serde(default)]
     pub ecology: u8,
     #[serde(skip)]
-    pub depth: BTreeMap<usize,u8>,
+    pub depth: BTreeMap<usize, u8>,
     pub people: Vec<Person>,
     pub animals: Vec<usize>,
     #[serde(default)]
@@ -392,7 +392,7 @@ impl Land {
             let pos = a.pos;
             for b in before
                 .iter_mut()
-                .filter(|b| b.hp > 0 && dialogue::audible(&self.tiles,pos,b.pos))
+                .filter(|b| b.hp > 0 && dialogue::audible(&self.tiles, pos, b.pos))
             {
                 if !a.ties.contains_key(&b.name) {
                     a.note(t, &format!("Conheci {}.", b.name));
@@ -404,7 +404,11 @@ impl Land {
                 cognition::contact(b, a, t);
                 let busy = (a.focus == "conversa" && t < a.until && a.hail != b.name)
                     || (b.focus == "conversa" && t < b.until && b.hail != a.name);
-                if !busy && a.life.dialogue.is_none() && b.life.dialogue.is_none() && std::env::var_os("NEXORIA_WORLD_MODEL").is_none() {
+                if !busy
+                    && a.life.dialogue.is_none()
+                    && b.life.dialogue.is_none()
+                    && std::env::var_os("NEXORIA_WORLD_MODEL").is_none()
+                {
                     cognition::greet(a, b, t);
                 }
                 if t.is_multiple_of(3) {
@@ -620,9 +624,16 @@ impl Land {
                     "cell": atlas::pos_name(a.pos),
                     "alive": a.hp > 0,
                     "action": a.action,
-                    "ambition": if a.player || a.life.intrigue { "" } else { &a.life.ambition },
+                    "focus": a.focus,
+                    "cause": a.life.cause,
+                    "ambition": a.life.ambition,
+                    "short_plan": a.life.short_plan,
+                    "strategy": a.life.strategy,
+                    "mind": if a.model.is_empty() { &a.life.mind } else { &a.model },
+                    "pact": a.life.pact.as_ref().map(|p| p.task.as_str()).unwrap_or(""),
                     "dialogue": if a.player { "" } else { &a.life.last_line },
                     "ally": a.life.pact.as_ref().map(|p|p.with.as_str()).unwrap_or(""),
+                    "partners": a.life.partners,
                     "sex": a.sex,
                     "player": a.player,
                     "lead": a.lead,
@@ -764,12 +775,23 @@ const RECIPES: [(&str, u8, u8, u8); 3] =
     [("Picareta", 0, 1, 2), ("Lança", 0, 1, 1), ("Arco", 2, 2, 0)];
 impl Person {
     pub(crate) fn trace(&mut self, t: usize, text: &str) {
-        self.life.decisions.push_front(format!("D{} · {:02}:{:02}   {text}", t/1440+1, t/60%24, t%60));
+        self.life.decisions.push_front(format!(
+            "D{} · {:02}:{:02}   {text}",
+            t / 1440 + 1,
+            t / 60 % 24,
+            t % 60
+        ));
         self.life.decisions.truncate(80);
     }
     fn execute_plan(&mut self, t: usize, m: &mut [u8], animals: &[usize]) -> bool {
-        if t >= self.life.ai_until || self.focus != self.life.ai_goal || self.until != self.life.ai_until
-            || self.life.pact.is_some() || !self.manual.is_empty() { return false; }
+        if t >= self.life.ai_until
+            || self.focus != self.life.ai_goal
+            || self.until != self.life.ai_until
+            || self.life.pact.is_some()
+            || !self.manual.is_empty()
+        {
+            return false;
+        }
         match self.focus.as_str() {
             "explorar" => self.explore(m, t),
             "pescar" => self.fish(t, m),
@@ -777,7 +799,9 @@ impl Person {
             "madeira" if self.bag[1] < 7 => self.seek(t, m, 3, "Buscando madeira", "Coletando", 7),
             "caverna" => self.follow_cave_hint(t, m),
             "caçar" if self.has("Lança") => self.hunt(t, m, animals),
-            "minerar" if self.has("Picareta") => self.seek(t, m, 4, "Buscando minério", "Extraindo minério", 10),
+            "minerar" if self.has("Picareta") => {
+                self.seek(t, m, 4, "Buscando minério", "Extraindo minério", 10)
+            }
             "construir" if self.business.idea.is_some() => return self.creation_work(t, m),
             _ => return false,
         }
@@ -863,6 +887,19 @@ impl Person {
             self.progress(t, m, animals);
             return;
         }
+        if self.player
+            && self.manual == "parar"
+            && !self.life.explicit_stop
+            && self.walk.is_none()
+            && self.hail_who.is_none()
+            && !(self.focus == "conversa" && t < self.until)
+        {
+            self.manual.clear();
+            if self.focus == "parar" {
+                self.focus.clear();
+            }
+            self.until = t;
+        }
         self.note_cave(t, m);
         if self.in_cave(m)
             && (self.thirst >= 40 || self.hunger >= 45 || self.energy < 28)
@@ -912,8 +949,8 @@ impl Person {
                     },
                 )
             }
-        } else if self.life.dialogue.is_some() && self.hunger<50 {
-            self.action="Conversando pessoalmente".into();
+        } else if self.life.dialogue.is_some() && self.hunger < 50 {
+            self.action = "Conversando pessoalmente".into();
         } else if !self.hail.is_empty() && self.focus == "conversa" && t < self.until {
             self.action = format!("Conversando com {}", self.hail);
         } else if !self.lead.is_empty() && self.guide_ready() {
@@ -924,7 +961,9 @@ impl Person {
             self.seek(t, m, 2, "Procurando frutos", "Coletando", 5)
         } else if self.dismantle.is_some() {
             self.work_dismantle(t, m)
-        } else if (self.player && self.manual_work(t, m, animals)) || self.execute_plan(t, m, animals) {
+        } else if (self.player && self.manual_work(t, m, animals))
+            || self.execute_plan(t, m, animals)
+        {
             return;
         } else if self.home.is_none() {
             if self.profile == 2 && self.bag[2] == 0 {
@@ -1219,7 +1258,6 @@ impl Person {
             return;
         }
         if self.visits.len() != crate::sim::AREA {
-
             self.visits.resize(crate::sim::AREA, 0);
         }
         self.visits[self.pos] = self.visits[self.pos].saturating_add(1);
@@ -1361,7 +1399,9 @@ impl Person {
             }
         }
         if self.target.is_none() {
-            self.target = self.sample_site(m).or_else(|| self.choose_explore_target(m));
+            self.target = self
+                .sample_site(m)
+                .or_else(|| self.choose_explore_target(m));
         }
         if let Some(dest) = self.target
             && let Some(q) = route(p, m, |r| r == dest)
@@ -1374,11 +1414,14 @@ impl Person {
         }
     }
     pub fn sails(&self) -> bool {
-        ["Jangada", "Veleiro", "Navio", "Lancha", "Submarino"].iter()
-            .any(|k| self.goods.get(*k).is_some_and(|n| *n>0)) ||
-        self.business.creations.iter().any(|c| {
-            c.effect.as_deref() == Some("barco")
-        })
+        ["Jangada", "Veleiro", "Navio", "Lancha", "Submarino"]
+            .iter()
+            .any(|k| self.goods.get(*k).is_some_and(|n| *n > 0))
+            || self
+                .business
+                .creations
+                .iter()
+                .any(|c| c.effect.as_deref() == Some("barco"))
     }
     fn work_dismantle(&mut self, t: usize, m: &[u8]) {
         let Some(site) = self.dismantle.filter(|&p| p < m.len()) else {

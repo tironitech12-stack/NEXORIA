@@ -18,7 +18,7 @@ config, _ = json.JSONDecoder().raw_decode(html.split("const GODOT_CONFIG = ", 1)
 for name in ("index.pck", "index.wasm"):
     assert config["fileSizes"][name] == (web / name).stat().st_size, name
 assert 'src="config.js"' in html
-with tempfile.TemporaryDirectory() as tmp:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = str(sock.getsockname()[1])
@@ -56,13 +56,14 @@ with tempfile.TemporaryDirectory() as tmp:
             print("HTTP + WebSocket OK")
         finally:
             server.terminate()
+            server.wait(timeout=5)
 
 # Exercise the same messages sent by the model picker, with no external calls.
 for public in ("0", "1"):
     env.pop("NEXORIA_AI_CODE", None)
     if public == "1":
-        env.update(NEXORIA_AI_CODE="private-test-access-code-123", OPENAI_API_KEY="fake-a")
-    with tempfile.TemporaryDirectory() as tmp:
+        env.update(OPENAI_API_KEY="fake-a")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         mock = Path(tmp) / "scripts"
         mock.mkdir()
         (mock / "advisor.py").write_text(
@@ -84,25 +85,19 @@ for public in ("0", "1"):
                         state = room_check.rpc(sock, dict(op="Hello", key=user*64, demo=False, room="LOCAL"))
                         if not state.get("models"):
                             state = room_check.rpc(sock, dict(op="Connect", token="fake-session-" + user))
-                        if public == "1":
-                            assert not state.get("models") and state["error"]
-                            assert state["ai_unlock"]
-                            denied = room_check.rpc(sock, dict(op="Unlock", token="wrong"))
-                            assert denied["ai_denied"] and not denied.get("models")
-                            if user == "b":
-                                continue
-                            state = room_check.rpc(sock, dict(op="Unlock", token=env["NEXORIA_AI_CODE"]))
                         for _ in range(40):
                             if state.get("models"):
                                 break
                             time.sleep(.1)
                             state = room_check.rpc(sock, dict(op="Poll"))
-                        assert state.get("models") == ["gpt-mock-" + user], state.get("ai_status")
+                        expect = "gpt-mock-a" if public == "1" else "gpt-mock-" + user
+                        assert state.get("models") == [expect], state.get("ai_status")
                         if public == "1":
-                            made = room_check.rpc(sock, dict(op="Create", name="Lia", profile=0,
+                            made = room_check.rpc(sock, dict(op="Create", name="Lia"+user, profile=0,
                                 look=0, traits=[0]*6, model="gpt-mock-a", prompt="",
                                 identity=dict(points=[2]*12, goal=0, value=0, belief="")))
                             assert made["me"]["model"] == "gpt-mock-a", made["error"]
             finally:
                 server.terminate()
+                server.wait(timeout=5)
 print("Separate model catalogs + public mode OK")

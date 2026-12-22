@@ -54,6 +54,7 @@ enum Request {
     },
     CreateRoom {},
     Unlock {
+        #[allow(dead_code)]
         token: String,
     },
     Connect {
@@ -65,11 +66,17 @@ enum Request {
     Model {
         model: String,
     },
-    SelfTalk { text: String },
+    SelfTalk {
+        text: String,
+    },
     Talk {
         text: String,
     },
-    Work { action: String, #[serde(default)] project: String },
+    Work {
+        action: String,
+        #[serde(default)]
+        project: String,
+    },
     Walk {
         pos: usize,
     },
@@ -381,13 +388,17 @@ fn reply(
         Request::Work { action, project } => {
             if let Some(i) = me.filter(|_| !demo) {
                 let t = w.tick;
-                let result=if action=="ensaio" {
-                    w.people[i].experiment(t,&w.tiles,&project)
+                let result = if action == "ensaio" {
+                    w.people[i].experiment(t, &w.tiles, &project)
                 } else {
                     w.people[i].order(&action, &project, t)
                 };
-                if let Err(msg)=result {error=msg;}
-            } else { error = "Entre com seu personagem."; }
+                if let Err(msg) = result {
+                    error = msg;
+                }
+            } else {
+                error = "Entre com seu personagem.";
+            }
         }
         Request::Walk { pos } => {
             if let Some(i) = me
@@ -673,21 +684,8 @@ fn main() {
     let mut next = Instant::now();
     let mut demo_on = false;
     // Desktop and browser have separate identities and independent billing sessions.
-    let access = std::env::var("NEXORIA_AI_CODE").ok().filter(|s| {
-        env_flag("NEXORIA_PUBLIC")
-            && (24..=128).contains(&s.len())
-            && s.bytes().all(|b| b.is_ascii_graphic())
-            && !s.starts_with("sk-")
-            && std::env::var("OPENAI_API_KEY").is_ok_and(|k| !k.trim().is_empty() && k != *s)
-    });
-    // Only publish standard chat IDs, never an individual session's catalog.
-    let preview = std::sync::Arc::new(std::sync::OnceLock::<Vec<String>>::new());
-    if access.is_some() {
-        let public = preview.clone();
-        thread::spawn(move || {
-            let _ = public.set(advisor::public_models());
-        });
-    }
+    let public_ai = env_flag("NEXORIA_PUBLIC")
+        && std::env::var("OPENAI_API_KEY").is_ok_and(|k| !k.trim().is_empty());
     let mut advisors = vec![(advisor::Advisor::new(), None::<Instant>)];
     let mut blocked = false;
     let mut retry = Instant::now();
@@ -707,7 +705,9 @@ fn main() {
         if !blocked && let Some(local) = rooms.get_mut(LOCAL_ROOM) {
             dirty |= collective.update(&mut local.world.resource_mut::<Land>(), &db);
             for (advisor, seen) in advisors.iter_mut() {
-                if advisor.discovering_local() || seen.is_some_and(|time| time.elapsed() < Duration::from_secs(2)) {
+                if advisor.discovering_local()
+                    || seen.is_some_and(|time| time.elapsed() < Duration::from_secs(2))
+                {
                     advisor.update(&mut local.world.resource_mut::<Land>(), &local.accounts);
                 }
             }
@@ -717,7 +717,8 @@ fn main() {
             demo_on |= session.demo;
             dirty |= matches!(
                 req,
-                Request::SelfTalk { .. } | Request::Talk { .. }
+                Request::SelfTalk { .. }
+                    | Request::Talk { .. }
                     | Request::Create { .. }
                     | Request::Personality { .. }
                     | Request::Work { .. }
@@ -749,20 +750,9 @@ fn main() {
             let live = rooms.get_mut(&room_code).unwrap();
             let mut slot = advisors.iter().position(|(a, _)| a.allowed(&session.key));
             let connecting = matches!(&req, Request::Connect { .. } | Request::Unlock { .. });
-            if let Request::Unlock { token } = &req
-                && access.as_ref() == Some(token)
-                && slot.is_none()
-            {
-                slot = advisors
-                    .iter()
-                    .position(|(a, _)| a.can_connect(&session.key));
-                if slot.is_none() && advisors.len() < 2 {
-                    slot = Some(advisors.len());
-                    advisors.push((advisor::Advisor::new(), None));
-                }
-                if let Some(i) = slot {
-                    advisors[i].0 = advisor::Advisor::hosted(session.key.clone());
-                }
+            if public_ai && slot.is_none() {
+                slot = Some(advisors.len());
+                advisors.push((advisor::Advisor::hosted(session.key.clone()), None));
             }
             if let Request::Connect { token } = &req
                 && host == "127.0.0.1"
@@ -808,7 +798,8 @@ fn main() {
                 req
             };
             let direct = matches!(&req, Request::SelfTalk { .. });
-            let chat = if allowed && let Request::Talk { text } | Request::SelfTalk { text } = &req {
+            let chat = if allowed && let Request::Talk { text } | Request::SelfTalk { text } = &req
+            {
                 Some(text.trim().to_owned())
             } else {
                 None
@@ -835,14 +826,11 @@ fn main() {
             {
                 advisor.chat_to(&land, i, &text, direct);
             }
-            packet["ai_unlock"] = json!(access.is_some());
-            if !allowed && access.is_some() {
-                packet["model_preview"] = json!(preview.get().map(Vec::as_slice).unwrap_or_default());
-            }
-            if connecting && !allowed {
+            packet["ai_public"] = json!(public_ai);
+            packet["ai_unlock"] = json!(false);
+            if connecting && !allowed && !public_ai {
                 packet["ai_denied"] = json!(true);
-                packet["error"] =
-                    json!("OpenAI indisponível. Confira o código e as sessões disponíveis.");
+                packet["error"] = json!("OpenAI indisponível neste servidor.");
             }
             packet["world_ai"] = json!(collective.status);
             if allowed || advisor.shared() {
@@ -865,12 +853,18 @@ fn main() {
                 demo: &'a Land,
             }
             let data = SaveRef {
-                rooms: rooms.iter().map(|(code, room)| {
-                    (code.as_str(), RoomRef {
-                        land: room.world.resource::<Land>(),
-                        accounts: &room.accounts,
+                rooms: rooms
+                    .iter()
+                    .map(|(code, room)| {
+                        (
+                            code.as_str(),
+                            RoomRef {
+                                land: room.world.resource::<Land>(),
+                                accounts: &room.accounts,
+                            },
+                        )
                     })
-                }).collect(),
+                    .collect(),
                 demo: demo_world.0.resource::<Land>(),
             };
             let saved = db.execute(

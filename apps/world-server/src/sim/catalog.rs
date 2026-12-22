@@ -6740,9 +6740,17 @@ pub fn choose(person: &super::Person, t: usize) -> Option<String> {
         || person.atlas.iter().any(|cell| cell.water > 0);
     if !person.player {
         let interests = fold(&person.prompt);
-        for (word, name) in [("fazenda","Fazenda"),("serraria","Serraria"),("loja","Loja"),("pomar","Pomar"),("moinho","Moinho")] {
-            if interests.contains(word) && !built.contains(&fold(name))
-                && !(word=="loja" && person.has_shop()) {
+        for (word, name) in [
+            ("fazenda", "Fazenda"),
+            ("serraria", "Serraria"),
+            ("loja", "Loja"),
+            ("pomar", "Pomar"),
+            ("moinho", "Moinho"),
+        ] {
+            if interests.contains(word)
+                && !built.contains(&fold(name))
+                && !(word == "loja" && person.has_shop())
+            {
                 return Some(name.into());
             }
         }
