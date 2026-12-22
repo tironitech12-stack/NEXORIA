@@ -1082,6 +1082,17 @@ func click_candidates(screen):
 			pts.append(screen*win/view)
 	return pts
 
+func show_person(who):
+	var person=data.people[who]
+	if person[2]:
+		follow=false
+		cam=positions.get(who,point(int(person[0])))
+	inspect_who=who
+	inspect_pos=-1
+	tab=""
+	hud.open_panel()
+	fill_inspect()
+
 func inspect_click(screen):
 	if inside_view() or not hud.visible:return
 	if Time.get_ticks_msec()<inspect_lock_until:return

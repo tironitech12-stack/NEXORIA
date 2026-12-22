@@ -389,6 +389,11 @@ func shortcut(event):
 	if event.keycode==KEY_A and not game.demo and game.data.me!=null and game.data.me.hp>0:
 		show_work()
 		return true
+	if event.keycode==KEY_F:
+		show()
+		if game.tab!="Relações" or folds.side.folded():choose("Relações")
+		if is_instance_valid(sidebar) and sidebar.search!=null:sidebar.search.grab_focus.call_deferred()
+		return true
 	if event.keycode==KEY_H:
 		visible=not visible
 		return true
