@@ -12,6 +12,9 @@ var signature
 var scroll
 var footer
 var feet=[]
+var search
+var found
+var top=54
 
 func setup(c):
 	game=c
@@ -32,7 +35,16 @@ func setup(c):
 		toggle.add_theme_font_size_override("font_size",13)
 	elif journal:T.picture(banner,T.icon(6),136,3,34,34)
 	footer=99 if chat else (54 if person or journal else 10)
-	sheet=T.put(self,Panel.new(),8,54,248,100)
+	if tab=="Relações":
+		top=94
+		search=T.put(self,LineEdit.new(),8,52,248,38)
+		search.placeholder_text="Pesquisar personagem… (F)"
+		search.max_length=40
+		search.clear_button_enabled=true
+		search.text_changed.connect(look_for)
+		search.text_submitted.connect(func(_t):
+			if found.get_child_count()>0 and found.get_child(0) is Button:found.get_child(0).pressed.emit())
+	sheet=T.put(self,Panel.new(),8,top,248,100)
 	sheet.add_theme_stylebox_override("panel",T.frame(T.PAPER,"c59760"))
 	if journal:sheet.draw.connect(lines)
 	scroll=T.put(sheet,ScrollContainer.new(),8,6,232,88)
@@ -45,6 +57,10 @@ func setup(c):
 		pic.custom_minimum_size.y=66
 		stack.add_child(preload("res://wardrobe.gd").entry(c))
 		foot(T.button(self,"Editar IA e personalidade",10,0,244,38,edit_ai),46).disabled=c.demo
+	if search!=null:
+		found=VBoxContainer.new()
+		found.hide()
+		stack.add_child(found)
 	if tab=="Ciência":
 		book=Book.new()
 		stack.add_child(book)
@@ -95,10 +111,53 @@ func foot(node,up):
 
 func fit():
 	# Acompanha a altura do painel: a folha estica e o rodapé fica embaixo.
-	sheet.size.y=maxf(40,size.y-54-footer)
+	sheet.size.y=maxf(40,size.y-top-footer)
 	scroll.size.y=sheet.size.y-12
 	for f in feet:f[0].position.y=size.y-f[1]
 	queue_redraw()
+
+static func plain(text):
+	var s=str(text).strip_edges().to_lower()
+	var with="áàâãäéèêëíìîïóòôõöúùûüçñ"
+	var bare="aaaaaeeeeiiiiooooouuuucn"
+	for i in with.length():s=s.replace(with[i],bare[i])
+	return s
+
+func look_for(text):
+	for old in found.get_children():
+		found.remove_child(old)
+		old.queue_free()
+	var wanted=plain(text)
+	found.visible=wanted!=""
+	body.visible=wanted==""
+	scroll.scroll_vertical=0
+	if wanted=="":return
+	var people=game.data.get("people",[])
+	var folk=game.data.get("folk",[])
+	var hits=[]
+	for i in people.size():
+		var name=plain(people[i][3])
+		if wanted in name:hits.append([0 if name.begins_with(wanted) else 1,name,i])
+	hits.sort()
+	for hit in hits:
+		var i=hit[2]
+		var alive=bool(people[i][2])
+		var place="Falecido"
+		if alive:place="Setor "+str(folk[i].get("cell","?")) if i<folk.size() else "No vale"
+		var b=Button.new()
+		b.text="%s\n%s"%[people[i][3],place]
+		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
+		b.clip_text=true
+		b.icon=game.Custom.avatar(game,people[i][1],people[i][4],int(people[i][5]) if people[i].size()>5 else 0)
+		b.custom_minimum_size=Vector2(216,52)
+		b.tooltip_text="Mostrar no mapa" if alive else "Ver quem foi"
+		b.pressed.connect(game.show_person.bind(i))
+		found.add_child(b)
+	if hits.is_empty():
+		var none=Label.new()
+		none.text="Ninguém com esse nome."
+		none.add_theme_color_override("font_color",Color(T.WOOD))
+		found.add_child(none)
 
 func toggle_log():
 	game.decision_log=not game.decision_log
