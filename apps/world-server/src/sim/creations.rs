@@ -191,7 +191,7 @@ impl Person {
         let home = self.home.unwrap_or(self.pos);
         let occupied = projects::spots(m, &self.claims);
         let steps = navigation::walk_steps(self.pos, m);
-        (0..4096)
+        (0..crate::sim::AREA)
             .filter(|&q| {
                 let tile_ok = match place {
                     "rio" => m[q] == 1 || adjacent(q).any(|r| m[r] == 1),
@@ -297,6 +297,14 @@ impl Person {
                 effect.as_deref().unwrap_or("apenas visual")
             ),
         );
+        if matches!(conversation::fold(&idea.name).as_str(),"fazenda"|"horta"|"pomar")
+            && self.life.plot.is_none()
+            && let Some(q)=adjacent(self.pos).find(|&q|m[q]==0 && !projects::tile_taken(m,&self.claims,q)) {
+            self.life.plot=Some(q);
+            self.life.garden=Some(t+260);
+            m[q]=7;
+            self.note(t,"Plantei a primeira safra perto da obra.");
+        }
         self.business.creations.push(Creation {
             pos: self.pos,
             builder: self.name.clone(),
@@ -347,17 +355,17 @@ impl Person {
     }
 
     fn open_crossing(&mut self, m: &mut [u8]) {
-        let Some(start) = (0..m.len().min(4096))
+        let Some(start) = (0..m.len().min(crate::sim::AREA))
             .filter(|&q| m[q] == 1)
             .min_by_key(|&q| distance(q, self.pos))
         else {
             return;
         };
         let mut stack = vec![start];
-        let mut seen = vec![false; 4096];
+        let mut seen = vec![false; crate::sim::AREA];
         let mut opened = 0;
         while let Some(p) = stack.pop() {
-            if p >= 4096 || seen[p] || m[p] != 1 || distance(p, start) > 6 {
+            if p >= crate::sim::AREA || seen[p] || m[p] != 1 || distance(p, start) > 6 {
                 continue;
             }
             seen[p] = true;
@@ -384,7 +392,7 @@ fn free_build_roundtrip() {
         adult: true,
         ..Default::default()
     };
-    let mut m = vec![0; 4096];
+    let mut m = vec![0; crate::sim::AREA];
     m[130] = 9;
     a.bag[1] = 3;
     a.bag[2] = 2;
@@ -440,8 +448,8 @@ fn boat_opens_river_crossing() {
         ..Default::default()
     };
     a.goods.insert("Tábua".into(), 8);
-    let mut m = vec![0; 4096];
-    for y in 0..64 {
+    let mut m = vec![0; crate::sim::AREA];
+    for y in 0..640 {
         m[y * 64 + 1] = 1;
     }
     {
@@ -468,8 +476,8 @@ fn bridge_opens_river_for_everyone() {
         ..Default::default()
     };
     a.goods.insert("Tábua".into(), 10);
-    let mut m = vec![0; 4096];
-    for y in 0..64 {
+    let mut m = vec![0; crate::sim::AREA];
+    for y in 0..640 {
         m[y * 64 + 1] = 1;
     }
     {
@@ -491,7 +499,7 @@ fn custom_model_does_not_open_river() {
         pos: 64,
         ..Default::default()
     };
-    let mut map = vec![0; 4096];
+    let mut map = vec![0; crate::sim::AREA];
     map[65] = 1;
     let answer = a
         .creation_request("construa Maquete de barco e ponte | Imaginar como atravessar o rio")

@@ -280,11 +280,11 @@ impl Land {
                     .animals
                     .iter_mut()
                     .skip(1)
-                    .find(|p| **p < 4096 && steps[**p] != u16::MAX)
+                    .find(|p| **p < crate::sim::AREA && steps[**p] != u16::MAX)
                 else {
                     return false;
                 };
-                *p = 4096;
+                *p = crate::sim::AREA;
             }
             "Água" | "Argila" | "Areia" => {
                 if !self
@@ -335,8 +335,8 @@ impl Land {
             if self.tiles.iter().filter(|&&v| v == kind).count() >= cap {
                 continue;
             }
-            let start = (t / 120 * 137 + self.seed as usize + kind as usize * 421) % 4096;
-            if let Some(p) = (0..96).map(|i| (start + i * 37) % 4096).find(|&p| {
+            let start = (t / 120 * 137 + self.seed as usize + kind as usize * 421) % crate::sim::AREA;
+            if let Some(p) = (0..96).map(|i| (start + i * 37) % crate::sim::AREA).find(|&p| {
                 self.tiles[p] == 0
                     && !self
                         .people

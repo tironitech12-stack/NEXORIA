@@ -109,7 +109,7 @@ static func knowledge(a):
 	var known=0
 	for cell in a.get("atlas",[]):
 		if cell.get("seen",false):known+=1
-	s+="\nCélulas registradas · %d / 64"%known
+	s+="\nCélulas registradas · %d / 640"%known
 	s+="\nSaldo · %d moedas"%int(a.get("coins",0))
 	if sites.size()>=5:
 		var price=int(a.get("business",{}).get("price",0))

@@ -123,7 +123,7 @@ fn migrate_old_person() {
     recovered.step();
     assert_eq!(recovered.people[0].name, "Ana");
     assert!(recovered.people[0].life.height > 0);
-    assert_eq!(recovered.people[0].visits.len(), 4096)
+    assert_eq!(recovered.people[0].visits.len(), crate::sim::AREA)
 }
 #[test]
 fn no_overbudget_creation() {
@@ -293,7 +293,7 @@ fn tile_distance(a: usize, b: usize) -> usize {
     (a % 64).abs_diff(b % 64) + (a / 64).abs_diff(b / 64)
 }
 fn open_spot(w: &Land, cell: usize) -> usize {
-    (0..4096)
+    (0..crate::sim::AREA)
         .find(|&p| atlas::cell_id(p) == cell && w.tiles[p] != 1 && w.tiles[p] < 14)
         .unwrap_or_else(|| atlas::cell_spot(cell))
 }

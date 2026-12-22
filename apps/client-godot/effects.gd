@@ -294,7 +294,7 @@ static func perform(c,a,base,act,lift,t):
 		var target=base+Vector2(34,-10)
 		if a.get("prey")!=null:
 			var k=int(a.prey)
-			if k>=0 and k<c.data.animals.size() and int(c.data.animals[k])<4096:
+			if k>=0 and k<c.data.animals.size() and int(c.data.animals[k])<40960:
 				target=c.positions.get(c.data.people.size()+k,c.point(int(c.data.animals[k])))+Vector2(0,-9)
 		var dir=shoulder.direction_to(target)
 		if dir.length_squared()<0.1:dir=Vector2.RIGHT

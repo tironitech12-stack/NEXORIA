@@ -1,7 +1,7 @@
 use super::*;
 
 pub const COLS: usize = 8;
-pub const ROWS: usize = 8;
+pub const ROWS: usize = 80;
 pub const CELLS: usize = COLS * ROWS;
 pub const SPAN: usize = 8;
 
@@ -45,9 +45,9 @@ pub fn parse_cell(s: &str) -> Option<usize> {
     let bytes = s.as_bytes();
     for i in 0..bytes.len().saturating_sub(1) {
         let col = bytes[i];
-        let row = bytes[i + 1];
-        if (b'a'..=b'h').contains(&col) && (b'1'..=b'8').contains(&row) {
-            return Some((row - b'1') as usize * COLS + (col - b'a') as usize);
+        let row = bytes[i+1..].iter().take_while(|b| b.is_ascii_digit()).fold(0usize, |v,b| v.saturating_mul(10).saturating_add((b-b'0') as usize));
+        if (b'a'..=b'h').contains(&col) && (1..=ROWS).contains(&row) {
+            return Some((row - 1) * COLS + (col - b'a') as usize);
         }
     }
     None
@@ -86,14 +86,14 @@ pub fn summary(cell: &Cell) -> String {
 impl Person {
     pub(super) fn ensure_atlas(&mut self) {
         if self.atlas.len() != CELLS {
-            self.atlas.clear();
+
             self.atlas.resize(CELLS, Cell::default());
         }
     }
     pub(super) fn survey(&mut self, t: usize, m: &[u8]) {
         self.ensure_atlas();
         let mut counts = [Cell::default(); CELLS];
-        for (p, &tile) in m.iter().enumerate().take(4096) {
+        for (p, &tile) in m.iter().enumerate().take(crate::sim::AREA) {
             let id = cell_id(p);
             match tile {
                 1 => counts[id].water = counts[id].water.saturating_add(1),
@@ -106,11 +106,13 @@ impl Person {
                 _ => {}
             }
         }
+        let mut known_cells = [false; CELLS];
         for (&p, &tile) in &self.life.observed {
-            if p >= 4096 {
+            if p >= crate::sim::AREA {
                 continue;
             }
             let id = cell_id(p);
+            known_cells[id] = true;
             let cell = &mut counts[id];
             match tile {
                 2 | 8 => cell.fruit = cell.fruit.max(1),
@@ -122,7 +124,7 @@ impl Person {
         }
         let here = cell_id(self.pos);
         for (id, seen) in counts.into_iter().enumerate() {
-            let known = self.life.observed.keys().any(|&p| cell_id(p) == id) || id == here;
+            let known = known_cells[id] || id == here;
             if !known && !self.atlas[id].seen {
                 continue;
             }
@@ -180,7 +182,7 @@ mod tests {
             hp: 100,
             ..Default::default()
         };
-        let mut m = [0; 4096];
+        let mut m = [0; crate::sim::AREA];
         m[2 * SPAN] = 3;
         a.survey(4, &m);
         a.mark_cell(4);

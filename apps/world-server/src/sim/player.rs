@@ -69,10 +69,10 @@ impl Land {
         let Some(person) = self.people.get(i) else {
             return Err("Caminhada indisponível.");
         };
-        if !person.player || person.hp <= 0 || pos >= 4096 {
+        if !person.player || person.hp <= 0 || pos >= crate::sim::AREA {
             return Err("Caminhada indisponível.");
         }
-        let dest = self.step_goal(pos).ok_or("Não há caminho até aí.")?;
+        let dest = if person.sails() && matches!(self.tiles[pos],1|23) {Some(pos)} else {self.step_goal(pos)}.ok_or("Não há caminho até aí.")?;
         let a = &mut self.people[i];
         a.walk = Some(dest);
         a.hail_who = None;
@@ -374,10 +374,10 @@ impl Land {
         }
     }
     fn step_goal(&self, pos: usize) -> Option<usize> {
-        if pos < 4096 && !cave::blocked(self.tiles[pos]) {
+        if pos < crate::sim::AREA && !cave::blocked(self.tiles[pos]) {
             return Some(pos);
         }
-        (0..4096)
+        (0..crate::sim::AREA)
             .filter(|&q| !cave::blocked(self.tiles[q]) && distance(q, pos) <= 3)
             .min_by_key(|&q| distance(q, pos))
     }
@@ -389,7 +389,7 @@ impl Person {
             && self.wait == 0
             && let Some(dest) = self.walk
         {
-            if dest >= 4096 || self.pos == dest {
+            if dest >= crate::sim::AREA || self.pos == dest {
                 self.walk = None;
             } else if let Some(q) = route(self.pos, m, |q| q == dest) {
                 self.pos = q;
@@ -411,7 +411,7 @@ impl Person {
         self.think(t, m, animals);
     }
     pub(super) fn follow_lead(&mut self, t: usize, m: &[u8]) {
-        let Some(dest) = self.lead_at.filter(|&p| p < 4096) else {
+        let Some(dest) = self.lead_at.filter(|&p| p < crate::sim::AREA) else {
             self.action = format!("Procurando {}", self.lead);
             return;
         };

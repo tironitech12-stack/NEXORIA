@@ -210,7 +210,7 @@ func _process(dt):
 		if retry<=0: connect_local()
 	if not data.is_empty():
 		for i in data.people.size()+data.animals.size():
-			if i>=data.people.size() and data.animals[i-data.people.size()]==4096:
+			if i>=data.people.size() and data.animals[i-data.people.size()]==40960:
 				positions.erase(i)
 				continue
 			var p=point(data.people[i][0] if i<data.people.size() else data.animals[i-data.people.size()])
@@ -229,9 +229,9 @@ func capture():
 	get_tree().quit(err)
 
 func watch_world(packet):
-	if packet.get("tiles",[]).size()!=4096:return
-	if seen_tiles.size()==4096 and not is_same(seen_tiles,packet.tiles):
-		for i in 4096:
+	if packet.get("tiles",[]).size()!=40960:return
+	if seen_tiles.size()==40960 and not is_same(seen_tiles,packet.tiles):
+		for i in 40960:
 			if int(seen_tiles[i])==3 and int(packet.tiles[i])==0:
 				bursts.append({"kind":"fell","pos":point(i),"t":elapsed,"art":tree_name(i,seen_tiles)})
 			elif int(seen_tiles[i]) in [14,15,16,17,18,19] and int(packet.tiles[i])==15 and int(seen_tiles[i]) in [17,19]:
@@ -242,7 +242,7 @@ func watch_world(packet):
 				bursts.append({"kind":"house","pos":point(i),"t":elapsed})
 	if seen_animals.size()==packet.get("animals",[]).size():
 		for i in packet.animals.size():
-			if int(seen_animals[i])<4096 and int(packet.animals[i])==4096:
+			if int(seen_animals[i])<40960 and int(packet.animals[i])==40960:
 				bursts.append({"kind":"hunt","pos":point(seen_animals[i]),"t":elapsed,"art":animal_name(i,packet)})
 	seen_tiles=packet.tiles
 	seen_animals=packet.get("animals",[]).duplicate()
@@ -252,7 +252,7 @@ func tree_name(i,tiles=null):
 	var map=tiles if tiles!=null else data.tiles
 	var x=int(i)%64
 	for q in [i-1,i+1,i-64,i+64]:
-		if q>=0 and q<4096 and abs((q%64)-x)<=1 and int(map[q])==1:
+		if q>=0 and q<40960 and abs((q%64)-x)<=1 and int(map[q])==1:
 			return "tree4"
 	return TREES[(i*17+i/64)%6]
 
@@ -287,7 +287,7 @@ func _draw():
 	var offset=(center-cam*z).round()
 	draw_set_transform(offset,0,Vector2(z,z))
 	draw_texture(art.vale,Vector2.ZERO)
-	if data.is_empty() or data.get("tiles",[]).size()!=4096:return
+	if data.is_empty() or data.get("tiles",[]).size()!=40960:return
 	if inside_view():
 		draw_interior(offset,z)
 		return
@@ -299,12 +299,17 @@ func _draw():
 	var near=Rect2(-offset/z,get_viewport_rect().size/z).grow(90)
 
 	var objects=[]
-	for i in 4096:
+	var start_row=clampi(floori(near.position.y/24),0,640)
+	var end_row=clampi(ceili(near.end.y/24),0,640)
+	for i in range(start_row*64,end_row*64):
 		var k=int(data.tiles[i])
 		var p=point(i)
 		if not near.has_point(p):continue
-		if k>=14:
-			if k==16 and i==1036:
+		if i>=4096:
+			draw_land(i,k,p)
+			if k in [23,24,25] or k>=30:continue
+		if k>=14 and k<=19:
+			if k==16 and (i==1036 or i>=4096):
 				objects.append([p.y,p+Vector2(12,6),"cave",1.65])
 			elif k!=16 and ((i*73)^(i>>2)^(i*7>>3))%5==0:
 				objects.append([p.y,p,tree_name(i),0.78+(i%5)*0.06])
@@ -332,7 +337,7 @@ func _draw():
 			s=building_scale(k)
 		objects.append([p.y,p,n,s])
 	for i in data.animals.size():
-		if data.animals[i]==4096:continue
+		if data.animals[i]==40960:continue
 		var p=positions.get(data.people.size()+i,point(data.animals[i]))
 		p.y-=abs(sin(elapsed*8+i))*1.4
 		var n=animal_name(i)
@@ -605,10 +610,57 @@ func relations_text(a):
 	lines.append("Clique no mapa para andar. Clique numa pessoa para chamar e conversar. Se ela confiar, peça: Siga-me.")
 	return "\n".join(lines)
 
+const MINERALS=["Argila","Areia","Calcário","Carvão","Ferro","Bauxita","Cobre","Sal","Enxofre","Petróleo","Quartzo","Estanho","Zinco","Prata","Ouro","Diamante","Níquel"]
+const VEINS=["d97951","efcb89","e2d9ac","30303e","bc6044","e77535","4ac294","fff4ec","ffdf35","191228","edd5ff","88b2bf","829ab2","d2edff","ffbd24","6affff","adc193"]
+
+func draw_deposit(id,p):
+	var tint=Color(VEINS[id])
+	sprite("stone",p+Vector2(0,8),0.86)
+	for j in 3:
+		var q=p+Vector2(j*5-6,-(j%2)*4)
+		draw_rect(Rect2(q,Vector2(5,5)),tint.darkened(0.38))
+		draw_rect(Rect2(q,Vector2(4,3)),tint)
+		draw_rect(Rect2(q,Vector2(2,1)),tint.lightened(0.55))
+	if world_from_screen(get_local_mouse_position()).distance_to(p)<13:
+		draw_string(ThemeDB.fallback_font,p+Vector2(-12,-16),MINERALS[id],0,-1,11,LIGHT)
+
+func draw_land(i,k,p):
+	var rect=Rect2(p-Vector2(12,12),Vector2(24,24))
+	var row=i/64
+	var col=i%64
+	var n=(i*73 ^ (i>>3))%17
+	if k==1 or k==23:
+		var water=Color("188da7") if k==1 else Color("146990").lerp(Color("103e66"),clampf((row-570)/50.0,0,1))
+		draw_rect(rect,water.lightened(0.025*sin(row*0.4+col*0.3)))
+		for d in [-64,64,-1,1]:
+			if i+d<0 or i+d>=40960 or abs((i+d)%64-col)>1:continue
+			if int(data.tiles[i+d]) in [1,22,23]:continue
+			var edge=Vector2(sign(d),0) if abs(d)==1 else Vector2(0,sign(d))
+			var side=edge.orthogonal()*12
+			draw_line(p+edge*9-side,p+edge*9+side,Color("42bcc1"),6)
+			draw_line(p+edge*11-side,p+edge*11+side,Color("f4e5b1"),2)
+		if n<6:
+			var wave=p+Vector2(-6,n-3+sin(elapsed+i)*2)
+			draw_line(wave,wave+Vector2(5+n,0),Color("b0f7ff99"),1)
+		return
+	if k in [25,37] or row>565 and k==31:
+		draw_rect(rect,Color("e4c68a").darkened(n*0.003))
+		draw_rect(Rect2(p+Vector2(n-8,3),Vector2(3,1)),Color("b29563"))
+	else:
+		draw_texture_rect_region(art.vale,rect,Rect2(Vector2((col%20)*24,(row%64)*24),Vector2(24,24)))
+	if k==24 or k>=80 or k in [14,15,17,18,19]:
+		draw_rect(rect,Color("414754"))
+		for j in range(0,24,2):
+			var top=roundi((14+n)*(1.0-absf(j-12)/13.0))
+			var q=p+Vector2(j-12,12-top)
+			draw_rect(Rect2(q,Vector2(2,top)),Color("92918a") if j<12 else Color("595c69"))
+			if top>18:draw_rect(Rect2(q,Vector2(2,top-17)),Color("e3ede8") if j<12 else Color("b2cada"))
+	elif k>=30:draw_deposit(k-30,p)
+
 func underground(i):
-	if i<0 or i>=4096:return false
+	if i<0 or i>=40960:return false
 	var tile=int(data.tiles[i])
-	return tile>=14 and tile<=19
+	return (tile>=14 and tile<=19) or tile>=80
 
 func inside_view():
 	return screen=="world" and follow and data.get("me")!=null and data.get("id")!=null and data.me.hp>0 and underground(int(data.me.pos))
@@ -622,7 +674,7 @@ func draw_interior(offset,z):
 	var here=int(data.me.pos)
 	var center=positions.get(int(data.id),point(here))
 	var things=[]
-	for row in range(maxi(0,here/64-9),mini(64,here/64+10)):
+	for row in range(maxi(0,here/64-9),mini(640,here/64+10)):
 		for col in range(maxi(0,here%64-9),mini(64,here%64+10)):
 			var i=row*64+col
 			if not underground(i):continue
@@ -632,7 +684,7 @@ func draw_interior(offset,z):
 			var rect=Rect2(p-Vector2(12,12),Vector2(24,24))
 			if k==14:
 				draw_rect(rect,Color("121a29"))
-				if i+64<4096 and int(data.tiles[i+64]) in [15,16,17,18,19]:
+				if i+64<40960 and int(data.tiles[i+64]) in [15,16,17,18,19]:
 					for j in 4:
 						var foot=p+Vector2(j*6-12,12)
 						var height=12+(seed_id+j*7)%9
@@ -651,7 +703,8 @@ func draw_interior(offset,z):
 					draw_line(p+edge*10-edge.orthogonal()*12,p+edge*10+edge.orthogonal()*12,Color("141b2b99"),4)
 			if k==16:
 				draw_rect(rect,Color("f8cc7533"))
-				if i==972:draw_string(ThemeDB.fallback_font,p+Vector2(0,11),"Saída",0,-1,10,GOLD)
+				if i==972 or i>=4096:draw_string(ThemeDB.fallback_font,p+Vector2(0,11),"Saída",0,-1,10,GOLD)
+			elif k>=80:draw_deposit(k-80,p)
 			elif k in [17,18,19]:
 				var tint=Color("ffc774") if k==17 else Color("46d7ec") if k==18 else Color("69ffbc")
 				for j in 4:draw_circle(p+Vector2(0,-6),9+j*5,Color(tint,0.045+0.012*sin(elapsed*3+i)))
@@ -806,8 +859,8 @@ func world_buildings():
 	var list=data.get("buildings",[])
 	if list.size():return list
 	var out=[]
-	if data.get("tiles",[]).size()!=4096:return out
-	for i in 4096:
+	if data.get("tiles",[]).size()!=40960:return out
+	for i in 40960:
 		var k=int(data.tiles[i])
 		if k==6 or (k>=9 and k<=13):
 			out.append({"pos":i,"kind":k,"builder":"","owner":"","work":""})
@@ -862,7 +915,7 @@ func close_inspect():
 
 func tile_at(world):
 	var x=clampi(int(floor(world.x/24.0)),0,63)
-	var y=clampi(int(floor(world.y/24.0)),0,63)
+	var y=clampi(int(floor(world.y/24.0)),0,639)
 	return y*64+x
 
 func pick_person(world):
@@ -891,7 +944,7 @@ func step_dir(dx,dy):
 	if get_viewport().gui_get_focus_owner() is LineEdit:return
 	var pos=int(data.me.pos)
 	var x=clampi(pos%64+dx,0,63)
-	var y=clampi(int(pos/64)+dy,0,63)
+	var y=clampi(int(pos/64)+dy,0,639)
 	walk_to(y*64+x)
 	follow=true
 
@@ -940,7 +993,7 @@ func draw_creation(c):
 			draw_rect(Rect2(q+Vector2(1,2),Vector2(1,2)),Color("d89049"))
 
 func draw_works():
-	if data.get("tiles",[]).size()!=4096:return
+	if data.get("tiles",[]).size()!=40960:return
 	var origin=((get_viewport_rect().size/2)-cam*zoom).round()
 	draw_set_transform(origin,0,Vector2(zoom,zoom))
 	for c in data.get("creations",[]):draw_creation(c)
@@ -1037,12 +1090,12 @@ func _unhandled_input(e):
 		if panning:
 			pointer.grab(e)
 			follow=false
-			cam=(cam-e.relative/zoom).clamp(Vector2.ZERO,Vector2(1536,1536))
+			cam=(cam-e.relative/zoom).clamp(Vector2.ZERO,Vector2(1536,15360))
 	if e is InputEventScreenDrag:
 		if e.position.distance_to(press_at)>10:panning=true
 		if panning:
 			follow=false
-			cam=(cam-e.relative/zoom).clamp(Vector2.ZERO,Vector2(1536,1536))
+			cam=(cam-e.relative/zoom).clamp(Vector2.ZERO,Vector2(1536,15360))
 	if e is InputEventMouseButton and e.pressed and e.button_index in [4,5]:
 		zoom=clampf(zoom*(1.16 if e.button_index==4 else 0.86),0.39,5)
 	if e is InputEventMagnifyGesture:

@@ -30,7 +30,11 @@ impl Person {
                     self.bag[0] -= 1;
                     m[q] = 7;
                     self.life.plot = Some(q);
-                    self.life.garden = Some(t + 260);
+                    let delay = if let Some(n)=self.goods.get_mut("Fertilizante").filter(|n| **n>0) {
+                        *n-=1;
+                        180
+                    } else {260};
+                    self.life.garden = Some(t + delay);
                     "Plantei uma fruta perto do abrigo."
                 } else {
                     "O plantio falhou por falta de espaço."
@@ -68,11 +72,11 @@ impl Person {
                 if let Some(i) = self.prey.take()
                     && i > 0
                     && i < animals.len()
-                    && animals[i] < 4096
+                    && animals[i] < crate::sim::AREA
                     && distance(p, animals[i]) <= range
                     && self.has("Lança")
                 {
-                    animals[i] = 4096;
+                    animals[i] = crate::sim::AREA;
                     for (item, n) in [("Carne", 2), ("Couro", 1), ("Osso", 1)] {
                         *self.goods.entry(item.into()).or_default() += n;
                     }
@@ -555,7 +559,7 @@ mod tests {
         a.goods.insert("Couro".into(), 3);
         a.goods.insert("Osso".into(), 1);
         a.bag[2] = 1;
-        let mut m = [0; 4096];
+        let mut m = [0; crate::sim::AREA];
         let mut animals = [800];
         a.start("Fundindo minério", 1);
         a.progress(1, &mut m, &mut animals);
@@ -624,7 +628,7 @@ mod tests {
         a.goods.insert("Metal".into(), 1);
         a.furnace = Some(128);
         a.furnace_fuel = 20;
-        let mut m = [0; 4096];
+        let mut m = [0; crate::sim::AREA];
         let mut animals = [800];
         a.start("Cunhando moedas", 1);
         a.progress(1, &mut m, &mut animals);
@@ -653,7 +657,7 @@ fn wood_chain() {
         pos: 12,
         ..Default::default()
     };
-    let mut map = [0; 4096];
+    let mut map = [0; crate::sim::AREA];
     map[12] = 3;
     for action in ["Coletando", "Desdobrando tora", "Talhando cabos"] {
         a.start(action, 1);

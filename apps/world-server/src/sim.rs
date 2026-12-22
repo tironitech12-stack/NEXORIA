@@ -1,3 +1,5 @@
+mod geography;
+pub const AREA: usize = 64 * 640;
 pub(crate) mod atlas;
 mod catalog;
 mod cave;
@@ -251,7 +253,7 @@ impl Land {
         let t = self.tick;
         while self.animals.len() < 25 {
             let i = self.animals.len();
-            self.animals.push(4096);
+            self.animals.push(crate::sim::AREA);
             self.animal_kinds.push(cave::species(i, t, self.seed));
         }
         if self.animal_kinds.len() != self.animals.len() {
@@ -259,9 +261,9 @@ impl Land {
         }
         let mut born = vec![];
         for (i, p) in self.animals.iter_mut().enumerate() {
-            if *p == 4096 {
+            if *p == crate::sim::AREA {
                 if (t + i).is_multiple_of(43) {
-                    let q = (t * 71 + i * 193 + self.seed as usize) % 4096;
+                    let q = (t * 71 + i * 193 + self.seed as usize) % crate::sim::AREA;
                     if self.tiles[q] == 0 && self.people.iter().all(|a| distance(q, a.pos) > 6) {
                         *p = q;
                         born.push(i);
@@ -334,6 +336,10 @@ impl Land {
                 a.act_player(t, &mut self.tiles, &mut self.animals);
             } else {
                 a.think(t, &mut self.tiles, &mut self.animals);
+            }
+            if a.adult && a.hp > 0 {
+                a.collect_geology(t, &mut self.tiles);
+                a.refine(t);
             }
             drop(_sail);
             a.life.cause = cognition::motive(a);
@@ -456,7 +462,7 @@ impl Land {
     pub fn old_cabin(&self, i: usize) -> Option<usize> {
         let home = self.people.get(i)?.home;
         let pos = self.people[i].pos;
-        (0..self.tiles.len().min(4096))
+        (0..self.tiles.len().min(crate::sim::AREA))
             .filter(|&p| self.tiles[p] == 6 && home != Some(p))
             .filter(|&p| self.people.iter().all(|a| a.hp <= 0 || a.home != Some(p)))
             .min_by_key(|&p| distance(p, pos))
@@ -1080,7 +1086,7 @@ impl Person {
                     .skip(1)
                     .copied()
                     .filter(|&r| {
-                        r < 4096 && distance(p, r) <= 8 + self.life.identity.points[11] as usize
+                        r < crate::sim::AREA && distance(p, r) <= 8 + self.life.identity.points[11] as usize
                     })
                     .collect();
                 let q = if visible.is_empty() {
@@ -1094,7 +1100,7 @@ impl Person {
                             .iter()
                             .enumerate()
                             .skip(1)
-                            .filter(|(_, r)| **r < 4096 && distance(p, **r) <= range)
+                            .filter(|(_, r)| **r < crate::sim::AREA && distance(p, **r) <= range)
                             .min_by_key(|(_, r)| distance(p, **r))
                             .map(|(i, _)| i);
                         self.start(
@@ -1166,9 +1172,8 @@ impl Person {
         if self.visit_at == Some(self.pos) {
             return;
         }
-        if self.visits.len() != 4096 {
-            self.visits.clear();
-            self.visits.resize(4096, 0);
+        if self.visits.len() != crate::sim::AREA {
+            self.visits.resize(crate::sim::AREA, 0);
         }
         self.visits[self.pos] = self.visits[self.pos].saturating_add(1);
         self.visit_at = Some(self.pos);
@@ -1245,7 +1250,7 @@ impl Person {
         self.thirst < 55 && self.hunger < 50 && self.energy >= 18
     }
     fn seek_friend(&mut self, t: usize, m: &[u8]) {
-        let Some(dest) = self.target.filter(|&p| p < 4096) else {
+        let Some(dest) = self.target.filter(|&p| p < crate::sim::AREA) else {
             self.action = "Procurando alguém no vale".into();
             return;
         };
@@ -1287,7 +1292,7 @@ impl Person {
         }
     }
     fn walkable_in_cell(&self, m: &[u8], cell: usize) -> Option<usize> {
-        (0..4096)
+        (0..crate::sim::AREA)
             .filter(|&p| atlas::cell_id(p) == cell && !cave::blocked(m[p]))
             .min_by_key(|&p| distance(self.pos, p))
     }
@@ -1369,7 +1374,7 @@ impl Person {
         self.wait = self.duration
     }
     fn seek(&mut self, t: usize, m: &[u8], kind: u8, walk: &str, work: &str, d: u8) {
-        let mut goals = [false; 4096];
+        let mut goals = [false; crate::sim::AREA];
         if kind != 0 {
             let mut found = false;
             for (&q, &v) in &self.life.observed {
@@ -1486,7 +1491,7 @@ mod checks {
         a.pos = 2200;
         for t in 1..60 {
             let prev = a.pos;
-            a.explore(&[0; 4096], t);
+            a.explore(&[0; crate::sim::AREA], t);
             assert_eq!(distance(prev, a.pos), 1)
         }
     }
@@ -1497,7 +1502,7 @@ mod checks {
         let mut before = vec![];
         for t in 1..=30 {
             before.push(a.pos);
-            a.explore(&[0; 4096], t);
+            a.explore(&[0; crate::sim::AREA], t);
         }
         assert_eq!(a.recent.len(), 20);
         assert_eq!(Vec::from(a.recent.clone()), before[10..].to_vec());
@@ -1507,13 +1512,13 @@ mod checks {
     fn explores_less_visited_ground() {
         let mut a = person();
         a.pos = 32 * 64 + 32;
-        a.visits = vec![4; 4096];
+        a.visits = vec![4; crate::sim::AREA];
         for (q, visits) in a.visits.iter_mut().enumerate() {
             if q / 64 > 40 {
                 *visits = 0;
             }
         }
-        a.explore(&[0; 4096], 1);
+        a.explore(&[0; crate::sim::AREA], 1);
         let dest = a.target.expect("destino de exploração");
         assert_eq!(a.visit_count(dest), 0);
         assert!(dest / 64 > 40);
@@ -1523,15 +1528,15 @@ mod checks {
         let mut a = person();
         a.pos = 100;
         a.target = Some(100);
-        a.survey(8, &[0; 4096]);
-        a.explore(&[0; 4096], 8);
+        a.survey(8, &[0; crate::sim::AREA]);
+        a.explore(&[0; crate::sim::AREA], 8);
         assert_eq!(a.log.iter().filter(|s| s.contains("Registrei")).count(), 1);
-        a.explore(&[0; 4096], 9);
+        a.explore(&[0; crate::sim::AREA], 9);
         a.pos = 100;
         a.target = Some(100);
         a.cell_at = None;
-        a.survey(20, &[0; 4096]);
-        a.explore(&[0; 4096], 20);
+        a.survey(20, &[0; crate::sim::AREA]);
+        a.explore(&[0; crate::sim::AREA], 20);
         assert_eq!(a.log.iter().filter(|s| s.contains("Registrei")).count(), 1);
     }
     #[test]
@@ -1541,18 +1546,18 @@ mod checks {
         a.prey = Some(1);
         a.start("Caçando com lança", 1);
         let mut animals = [700, 129];
-        a.think(1, &mut [0; 4096], &mut animals);
-        assert_eq!(animals[1], 4096);
+        a.think(1, &mut [0; crate::sim::AREA], &mut animals);
+        assert_eq!(animals[1], crate::sim::AREA);
         assert_eq!(a.goods["Carne"], 2);
         a.prey = Some(1);
         a.start("Caçando com lança", 1);
-        a.think(2, &mut [0; 4096], &mut animals);
+        a.think(2, &mut [0; crate::sim::AREA], &mut animals);
         assert_eq!(a.goods["Carne"], 2)
     }
     #[test]
     fn tool_costs() {
         let mut a = person();
-        let mut m = [0; 4096];
+        let mut m = [0; crate::sim::AREA];
         a.stone = 1;
         a.start("Lascando pedras", 1);
         a.live(1, &mut m, 800);
@@ -1581,7 +1586,7 @@ mod checks {
     fn danger_interrupts() {
         let mut a = person();
         a.start("Descansando", 10);
-        a.live(1, &mut [0; 4096], 129);
+        a.live(1, &mut [0; crate::sim::AREA], 129);
         assert_eq!(a.wait, 0);
         assert_eq!(a.action, "Fugindo do lobo");
         assert_ne!(a.pos, 128);
@@ -1591,7 +1596,7 @@ mod checks {
         let mut a = person();
         let mut b = person();
         b.profile = 2;
-        let mut m = [0; 4096];
+        let mut m = [0; crate::sim::AREA];
         m[129] = 3;
         m[192] = 5;
         a.live(1, &mut m, 800);
@@ -1602,7 +1607,7 @@ mod checks {
     fn research() {
         let mut a = person();
         a.bag = [0, 1, 1];
-        let mut m = [0; 4096];
+        let mut m = [0; crate::sim::AREA];
         for t in 1..15 {
             a.live(t, &mut m, 800);
             assert!(!a.skill)
@@ -1619,7 +1624,7 @@ mod checks {
     fn unreachable() {
         let mut a = person();
         a.thirst = 60;
-        let mut m = [0; 4096];
+        let mut m = [0; crate::sim::AREA];
         a.live(1, &mut m, 800);
         assert_eq!(a.bag, [0; 3]);
         assert_eq!(distance(a.pos, 128), 1);
@@ -1641,7 +1646,7 @@ mod checks {
         let mut w = Land::new(518, false);
         w.add("Tironi", 0, 0);
         w.tiles.fill(0);
-        w.animals = vec![4096; 25];
+        w.animals = vec![crate::sim::AREA; 25];
         w.animal_kinds = vec![0; 25];
         let home = 20 * 64 + 20;
         let cabin = 20 * 64 + 24;

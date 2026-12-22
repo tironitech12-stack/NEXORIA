@@ -59,32 +59,41 @@ pub fn spots(m: &[u8], extra: &[(usize, u8)]) -> Vec<(usize, u8)> {
     let mut out: Vec<_> = m
         .iter()
         .enumerate()
-        .take(4096)
+        .take(crate::sim::AREA)
         .filter(|&(_, &k)| is_building(k))
         .map(|(p, &k)| (p, k))
         .collect();
     for &(p, k) in extra {
-        if p < 4096 && !out.iter().any(|&(q, _)| q == p) {
+        if p < crate::sim::AREA && !out.iter().any(|&(q, _)| q == p) {
             out.push((p, k));
         }
     }
     out
 }
+// Largest padded sprite spans 80 pixels. Only nearby anchors can intersect.
+fn nearby<'a>(m: &'a [u8], extra: &'a [(usize,u8)], pos:usize) -> impl Iterator<Item=(usize,u8)> + 'a {
+    let x=pos%64;
+    let y=pos/64;
+    (y.saturating_sub(4)..=(y+4).min(639)).flat_map(move |row| {
+        (x.saturating_sub(4)..=(x+4).min(63)).map(move |col| row*64+col)
+    }).filter_map(move |p| m.get(p).copied().filter(|&k| is_building(k)).map(|k|(p,k)))
+    .chain(extra.iter().copied().filter(move |&(p,_)|p<m.len() && !is_building(m[p])))
+}
 pub fn tile_taken(m: &[u8], extra: &[(usize, u8)], pos: usize) -> bool {
-    if pos >= 4096 {
+    if pos >= crate::sim::AREA {
         return true;
     }
     let left = (pos % 64) as f32 * TILE;
     let top = (pos / 64) as f32 * TILE;
     let right = left + TILE;
     let bottom = top + TILE;
-    spots(m, extra).into_iter().any(|(q, k)| {
+    nearby(m, extra, pos).any(|(q, k)| {
         let (l, t, r, b) = sprite_rect(q, k);
         l < right && r > left && t < bottom && b > top
     })
 }
 pub fn fits(m: &[u8], extra: &[(usize, u8)], pos: usize, kind: u8, ignore: Option<usize>) -> bool {
-    if pos >= 4096 || m.len() < 4096 || cave::blocked(m[pos]) || cave::is_cave(m[pos]) {
+    if pos >= crate::sim::AREA || m.len() < crate::sim::AREA || cave::blocked(m[pos]) || cave::is_cave(m[pos]) {
         return false;
     }
     let tile_ok = if kind == 9 {
@@ -95,12 +104,12 @@ pub fn fits(m: &[u8], extra: &[(usize, u8)], pos: usize, kind: u8, ignore: Optio
         m[pos] == 0 || (is_building(kind) && m[pos] == kind)
     };
     tile_ok
-        && spots(m, extra).into_iter().all(|(q, k)| {
+        && nearby(m, extra, pos).all(|(q, k)| {
             ignore == Some(q) || (q == pos && k == kind) || !sprites_overlap(pos, kind, q, k)
         })
 }
 pub fn open_near(m: &[u8], extra: &[(usize, u8)], home: usize) -> Option<usize> {
-    (0..4096)
+    (0..crate::sim::AREA)
         .filter(|&q| m[q] == 0 && !tile_taken(m, extra, q))
         .min_by_key(|&q| distance(q, home))
 }
@@ -109,11 +118,11 @@ fn next_kind(stage: usize) -> u8 {
 }
 impl Land {
     pub fn sync_buildings(&mut self) {
-        if self.tiles.len() != 4096 {
+        if self.tiles.len() != crate::sim::AREA {
             return;
         }
         let mut next = Vec::new();
-        for pos in 0..4096 {
+        for pos in 0..crate::sim::AREA {
             let kind = self.tiles[pos];
             if !is_building(kind) {
                 continue;
@@ -186,17 +195,17 @@ impl Land {
         ignore: Option<usize>,
         extra: &[(usize, u8)],
     ) -> Option<usize> {
-        (0..4096)
+        (0..crate::sim::AREA)
             .filter(|&q| ignore != Some(q) && fits(&self.tiles, extra, q, kind, ignore))
             .min_by_key(|&q| (distance(q, home), q))
     }
     pub fn settle_builds(&mut self) {
-        if self.tiles.len() != 4096 {
+        if self.tiles.len() != crate::sim::AREA {
             return;
         }
         let mut kept_homes = Vec::new();
         for i in 0..self.people.len() {
-            let Some(home) = self.people[i].home.filter(|&p| p < 4096) else {
+            let Some(home) = self.people[i].home.filter(|&p| p < crate::sim::AREA) else {
                 continue;
             };
             let kind = self.tiles[home];
@@ -227,7 +236,7 @@ impl Land {
             let home = self.people[i].home.unwrap_or(self.people[i].pos);
             let sites = self.people[i].business.sites.clone();
             for (n, site) in sites.into_iter().enumerate() {
-                if site >= 4096 || Some(site) == self.people[i].home {
+                if site >= crate::sim::AREA || Some(site) == self.people[i].home {
                     continue;
                 }
                 let kind = self.tiles[site];
@@ -249,7 +258,7 @@ impl Land {
                     self.tiles[site] = kind;
                 }
             }
-            if let Some(plot) = self.people[i].furnace.filter(|&p| p < 4096) {
+            if let Some(plot) = self.people[i].furnace.filter(|&p| p < crate::sim::AREA) {
                 let extra = self.holds();
                 if (distance(plot, home) > 14
                     || !fits(&self.tiles, &extra, plot, FURNACE, Some(plot)))
@@ -258,7 +267,7 @@ impl Land {
                     self.people[i].furnace = Some(q);
                 }
             }
-            if let Some(plot) = self.people[i].life.plot.filter(|&p| p < 4096)
+            if let Some(plot) = self.people[i].life.plot.filter(|&p| p < crate::sim::AREA)
                 && matches!(self.tiles[plot], 7 | 8)
                 && tile_taken(&self.tiles, &self.holds(), plot)
                 && let Some(q) = open_near(&self.tiles, &self.holds(), home)
@@ -547,7 +556,7 @@ impl Person {
         adjacent(home)
             .find(|&q| fits(m, &self.claims, q, FURNACE, None))
             .or_else(|| {
-                (0..4096)
+                (0..crate::sim::AREA)
                     .filter(|&q| fits(m, &self.claims, q, FURNACE, None))
                     .min_by_key(|&q| distance(q, home) * 10 + distance(q, self.pos))
             })
@@ -863,7 +872,7 @@ impl Person {
             .plot
             .is_none_or(|p| !fits(m, &self.claims, p, next_kind(stage), None))
         {
-            self.business.plot = (0..4096)
+            self.business.plot = (0..crate::sim::AREA)
                 .filter(|&q| fits(m, &self.claims, q, next_kind(stage), None))
                 .min_by_key(|&q| distance(q, home) * 10 + distance(q, self.pos));
         }
@@ -1068,7 +1077,7 @@ mod tests {
         a.goods.insert("Tábua".into(), 20);
         a.business.goal = 1;
         a.business.plot = Some(12);
-        let mut m = [0; 4096];
+        let mut m = [0; crate::sim::AREA];
         m[12] = 6;
         let msg = a.finish_site(&mut m);
         assert!(msg.contains("Casa de madeira"));
@@ -1151,7 +1160,7 @@ mod tests {
         a.business.goal = 2;
         a.goods.insert("Tábua".into(), 6);
         a.goods.insert("Cabo".into(), 2);
-        let mut m = [0; 4096];
+        let mut m = [0; crate::sim::AREA];
         m[12] = 9;
         m[13] = 10;
         assert!(a.plan_work(1, &m));
@@ -1190,7 +1199,7 @@ mod tests {
         a.business.offers = 3;
         a.goods.insert("Metal".into(), 4);
         a.bag = [1, 3, 2];
-        let m = [0; 4096];
+        let m = [0; crate::sim::AREA];
         assert!(!a.plan_work(10, &m));
         assert!(!a.plan_work(100, &m));
         a.focus = "caçar".into();

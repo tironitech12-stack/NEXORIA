@@ -10,15 +10,15 @@ pub const SHROOM: u8 = 19;
 pub const MOUTH_POS: usize = 15 * 64 + 12;
 
 pub fn is_cave(tile: u8) -> bool {
-    (WALL..=SHROOM).contains(&tile)
+    (WALL..=SHROOM).contains(&tile) || (80..=96).contains(&tile)
 }
 
 pub fn blocked(tile: u8) -> bool {
-    tile == 1 || tile == WALL || tile == POOL
+    matches!(tile, 1 | 23 | 24) || tile == WALL || tile == POOL
 }
 
 pub fn walk_cave(tile: u8) -> bool {
-    matches!(tile, FLOOR | MOUTH | ORE | SHROOM)
+    matches!(tile, FLOOR | MOUTH | ORE | SHROOM | 80..=96)
 }
 
 fn put(tiles: &mut [u8], x: usize, y: usize, tile: u8) {
@@ -125,7 +125,12 @@ impl Land {
     }
 
     pub fn restore(&mut self) {
-        if self.tiles.len() != 4096 {
+        if self.tiles.len() == 4096 {
+            for p in &mut self.animals { if *p == 4096 { *p = AREA; } }
+            if !present(&self.tiles) { carve(&mut self.tiles); }
+            geography::extend(self);
+        }
+        if self.tiles.len() != crate::sim::AREA {
             return;
         }
         if !present(&self.tiles) {
@@ -142,13 +147,13 @@ impl Land {
         }
         while self.animals.len() < 25 {
             let i = self.animals.len();
-            self.animals.push(4096);
+            self.animals.push(crate::sim::AREA);
             self.animal_kinds.push(species(i, self.tick, self.seed));
         }
         for person in &mut self.people {
             settle_purse(person);
             person.energy = person.energy.max(0);
-            if person.pos < 4096 && blocked(self.tiles[person.pos]) {
+            if person.pos < crate::sim::AREA && blocked(self.tiles[person.pos]) {
                 person.pos = MOUTH_POS;
             }
             if person.fire && person.fire_fuel == 0 {
@@ -166,8 +171,8 @@ impl Land {
             }
         }
         for (i, pos) in self.animals.iter_mut().enumerate() {
-            if *pos < 4096 && (blocked(self.tiles[*pos]) || is_cave(self.tiles[*pos])) {
-                *pos = 4096;
+            if *pos < crate::sim::AREA && (blocked(self.tiles[*pos]) || is_cave(self.tiles[*pos])) {
+                *pos = crate::sim::AREA;
             }
             if i == 0 {
                 self.animal_kinds[0] = 0;
@@ -421,7 +426,7 @@ mod tests {
     fn tired_thirsty_person_leaves_cave_instead_of_looping_at_mouth() {
         let mut w = Land::new(518, false);
         w.add("Tironi", 0, 0);
-        w.animals[0] = 4096;
+        w.animals[0] = crate::sim::AREA;
         {
             let a = &mut w.people[0];
             a.pos = 14 * 64 + 13;

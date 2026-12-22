@@ -140,7 +140,7 @@ mod tests {
         let mut w = world();
         let mut link = Link::new();
         let first = parse(&link.pack(None, true, view(&mut w)));
-        assert_eq!(first["tiles"].as_array().unwrap().len(), 4096);
+        assert_eq!(first["tiles"].as_array().unwrap().len(), crate::sim::AREA);
         let same = link.pack(rev(&first), true, view(&mut w));
         assert!(same.len() < 80, "{same}");
         let same = parse(&same);
@@ -158,12 +158,12 @@ mod tests {
         let second = parse(&link.pack(rev(&first), true, view(&mut w)));
         for have in [rev(&first), Some(0), Some(u64::MAX), None] {
             let full = parse(&link.pack(have, true, view(&mut w)));
-            assert_eq!(full["tiles"].as_array().unwrap().len(), 4096);
+            assert_eq!(full["tiles"].as_array().unwrap().len(), crate::sim::AREA);
             assert!(full.get("delta").is_none());
         }
         // Outra conexão (ou servidor reiniciado) não aceita a revisão antiga.
         let full = parse(&Link::new().pack(rev(&second), true, view(&mut w)));
-        assert_eq!(full["tiles"].as_array().unwrap().len(), 4096);
+        assert_eq!(full["tiles"].as_array().unwrap().len(), crate::sim::AREA);
     }
     #[test]
     fn old_client_still_gets_full_map() {
@@ -175,7 +175,7 @@ mod tests {
         let mut link = Link::new();
         for _ in 0..3 {
             let packet = parse(&link.pack(None, false, view(&mut w)));
-            assert_eq!(packet["tiles"].as_array().unwrap().len(), 4096);
+            assert_eq!(packet["tiles"].as_array().unwrap().len(), crate::sim::AREA);
             w.step();
         }
         assert!(link.sent.is_none());
