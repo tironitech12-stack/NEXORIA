@@ -282,8 +282,11 @@ mod tests {
         }
         assert_eq!(a.business.creations.len(), 1);
         assert!(a.life.garden.is_some());
+        assert!(a.manual.is_empty());
+        a.order("parar", "", 92).unwrap();
+        a.mind(93, &mut m, &mut [4095]);
         assert_eq!(a.manual, "parar");
-        a.order("auto", "", 91).unwrap();
+        a.order("auto", "", 94).unwrap();
         assert!(a.manual.is_empty());
         a.player = false;
         assert!(a.order("madeira", "", 92).is_err());

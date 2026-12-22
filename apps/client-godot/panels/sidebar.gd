@@ -20,10 +20,10 @@ func setup(c):
 	var journal=tab in ["Diário","Memórias"]
 	var chat=tab=="Conversa"
 	var person=tab=="Pessoa"
-	var inspect=c.inspect_pos>=0
+	var inspect=c.inspect_pos>=0 or c.inspect_who>=0
 	var banner=T.put(self,Panel.new(),7,7,250,40)
 	banner.add_theme_stylebox_override("panel",T.frame("305841" if person else "663823"))
-	heading=T.label(banner,"Construção" if inspect else tab,10,0,124 if journal else 160,40,T.GOLD,19)
+	heading=T.label(banner,"Habitante" if c.inspect_who>=0 else ("Construção" if inspect else tab),10,0,124 if journal else 160,40,T.GOLD,19)
 	c.hud.folds.side.attach(self,banner)
 	c.hud.folds.side.corner.position=Vector2(173,4)
 	T.button(banner,"×",210,4,35,32,c.close_inspect if inspect else c.show_tab.bind(""),"Fechar (Esc)")
@@ -34,6 +34,7 @@ func setup(c):
 		banner.get_child(-1).position.x=204
 		banner.get_child(-1).size.x=43
 		heading.size.x=70 if tab=="Diário" else 140
+		if tab=="Diário":heading.add_theme_font_size_override("font_size",15)
 	if tab=="Diário":
 		heading.text="Decisões" if c.decision_log else "Diário"
 		var toggle=T.button(banner,"Diário" if c.decision_log else "Decisões",95,4,76,32,toggle_log)
@@ -70,6 +71,9 @@ func setup(c):
 	if inspect:
 		c.inspect_title=heading
 		c.inspect_body=body
+		if c.inspect_who>=0 and c.data.get("id")!=null and c.inspect_who!=int(c.data.id) and not c.demo:
+			footer=54
+			foot(T.button(self,"Conversar",10,0,244,38,c.hail.bind(c.inspect_who)),46)
 	if journal:
 		var labels=["Recentes","Anteriores","Memórias" if tab=="Diário" else "Diário"]
 		for i in 3:

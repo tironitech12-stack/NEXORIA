@@ -287,11 +287,11 @@ func open_panel(asked=true):
 	game.entry=null
 	game.body=null
 	dock.highlight(game.tab)
-	if game.tab=="" and game.inspect_pos<0:
+	if game.tab=="" and game.inspect_pos<0 and game.inspect_who<0:
 		layout()
 		return
 	if asked and folds.side.folded():Prefs.set_fold("side",false)
-	folds.side.caption.text="Construção" if game.inspect_pos>=0 else game.tab
+	folds.side.caption.text="Habitante" if game.inspect_who>=0 else ("Construção" if game.inspect_pos>=0 else game.tab)
 	sidebar=T.put(self,Sidebar.new(),0,0,RIGHT,300)
 	sidebar.setup(game)
 	layout()
@@ -387,7 +387,7 @@ func shortcut(event):
 	if not event is InputEventKey or not event.pressed or event.echo:return false
 	if event.keycode==KEY_ESCAPE:
 		if not visible:show()
-		elif game.inspect_pos>=0:game.close_inspect()
+		elif game.inspect_pos>=0 or game.inspect_who>=0:game.close_inspect()
 		elif game.tab!="":game.show_tab("")
 		else:game.back()
 		return true

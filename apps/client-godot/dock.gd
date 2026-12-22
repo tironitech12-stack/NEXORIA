@@ -19,6 +19,7 @@ func setup(game):
 		hint.visible=not Touch.on() # sem teclado físico, a letra do atalho só atrapalha
 		var caption=T.label(b,title,0,0,90,20,T.CREAM,15)
 		caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		if Touch.on():caption.add_theme_font_size_override("font_size",13)
 		choices.append(b)
 		parts.append([pic,hint,caption])
 	resized.connect(fit)

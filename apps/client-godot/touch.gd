@@ -196,7 +196,9 @@ func make_thumb(parent):
 	return thumb
 
 func adapt(node):
-	if node is BaseButton and node.get_script()==null:node.set_script(Hit)
+	if node is BaseButton and node.get_script()==null:
+		node.set_script(Hit)
+		node.tooltip_text="" # depois do toque a dica ficaria presa sobre o botão
 	elif node is ScrollContainer:node.scroll_deadzone=1000000 # a rolagem por toque é a desta camada
 	elif node is RichTextLabel:node.selection_enabled=false
 	elif node is AcceptDialog:return
@@ -214,6 +216,8 @@ func fit_menu(menu):
 	menu.content_scale_factor=size_up
 	menu.max_size=Vector2i(area.size)
 	menu.size=Vector2i(Vector2(menu.size.x,0))
+	# Folga para as bordas do tema; sem ela sobra uma barra de rolagem à toa.
+	menu.size.y=mini(int(area.size.y),menu.size.y+int(14*size_up))
 	var edge=(area.end-Vector2(menu.size)).max(area.position)
 	menu.position=Vector2i(Vector2(menu.position).clamp(area.position,edge))
 
@@ -278,6 +282,7 @@ func _process(dt):
 		create.content=Rect2(128,40,1024,640)
 		fit_screen(create)
 		game.status.position=Vector2(175,648)
+		game.status.z_index=1 # o aviso de erro fica sobre o painel, que cobre a tela
 	else:
 		create.scroll=0
 		create.thumb.hide()
@@ -303,8 +308,23 @@ func _process(dt):
 			fit_screen(menu)
 			menu.apply()
 	else:menu.thumb.hide()
+	place_meter()
 	if game.screen!="world":sharpen(create.zoom if game.screen=="create" else menu.zoom if game.opening.popup.visible else 1.0)
 	if notice.visible and (game.screen!="menu" or Time.get_ticks_msec()-leaving>2500):notice.hide()
+
+# Contador de FPS dentro da área segura; no vale, no vão entre o cartão e o relógio.
+func place_meter():
+	var meter=Prefs.meter
+	if not meter.visible:return
+	var area=safe(self)
+	var middle=area.get_center().x
+	if game.screen=="world" and is_instance_valid(game.hud):
+		var hud=game.hud
+		var left=hud.card.position.x+hud.LEFT
+		var right=(hud.folds.clock.tab if hud.folds.clock.folded() else hud.chip).position.x
+		middle=hud.position.x+(left+right)/2*hud.scale.x
+	meter.scale=Vector2.ONE*unit(self)
+	meter.position=Vector2(middle-meter.size.x*meter.scale.x/2,area.position.y+4)
 
 # Letras desenhadas no tamanho final; no vale, quem cuida disso é o HUD.
 func sharpen(zoom):
@@ -384,9 +404,19 @@ func follow_finger(e,win):
 		else:
 			if not pan.is_empty() and pan.index==e.index:pan={}
 			if fingers.has(e.index):lift_finger(e)
+			rest.call_deferred(win)
 	elif e is InputEventScreenDrag:
 		if fingers.has(e.index):drag_map(e)
 		elif not pan.is_empty() and pan.index==e.index and pan.win==win:drag_list(e)
+
+# O mouse emulado fica parado onde o dedo saiu e o botão pareceria escolhido: tira ele dali.
+func rest(win):
+	var view=win if is_instance_valid(win) else get_tree().root
+	if not view.gui_get_hovered_control() is BaseButton:return
+	var away=InputEventMouseMotion.new()
+	away.device=InputEvent.DEVICE_ID_EMULATION
+	away.position=Vector2(-9999,-9999)
+	view.push_input(away,true)
 
 func drag_list(e):
 	var target=pan.target

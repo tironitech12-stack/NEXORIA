@@ -294,7 +294,7 @@ func check_row(panel,caption,y,value,on_toggle):
 	return c
 
 func settings():
-	var panel=block("Configurações",680,510,165)
+	var panel=block("Configurações",680,552,144)
 	var first=slider_row(panel,"Brilho",64,roundf(Prefs.brightness*100),50,150,func(v): Prefs.set_value("brightness",v/100.0))
 	choice_row(panel,"Sombras",106,Prefs.SHADOWS,Prefs.shadows,func(i): Prefs.set_value("shadows",i))
 	choice_row(panel,"Qualidade",148,Prefs.QUALITY,Prefs.quality,func(i): Prefs.set_value("quality",i))
@@ -304,6 +304,7 @@ func settings():
 	check_row(panel,"Silenciar música e efeitos (M)",274,Prefs.muted,func(v): Prefs.set_value("muted",v))
 	var full=check_row(panel,"Tela cheia (F11)",316,get_window().mode==Window.MODE_FULLSCREEN,func(_v): fullscreen_requested.emit())
 	check_row(panel,"Reduzir animações do HUD",358,reduced,func(v): reduced=v)
+	check_row(panel,"Mostrar FPS",400,Prefs.show_fps,func(v): Prefs.set_value("show_fps",v))
 	first.grab_focus()
 
 func build_mute_button():

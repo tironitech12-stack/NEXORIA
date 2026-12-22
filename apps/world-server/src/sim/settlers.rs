@@ -105,6 +105,8 @@ impl Land {
                 }
                 a.life.identity.goal = (i % 4) as u8;
                 a.life.identity.value = ((i / 4) % 4) as u8;
+                a.life.short_plan = a.life.ambition.clone();
+                a.life.strategy = a.prompt.chars().take(120).collect();
                 a.bag[0] = 3;
             }
         }
@@ -142,7 +144,7 @@ impl Land {
                 continue;
             }
             let a = &self.people[i];
-            if !free(a, self.tick) {
+            if !free(a, self.tick) || (a.player && !a.model.is_empty()) {
                 continue;
             }
             let near = self
@@ -168,7 +170,7 @@ impl Land {
                 "ultima_decisao":a.life.decisions.front(),"traido_por":a.life.betrayed,
                 "talento":a.life.specialty,"moedas":a.coins,"acordo":a.life.pact.as_ref().map(|p|&p.with)
             }));
-            if group.len() == 10 {
+            if group.len() == 16 {
                 break;
             }
         }
@@ -231,6 +233,18 @@ impl Land {
                 if a.life.intrigue && row["trair"] == true {
                     self.break_pact(i);
                 } else {
+                    let mind = task["model"].as_str().unwrap_or("GPT").to_string();
+                    let pact = self.people[i]
+                        .life
+                        .pact
+                        .as_ref()
+                        .map(|p| p.task.clone())
+                        .unwrap_or_default();
+                    self.people[i].life.mind = mind;
+                    self.people[i].life.short_plan = why.clone();
+                    if !pact.is_empty() {
+                        self.people[i].life.strategy = pact;
+                    }
                     self.people[i].trace(self.tick, &format!("Decidi honrar o acordo · {why}"));
                     accepted.insert(i, goal);
                     continue;
@@ -239,6 +253,25 @@ impl Land {
             let a = &mut self.people[i];
             if let Some(aim) = row["ambicao"].as_str().filter(|s| !s.trim().is_empty()) {
                 a.life.ambition = aim.chars().take(100).collect();
+            }
+            a.life.mind = task["model"].as_str().unwrap_or("GPT").into();
+            a.life.short_plan = row["plano_curto"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(why.as_str())
+                .chars()
+                .take(140)
+                .collect();
+            a.life.strategy = row["estrategia"]
+                .as_str()
+                .or_else(|| row["plano_longo"].as_str())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(a.life.ambition.as_str())
+                .chars()
+                .take(160)
+                .collect();
+            if let Some(long) = row["plano_longo"].as_str().filter(|s| !s.trim().is_empty()) {
+                a.life.ambition = long.chars().take(100).collect();
             }
             a.focus = goal.into();
             a.until = self.tick + 180;

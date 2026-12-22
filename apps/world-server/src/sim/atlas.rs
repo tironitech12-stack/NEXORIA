@@ -42,7 +42,11 @@ pub fn cell_id(p: usize) -> usize {
 
 pub fn cell_name(id: usize) -> String {
     let col = (b'a' + (id % COLS) as u8) as char;
-    format!("{}{col}{}", ["", "l", "ll", "oo", "o"][id / (COLS * ROWS)], id / COLS % ROWS + 1)
+    format!(
+        "{}{col}{}",
+        ["", "l", "ll", "oo", "o"][id / (COLS * ROWS)],
+        id / COLS % ROWS + 1
+    )
 }
 
 pub fn pos_name(p: usize) -> String {

@@ -4,47 +4,105 @@ pub struct Collective {
     model: String,
     cursor: usize,
     next: Instant,
-    pending: Option<mpsc::Receiver<(Value,Value)>>,
+    pending: Option<mpsc::Receiver<(Value, Value)>>,
     pub status: String,
 }
 impl Collective {
-    pub fn new(db:&Connection)->Self {
-        let model=std::env::var("NEXORIA_WORLD_MODEL").unwrap_or_default();
+    pub fn new(db: &Connection) -> Self {
+        let model = std::env::var("NEXORIA_WORLD_MODEL").unwrap_or_default();
         db.execute_batch("CREATE TABLE IF NOT EXISTS world_round(id INTEGER PRIMARY KEY, sent INTEGER, cursor INTEGER)").unwrap();
-        let cursor=db.query_row("SELECT cursor FROM world_round WHERE id=1",[],|r|r.get(0)).optional().unwrap().unwrap_or(0);
-        Self{model,cursor,next:Instant::now(),pending:None,status:"IA local".into()}
+        let cursor = db
+            .query_row("SELECT cursor FROM world_round WHERE id=1", [], |r| {
+                r.get(0)
+            })
+            .optional()
+            .unwrap()
+            .unwrap_or(0);
+        Self {
+            model,
+            cursor,
+            next: Instant::now(),
+            pending: None,
+            status: "IA local".into(),
+        }
     }
-    pub fn update(&mut self,w:&mut Land,db:&Connection)->bool{
-        if self.model.is_empty() || std::env::var_os("OPENAI_API_KEY").is_none(){return false}
-        if let Some(rx)=&self.pending {
-            match rx.try_recv() {
-                Ok((task,result))=>{
-                    self.pending=None;
-                    let n=w.enact(&task,&result);
-                    self.status=if n>0 {format!("{} · {n} decisões no último grupo",self.model)}
-                        else {format!("IA local · HTTP {} · 0 decisões",result["http"])};
-                    println!("Rodízio: {} · cursor {} · vivos {}",self.status,self.cursor,w.people.iter().filter(|a|a.hp>0).count());
-                    return n>0
-                },
-                Err(mpsc::TryRecvError::Empty)=>return false,
-                Err(_)=>{self.pending=None; self.status="IA local · falha na consulta".into();}
+    pub fn update(&mut self, w: &mut Land, db: &Connection) -> bool {
+        if self.model.is_empty() || std::env::var_os("OPENAI_API_KEY").is_none() {
+            return false;
+        }
+        for a in &mut w.people {
+            if a.hp <= 0 {
+                continue;
+            }
+            if a.model.is_empty() {
+                a.model = self.model.clone();
+            }
+            if a.life.mind.is_empty() {
+                a.life.mind = a.model.clone();
+            }
+            if a.life.short_plan.is_empty() {
+                a.life.short_plan = if !a.life.cause.is_empty() {
+                    a.life.cause.clone()
+                } else if !a.focus.is_empty() {
+                    a.focus.clone()
+                } else {
+                    "decidir o próximo passo".into()
+                };
+            }
+            if a.life.strategy.is_empty() {
+                a.life.strategy = if !a.prompt.is_empty() {
+                    a.prompt.chars().take(120).collect()
+                } else if !a.life.ambition.is_empty() {
+                    a.life.ambition.clone()
+                } else {
+                    "agir conforme as necessidades e o que já viveu".into()
+                };
             }
         }
-        if Instant::now()<self.next{return false}
-        self.next=Instant::now()+Duration::from_secs(2);
-        let mut cursor=self.cursor;
-        let group=w.round(&mut cursor);
-        if group.is_empty(){return false}
-        if !matches!(db.execute("INSERT INTO world_round VALUES(1,unixepoch(),?1) ON CONFLICT(id) DO UPDATE SET sent=excluded.sent,cursor=excluded.cursor WHERE excluded.sent>=world_round.sent+60",[cursor]),Ok(1)){return false}
-        self.cursor=cursor;
-        self.next=Instant::now()+Duration::from_secs(60);
-        let task=json!({"model":self.model,"grupo":group});
-        let (tx,rx)=mpsc::sync_channel(1);
-        self.pending=Some(rx);
-        self.status=format!("{} · consultando o grupo",self.model);
-        thread::spawn(move||{
-            let result=call(&task,None).unwrap_or(Value::Null);
-            let _=tx.send((task,result));
+        if let Some(rx) = &self.pending {
+            match rx.try_recv() {
+                Ok((task, result)) => {
+                    self.pending = None;
+                    let n = w.enact(&task, &result);
+                    self.status = if n > 0 {
+                        format!("{} · {n} decisões no último grupo", self.model)
+                    } else {
+                        format!("IA local · HTTP {} · 0 decisões", result["http"])
+                    };
+                    println!(
+                        "Rodízio: {} · cursor {} · vivos {}",
+                        self.status,
+                        self.cursor,
+                        w.people.iter().filter(|a| a.hp > 0).count()
+                    );
+                    return n > 0;
+                }
+                Err(mpsc::TryRecvError::Empty) => return false,
+                Err(_) => {
+                    self.pending = None;
+                    self.status = "IA local · falha na consulta".into();
+                }
+            }
+        }
+        if Instant::now() < self.next {
+            return false;
+        }
+        self.next = Instant::now() + Duration::from_secs(2);
+        let mut cursor = self.cursor;
+        let group = w.round(&mut cursor);
+        if group.is_empty() {
+            return false;
+        }
+        if !matches!(db.execute("INSERT INTO world_round VALUES(1,unixepoch(),?1) ON CONFLICT(id) DO UPDATE SET sent=excluded.sent,cursor=excluded.cursor WHERE excluded.sent>=world_round.sent+15",[cursor]),Ok(1)){return false}
+        self.cursor = cursor;
+        self.next = Instant::now() + Duration::from_secs(15);
+        let task = json!({"model":self.model,"grupo":group});
+        let (tx, rx) = mpsc::sync_channel(1);
+        self.pending = Some(rx);
+        self.status = format!("{} · consultando o grupo", self.model);
+        thread::spawn(move || {
+            let result = call(&task, None).unwrap_or(Value::Null);
+            let _ = tx.send((task, result));
         });
         false
     }
@@ -97,7 +155,12 @@ impl Advisor {
         let (tx, jobs) = mpsc::sync_channel::<Value>(1);
         let (out, rx) = mpsc::channel();
         let mut status = "IA local".to_string();
-        if owner.is_some() || ollama_up() {
+        if owner.is_some()
+            || ollama_up()
+            || std::env::var("OPENAI_API_KEY")
+                .ok()
+                .is_some_and(|k| !k.trim().is_empty())
+        {
             status = "Consultando modelos…".into();
             thread::spawn(move || {
                 while let Ok(task) = jobs.recv() {
@@ -154,7 +217,13 @@ impl Advisor {
             return;
         }
         if i != owner && a.player {
-            let Some(entry) = user.chat.front().filter(|line| line.ends_with(&format!("{}  ·  {text}", user.name))) else { return };
+            let Some(entry) = user
+                .chat
+                .front()
+                .filter(|line| line.ends_with(&format!("{}  ·  {text}", user.name)))
+            else {
+                return;
+            };
             let task = json!({"guide":true,"actor":owner,"interlocutor":user.name,
                 "nome":user.name,"model":user.model,"chat":text,
                 "destinatario":a.name,"atividade_visivel":a.action});
@@ -168,8 +237,14 @@ impl Advisor {
         }
         let history = if direct { &a.life.player_chat } else { &a.chat };
         let Some(entry) = history.front() else { return };
-        if !entry.lines().next().is_some_and(|line|line.ends_with(&format!("Você  ·  {text}")))
-            || entry.contains("confio o bastante") || entry.contains("Vou com você.") || entry.contains("Fico por aqui.") {
+        if !entry
+            .lines()
+            .next()
+            .is_some_and(|line| line.ends_with(&format!("Você  ·  {text}")))
+            || entry.contains("confio o bastante")
+            || entry.contains("Vou com você.")
+            || entry.contains("Fico por aqui.")
+        {
             return;
         }
         if entry
@@ -186,6 +261,7 @@ impl Advisor {
             task["histórico"] = json!(history.iter().skip(1).take(5).collect::<Vec<_>>());
             task["sentimento"] = json!(a.life.feeling());
             task["modo_manual"] = json!(a.manual);
+            task["parado_pelo_jogador"] = json!(a.life.explicit_stop);
             task["prioridade"] = json!(a.focus);
             task["dor"] = json!(a.life.pain);
             task["sono"] = json!(a.life.sleep);
@@ -230,20 +306,37 @@ impl Advisor {
             }
             if task.get("council").is_some() {
                 let Some(owner) = id else { continue };
-                if task["model"] != w.people[owner].model { continue; }
+                if task["model"] != w.people[owner].model {
+                    continue;
+                }
                 let Some(i) = task.get("quem").and_then(Value::as_u64).map(|v| v as usize) else {
                     continue;
                 };
                 let Some(other) = task.get("outro").and_then(Value::as_str) else {
                     continue;
                 };
-                let Some(j) = w.people.iter().position(|p| p.name == other) else { continue };
-                if i >= w.people.len() || task["nome"] != w.people[i].name ||
-                    [(i,j),(j,i)].iter().any(|&(x,y)| {
+                let Some(j) = w.people.iter().position(|p| p.name == other) else {
+                    continue;
+                };
+                if i >= w.people.len()
+                    || task["nome"] != w.people[i].name
+                    || [(i, j), (j, i)].iter().any(|&(x, y)| {
                         let p = &w.people[x];
-                        p.hp <= 0 || (p.player && (x != owner || !p.manual.is_empty() || p.walk.is_some() || p.hail_who.is_some()))
-                            || !p.life.pact.as_ref().is_some_and(|v| v.with == w.people[y].name && v.until > w.tick && task["plano_local"] == v.task)
-                    }) { continue; }
+                        p.hp <= 0
+                            || (p.player
+                                && (x != owner
+                                    || !p.manual.is_empty()
+                                    || p.walk.is_some()
+                                    || p.hail_who.is_some()))
+                            || !p.life.pact.as_ref().is_some_and(|v| {
+                                v.with == w.people[y].name
+                                    && v.until > w.tick
+                                    && task["plano_local"] == v.task
+                            })
+                    })
+                {
+                    continue;
+                }
                 if let Some(answer) = result.as_object() {
                     let agreed = answer
                         .get("acordo")
@@ -282,7 +375,11 @@ impl Advisor {
                     continue;
                 };
                 if task["model"] != w.people[owner].model
-                    || (if task["jogador"] == true { i != owner } else { task["interlocutor"] != w.people[owner].name })
+                    || (if task["jogador"] == true {
+                        i != owner
+                    } else {
+                        task["interlocutor"] != w.people[owner].name
+                    })
                 {
                     continue;
                 }
@@ -298,11 +395,16 @@ impl Advisor {
                 if task["guide"] == true {
                     if let Some(answer) = result.as_str().filter(|s| !s.trim().is_empty()) {
                         if let Some(line) = a.chat.iter_mut().find(|l| **l == entry) {
-                            line.push_str(&format!("\nAssistente · {} · {}", a.model, answer.chars().take(700).collect::<String>()));
+                            line.push_str(&format!(
+                                "\nAssistente · {} · {}",
+                                a.model,
+                                answer.chars().take(700).collect::<String>()
+                            ));
                         }
                         self.status = "Assistente respondeu".into();
                     } else {
-                        self.status = format!("{} · mensagem entregue ao jogador", failure(&result));
+                        self.status =
+                            format!("{} · mensagem entregue ao jogador", failure(&result));
                     }
                     continue;
                 }
@@ -311,7 +413,11 @@ impl Advisor {
                     continue;
                 }
                 if let Some(answer) = result.as_str().filter(|v| !v.trim().is_empty()) {
-                    let history = if task["jogador"] == true { &mut a.life.player_chat } else { &mut a.chat };
+                    let history = if task["jogador"] == true {
+                        &mut a.life.player_chat
+                    } else {
+                        &mut a.chat
+                    };
                     if let Some(line) = history.iter_mut().find(|l| **l == entry) {
                         let question = entry.split_once('\n').map(|v| v.0).unwrap_or("");
                         *line = format!(
@@ -352,7 +458,11 @@ impl Advisor {
                     .as_u64()
                     .map(|n| n as usize)
                     .filter(|&n| n < w.people.len())
-                && (!w.people[i].player || (i == owner && w.people[i].manual.is_empty() && w.people[i].walk.is_none() && w.people[i].hail_who.is_none()))
+                && (!w.people[i].player
+                    || (i == owner
+                        && w.people[i].manual.is_empty()
+                        && w.people[i].walk.is_none()
+                        && w.people[i].hail_who.is_none()))
                 && task["nome"] == w.people[i].name
                 && task["born"] == w.people[i].born
                 && task["personalidade"] == w.people[i].prompt
@@ -390,9 +500,16 @@ impl Advisor {
                 }) {
                     if a.hp > 0
                         && ((task["until"] == a.until && task["focus"] == a.focus)
-                            || (a.player && a.focus != "conversa" && a.focus != "encontrar"
-                                && task["conselhos_do_jogador"][0].as_str() == a.life.player_chat.front()
-                                    .and_then(|line| line.lines().next()?.split_once("Você  ·  ").map(|(_,msg)| msg))))
+                            || (a.player
+                                && a.focus != "conversa"
+                                && a.focus != "encontrar"
+                                && task["conselhos_do_jogador"][0].as_str()
+                                    == a.life.player_chat.front().and_then(|line| {
+                                        line.lines()
+                                            .next()?
+                                            .split_once("Você  ·  ")
+                                            .map(|(_, msg)| msg)
+                                    })))
                         && a.life.pact.is_none()
                     {
                         if goal == "construir" {
@@ -423,8 +540,24 @@ impl Advisor {
                         a.until = tick + 180;
                         a.life.ai_goal = goal.into();
                         a.life.ai_until = a.until;
-                        let why = result["motivo"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or("Sem justificativa informada");
-                        a.trace(tick, &format!("{} · Decidi {goal}\nMotivo · {}", task["model"].as_str().unwrap_or("IA"), why.chars().take(180).collect::<String>()));
+                        a.life.mind = task["model"].as_str().unwrap_or("IA").into();
+                        let why = result["motivo"]
+                            .as_str()
+                            .filter(|s| !s.trim().is_empty())
+                            .unwrap_or("Sem justificativa informada");
+                        a.life.short_plan = why.chars().take(140).collect();
+                        if a.life.ambition.is_empty() {
+                            a.life.ambition = goal.into();
+                        }
+                        a.life.strategy = format!("Agora {goal}. Depois {}", a.life.ambition);
+                        a.trace(
+                            tick,
+                            &format!(
+                                "{} · Decidi {goal}\nMotivo · {}",
+                                task["model"].as_str().unwrap_or("IA"),
+                                why.chars().take(180).collect::<String>()
+                            ),
+                        );
                         if let Some(reason) = result.get("motivo").and_then(Value::as_str) {
                             a.note(
                                 tick,
@@ -434,7 +567,10 @@ impl Advisor {
                                 ),
                             );
                         }
-                        self.status = format!("{} · {} decidiu {goal}", w.people[owner].model, w.people[i].name);
+                        self.status = format!(
+                            "{} · {} decidiu {goal}",
+                            w.people[owner].model, w.people[i].name
+                        );
                     } else {
                         self.status = "Decisão expirada · tarefa já mudou".into();
                         a.trace(tick, &self.status);
@@ -445,42 +581,64 @@ impl Advisor {
                 }
             }
         }
-        if std::env::var_os("NEXORIA_WORLD_MODEL").is_some() { return; }
+        let hosted_world = std::env::var_os("NEXORIA_WORLD_MODEL").is_some();
         let Some(owner) = id else { return };
         let model = w.people[owner].model.clone();
-        if model.is_empty() || !self.models.contains(&model) { return; }
+        if model.is_empty() || !self.models.contains(&model) {
+            return;
+        }
         let tick = w.tick;
         let p = &mut w.people[owner];
-        if p.player && p.hp > 0 && p.manual == "parar" && !p.life.explicit_stop
-            && p.walk.is_none() && p.hail_who.is_none() && !(p.focus == "conversa" && tick < p.until) {
+        if p.player
+            && p.hp > 0
+            && p.manual == "parar"
+            && !p.life.explicit_stop
+            && p.walk.is_none()
+            && p.hail_who.is_none()
+            && !(p.focus == "conversa" && tick < p.until)
+        {
             p.manual.clear();
             p.focus.clear();
             p.until = tick;
             p.trace(tick, "Automático · retomei minhas decisões");
             self.next_owner = None;
         }
-        if !p.manual.is_empty() { self.next_owner = None; }
+        if !p.manual.is_empty() {
+            self.next_owner = None;
+        }
         let autonomous = |j: usize| {
             let p = &w.people[j];
-            p.hp > 0 && p.adult && (!p.player || (j == owner && p.manual.is_empty()
-                && p.walk.is_none() && p.hail_who.is_none()))
+            p.hp > 0
+                && p.adult
+                && (!p.player
+                    || (j == owner
+                        && p.manual.is_empty()
+                        && p.walk.is_none()
+                        && p.hail_who.is_none()))
         };
-        let owner_due = w.people[owner].player && autonomous(owner)
+        let owner_due = w.people[owner].player
+            && autonomous(owner)
             && self.next_owner.is_none_or(|time| Instant::now() >= time)
             && w.people[owner].life.pact.is_none()
             && (w.people[owner].focus != "conversa" || w.people[owner].until <= tick);
-        if !owner_due && self.chat_pending.is_none() && Instant::now() >= self.next_council {
+        if !hosted_world
+            && !owner_due
+            && self.chat_pending.is_none()
+            && Instant::now() >= self.next_council
+        {
             let pending = w.people.iter().enumerate().find_map(|(i, a)| {
                 let pact = a.life.pact.as_ref()?;
-                if !autonomous(i) || pact.asked || pact.until <= w.tick
-                {
+                if !autonomous(i) || pact.asked || pact.until <= w.tick {
                     return None;
                 }
-                let j = w
-                    .people
-                    .iter()
-                    .position(|p| p.name == pact.with)?;
-                if !autonomous(j) || !w.people[j].life.pact.as_ref().is_some_and(|b| b.with == a.name && b.until > w.tick) {
+                let j = w.people.iter().position(|p| p.name == pact.with)?;
+                if !autonomous(j)
+                    || !w.people[j]
+                        .life
+                        .pact
+                        .as_ref()
+                        .is_some_and(|b| b.with == a.name && b.until > w.tick)
+                {
                     return None;
                 }
                 Some((i, j, pact.with.clone(), pact.task.clone()))
@@ -529,19 +687,34 @@ impl Advisor {
             let user = &w.people[i];
 
             let count = w.people.len();
-            let Some(actor) = owner_due.then_some(owner).or_else(|| (0..count).map(|n| (n + self.cursor) % count).find(|&j| {
-                let p = &w.people[j];
-                !p.player && autonomous(j)
-                    && p.life.pact.is_none()
-                    && (p.focus != "conversa" || p.until <= w.tick)
-                    && p.until <= w.tick + 90
-            })) else {
+            let Some(actor) = owner_due.then_some(owner).or_else(|| {
+                if hosted_world {
+                    return None;
+                }
+                (0..count).map(|n| (n + self.cursor) % count).find(|&j| {
+                    let p = &w.people[j];
+                    !p.player
+                        && autonomous(j)
+                        && p.life.pact.is_none()
+                        && (p.focus != "conversa" || p.until <= w.tick)
+                        && p.until <= w.tick + 90
+                })
+            }) else {
                 return;
             };
             let a = &w.people[actor];
             {
-                let advice: Vec<_> = a.life.player_chat.iter().take(5)
-                    .filter_map(|line| line.lines().next()?.split_once("Você  ·  ").map(|(_, msg)| msg))
+                let advice: Vec<_> = a
+                    .life
+                    .player_chat
+                    .iter()
+                    .take(5)
+                    .filter_map(|line| {
+                        line.lines()
+                            .next()?
+                            .split_once("Você  ·  ")
+                            .map(|(_, msg)| msg)
+                    })
                     .collect();
                 let task = json!({"conselhos_do_jogador":advice,"actor":actor,"born":a.born,"until":a.until,"focus":a.focus,"projeto_livre":a.business.idea,"criações":a.business.creations.iter().rev().take(6).collect::<Vec<_>>(),"model":user.model,"personalidade":a.prompt,"nome":a.name,"setor":atlas_name(a.pos),"pomar_em_crescimento":a.life.garden.is_some(),"machado":a.axe,"ferido":a.life.wound>0,"dia":w.tick/1440+1,"hora":w.tick%1440/60,"saúde":a.hp,"atividade":a.action,"lembranças":a.recall(&a.action,0),"última_prioridade":a.focus,"memórias":a.log.iter().take(8).collect::<Vec<_>>(),"abrigo":a.home.is_some(),"fornalha":a.furnace.is_some(),"combustível":a.furnace_fuel,"obras":a.business.sites.len(),"pedras":a.stone,"frutas":a.bag[0],"clientes_presentes":a.customer,"perfil":a.profile,"curiosidade":a.traits[3],"cautela":a.traits[4],"estoque":a.traits[5],"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"madeira":a.bag[1],"descobertas":a.journal.learned,"itens":a.goods,"ferramentas":a.tools,"eu":w.stance(actor),"outros":w.company(actor)});
                 if self.tx.try_send(task).is_ok() {
@@ -570,9 +743,24 @@ fn ollama_up() -> bool {
 }
 pub fn public_models() -> Vec<String> {
     let models = call(&json!({"preview":true}), None).unwrap_or_default();
-    ["gpt-4.1-mini", "gpt-4.1", "gpt-4.1-nano", "gpt-4o-mini", "gpt-4o", "gpt-5-mini", "gpt-5", "gpt-6-luna"]
-        .into_iter().filter(|id| models.as_array().is_some_and(|list| list.iter().any(|v| v.as_str() == Some(*id))))
-        .map(String::from).collect()
+    [
+        "gpt-4.1-mini",
+        "gpt-4.1",
+        "gpt-4.1-nano",
+        "gpt-4o-mini",
+        "gpt-4o",
+        "gpt-5-mini",
+        "gpt-5",
+        "gpt-6-luna",
+    ]
+    .into_iter()
+    .filter(|id| {
+        models
+            .as_array()
+            .is_some_and(|list| list.iter().any(|v| v.as_str() == Some(*id)))
+    })
+    .map(String::from)
+    .collect()
 }
 fn call(task: &Value, token: Option<&str>) -> Option<Value> {
     let mut cmd = Command::new(if cfg!(windows) { "python" } else { "python3" });
@@ -713,16 +901,34 @@ mod tests {
         let (tx, jobs) = mpsc::sync_channel(1);
         let (out, rx) = mpsc::channel();
         let mut advisor = Advisor {
-            models: vec!["gpt-4.1".into()], status: String::new(),
-            owner: Some("owner".into()), tx, rx, next: Instant::now(),
+            models: vec!["gpt-4.1".into()],
+            status: String::new(),
+            owner: Some("owner".into()),
+            tx,
+            rx,
+            next: Instant::now(),
             next_owner: None,
-            next_council: Instant::now(), cursor: 0, chat_pending: None,
+            next_council: Instant::now(),
+            cursor: 0,
+            chat_pending: None,
         };
-        let session = Session { key: "owner".into(), demo: false, room: "LOCAL".into() };
+        let session = Session {
+            key: "owner".into(),
+            demo: false,
+            room: "LOCAL".into(),
+        };
         w.people[0].life.visitor_name = Some("ze".into());
         w.people[0].chat.push_front("ze · Escritório".into());
         let question = "Como você está?";
-        reply(&mut w, &mut accounts, session, Request::SelfTalk { text: question.into() }, "LOCAL");
+        reply(
+            &mut w,
+            &mut accounts,
+            session,
+            Request::SelfTalk {
+                text: question.into(),
+            },
+            "LOCAL",
+        );
         advisor.chat_to(&w, 0, question, true);
         let task = jobs.try_recv().unwrap();
         assert_eq!(task["nome"], "Tironi");
@@ -741,23 +947,32 @@ mod tests {
             let job = jobs.try_recv().unwrap();
             assert_eq!(job["actor"], i);
             assert_eq!(job["model"], "gpt-4.1");
-            if i == 0 { w.people[0].order("parar", "", 0).unwrap(); }
+            if i == 0 {
+                w.people[0].order("parar", "", 0).unwrap();
+            }
             out.send((job, json!({"acao":"pescar"}))).unwrap();
             advisor.next = Instant::now();
             advisor.update(&mut w, &accounts);
             assert_eq!(w.people[i].focus, if i == 0 { "parar" } else { "pescar" });
         }
-        for (i,j) in [(1,2),(2,1)] {
+        for (i, j) in [(1, 2), (2, 1)] {
             w.people[i].life.pact = Some(sim::life::Pact {
-                with: w.people[j].name.clone(), task: "Abrigo".into(), until: 360, ..Default::default()
+                with: w.people[j].name.clone(),
+                task: "Abrigo".into(),
+                until: 360,
+                ..Default::default()
             });
         }
         advisor.update(&mut w, &accounts);
         let task = jobs.try_recv().unwrap();
         assert_eq!(task["council"], true);
         assert_eq!(task["model"], "gpt-4.1");
-        out.send((task, json!({"fala":"Vamos?", "resposta":"Vamos!", "acordo":true,
-            "tarefa":"Abrigo", "acao":"madeira", "acao_dele":"construir"}))).unwrap();
+        out.send((
+            task,
+            json!({"fala":"Vamos?", "resposta":"Vamos!", "acordo":true,
+            "tarefa":"Abrigo", "acao":"madeira", "acao_dele":"construir"}),
+        ))
+        .unwrap();
         advisor.update(&mut w, &accounts);
         assert!(w.people[1].chat[0].contains("Vamos!"));
         assert_eq!(w.people[1].chat[0], w.people[2].chat[0]);
@@ -776,14 +991,25 @@ mod tests {
         let (tx, jobs) = mpsc::sync_channel(1);
         let (out, rx) = mpsc::channel();
         let mut advisor = Advisor {
-            models: vec!["gpt-4.1".into()], status: String::new(),
-            owner: Some("owner".into()), tx, rx, next: Instant::now(),
-            next_owner: None, next_council: Instant::now(), cursor: 0, chat_pending: None,
+            models: vec!["gpt-4.1".into()],
+            status: String::new(),
+            owner: Some("owner".into()),
+            tx,
+            rx,
+            next: Instant::now(),
+            next_owner: None,
+            next_council: Instant::now(),
+            cursor: 0,
+            chat_pending: None,
         };
         advisor.update(&mut w, &accounts);
         assert!(w.people[0].manual.is_empty());
         let job = jobs.try_recv().unwrap();
-        out.send((job, json!({"acao":"ficar","motivo":"Observar os arredores"}))).unwrap();
+        out.send((
+            job,
+            json!({"acao":"ficar","motivo":"Observar os arredores"}),
+        ))
+        .unwrap();
         advisor.update(&mut w, &accounts);
         assert!(w.people[0].life.decisions[0].contains("Observar os arredores"));
         w.people[0].thirst = 0;
@@ -849,8 +1075,14 @@ mod catalog_tests {
         let mut a = Advisor::hosted("dono".into());
         a.models = vec!["gpt-do-dono".into()];
         assert!(a.allowed("dono") && !a.allowed("outro"));
-        assert!(!a.shared(), "a lista de quem conectou não vai para os outros");
+        assert!(
+            !a.shared(),
+            "a lista de quem conectou não vai para os outros"
+        );
         a.owner = None;
-        assert!(a.shared(), "um catálogo local ainda sem dono continua visível");
+        assert!(
+            a.shared(),
+            "um catálogo local ainda sem dono continua visível"
+        );
     }
 }

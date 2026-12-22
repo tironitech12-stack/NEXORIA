@@ -19,7 +19,7 @@ var paste_box:=""
 
 func local_connection():
 	# No celular o servidor é outra máquina: a chave paga passaria pela rede.
-	if preload("res://touch.gd").on():return false
+	if load("res://touch.gd").on():return false
 	if not OS.has_feature("web"):
 		return true
 	var host=str(JavaScriptBridge.eval("window.location.hostname"))
@@ -56,12 +56,14 @@ func open(c,in_world):
 	var bg=ColorRect.new()
 	bg.color=Color("102622")
 	add(bg,0,0,740,610)
-	hosted=game.data.get("ai_unlock",false) and game.server_url().begins_with("wss://")
+	hosted=game.data.get("ai_public",false) or game.server_url().begins_with("wss://")
 	if not local_connection() and not hosted:
 		text_label("Modelos do servidor",24,16)
 		text_label("O acesso ao GPT requer HTTPS e configuração da OpenAI no servidor.",24,52)
+	elif hosted:
+		text_label("Escolha o modelo quando quiser. Todos no vale pensam com um modelo.",24,16)
 	else:
-		text_label("OpenAI · Use o código privado do servidor. Nunca digite sua chave API." if hosted else "IA do computador ou OpenAI   ·   a chave paga fica só nesta sessão.",24,16)
+		text_label("IA do computador ou OpenAI   ·   a chave paga fica só nesta sessão.",24,16)
 		secret.secret=true
 		secret.max_length=512
 		secret.editable=true
@@ -69,10 +71,10 @@ func open(c,in_world):
 		secret.context_menu_enabled=true
 		secret.middle_mouse_paste_enabled=true
 		secret.select_all_on_focus=true
-		secret.placeholder_text="Código privado do servidor" if hosted else "Chave da API OpenAI, se for usar GPT"
+		secret.placeholder_text="Chave da API OpenAI, se for usar GPT"
 		add(secret,24,48,400,40)
 		button("Colar",430,48,104,paste_code)
-		button("Desbloquear" if hosted else "Consultar modelos",542,48,175,connect_key)
+		button("Consultar modelos",542,48,175,connect_key)
 		secret.text_submitted.connect(func(_s):connect_key())
 		secret.grab_focus.call_deferred()
 		install_web_paste()
@@ -87,11 +89,13 @@ func open(c,in_world):
 	editor.placeholder_text="Ex.: Sou cauteloso, gosto de explorar e prefiro não caçar."
 	editor.text=c.data.me.get("prompt","") if playing else c.personality
 	add(editor,24,353,692,107)
-	text_label("O código libera o uso pago. Nunca informe uma chave de API." if hosted else "Ollama no computador não gera cobrança. GPT online pode gerar custos.",24,468)
-	text_label("O modelo pessoal atende suas conversas. O vale usa um modelo separado." if hosted else "O modelo atende o vale. Decisões em rodízio e conversas.",24,495)
+	text_label("Escolha um modelo e clique em Aplicar. Pode trocar quando quiser." if hosted else "Ollama no computador não gera cobrança. GPT online pode gerar custos.",24,468)
+	text_label("Todos no vale pensam e agem com um modelo. O seu personagem usa o que você escolher." if hosted else "O modelo atende o vale. Decisões em rodízio e conversas.",24,495)
 	button("Cancelar",24,547,130,queue_free)
 	button("Aplicar",542,547,175,apply_selection)
 	selected=c.data.me.model if playing else c.model
+	if hosted and game.ready_ws:
+		game.send({"op":"Poll"})
 	refresh()
 	popup_centered()
 
@@ -255,7 +259,7 @@ func fill():
 		if id!="" and not search.text.strip_edges().is_empty() and not id.to_lower().contains(search.text.strip_edges().to_lower()):continue
 		var i=items.add_item("IA local" if id=="" else id)
 		if id!="" and not catalog.has(id):
-			items.set_item_text(i,id+"   ·   requer código")
+			items.set_item_text(i,id+"   ·   indisponível")
 			items.set_item_disabled(i,true)
 		items.set_item_metadata(i,id)
 		if id==selected:items.select(i)
@@ -265,7 +269,7 @@ func refresh():
 	catalog=game.data.get("models",[])
 	previous_status=game.data.get("ai_status","")
 	if hosted and catalog.is_empty():
-		note.text=previous_status if previous_status!="" else "Digite o código para liberar os modelos pessoais."
+		note.text=previous_status if previous_status!="" else "Carregando os modelos do servidor."
 	elif not local_connection() and not hosted and catalog.is_empty():
 		note.text="IA local disponível nesta sessão."
 	else:
@@ -276,7 +280,7 @@ func _process(_delta):
 	place_web_field()
 	if request_deadline>0 and game.data.get("ai_denied",false):
 		request_deadline=0
-		note.text="Acesso negado. Confira o código e as sessões disponíveis."
+		note.text="Não foi possível consultar os modelos agora."
 	if request_deadline>0 and Time.get_ticks_msec()>request_deadline:
 		request_deadline=0
 		if catalog.is_empty() and game.data.get("ai_status","")=="":
@@ -289,7 +293,7 @@ func apply_selection():
 		note.text="Reduza o prompt para 1.500 caracteres."
 		return
 	if selected!="" and not catalog.has(selected):
-		note.text="Desbloqueie o modelo com o código privado." if hosted else "Conecte a conta ou selecione IA local."
+		note.text="Aguarde os modelos do servidor e escolha um." if hosted else "Conecte a conta ou selecione IA local."
 		return
 	if playing:
 		game.send({"op":"Personality","prompt":editor.text})

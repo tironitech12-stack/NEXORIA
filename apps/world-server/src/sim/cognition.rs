@@ -4,8 +4,8 @@ pub fn observe(a: &mut Person, m: &[u8]) {
     let y = xy(a.pos).1;
     let r = 8 + a.life.identity.points[11] as usize;
     for row in y.saturating_sub(r)..=(y + r).min(639) {
-        for col in x.saturating_sub(r)..=(x + r).min(WIDTH-1) {
-            let p = index(col,row);
+        for col in x.saturating_sub(r)..=(x + r).min(WIDTH - 1) {
+            let p = index(col, row);
             if m[p] != cave::MOUTH && cave::is_cave(m[p]) != a.in_cave(m) {
                 continue;
             }
@@ -1043,7 +1043,9 @@ fn remark(a: &Person, b: &Person) -> String {
     }
 }
 fn share_if_hungry(a: &mut Person, b: &mut Person, t: usize) {
-    if b.life.intrigue && b.bag[0] <= 4 { return; }
+    if b.life.intrigue && b.bag[0] <= 4 {
+        return;
+    }
     if a.hunger > 50 && a.bag[0] == 0 && b.bag[0] > 1 {
         b.bag[0] -= 1;
         a.bag[0] = a.bag[0].saturating_add(1);

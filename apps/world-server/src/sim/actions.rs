@@ -6,9 +6,21 @@ impl Person {
         if self.wait > 0 {
             return;
         }
-        if self.player && matches!((self.manual.as_str(),self.action.as_str()),
-            ("beber","Bebendo água")|("lavar","Lavando-se")|("comer","Comendo fruta"|"Preparando caça"|"Preparando peixe")|
-            ("plantar","Plantando sementes")|("colher","Coletando")|("descansar","Descansando")|("abrigo","Erguendo abrigo")) {
+        if self.player
+            && matches!(
+                (self.manual.as_str(), self.action.as_str()),
+                ("beber", "Bebendo água")
+                    | ("lavar", "Lavando-se")
+                    | (
+                        "comer",
+                        "Comendo fruta" | "Preparando caça" | "Preparando peixe"
+                    )
+                    | ("plantar", "Plantando sementes")
+                    | ("colher", "Coletando")
+                    | ("descansar", "Descansando")
+                    | ("abrigo", "Erguendo abrigo")
+            )
+        {
             self.manual = "parar".into();
         }
         let msg = match self.action.as_str() {
@@ -35,10 +47,13 @@ impl Person {
                     self.bag[0] -= 1;
                     m[q] = 7;
                     self.life.plot = Some(q);
-                    let delay = if let Some(n)=self.goods.get_mut("Fertilizante").filter(|n| **n>0) {
-                        *n-=1;
-                        180
-                    } else {260};
+                    let delay =
+                        if let Some(n) = self.goods.get_mut("Fertilizante").filter(|n| **n > 0) {
+                            *n -= 1;
+                            180
+                        } else {
+                            260
+                        };
                     self.life.garden = Some(t + delay);
                     "Plantei uma fruta perto do abrigo."
                 } else {
@@ -82,7 +97,13 @@ impl Person {
                     && self.has("Lança")
                 {
                     animals[i] = crate::sim::AREA;
-                    for (item, n) in [("Carne", 2), ("Couro", 1), ("Osso", 1), ("Sebo", 1), ("Chifre", 1)] {
+                    for (item, n) in [
+                        ("Carne", 2),
+                        ("Couro", 1),
+                        ("Osso", 1),
+                        ("Sebo", 1),
+                        ("Chifre", 1),
+                    ] {
                         *self.goods.entry(item.into()).or_default() += n;
                     }
                     "Caça · +2 carne, +1 couro, +1 osso."
@@ -92,10 +113,23 @@ impl Person {
             }
             "Desdobrando tora" if self.axe && self.bag[1] > 0 => {
                 self.bag[1] -= 1;
-                let yield_count = if self.business.creations.iter().any(|c| c.design.name.eq_ignore_ascii_case("Serraria")) { 4 } else { 3 };
+                let yield_count = if self
+                    .business
+                    .creations
+                    .iter()
+                    .any(|c| c.design.name.eq_ignore_ascii_case("Serraria"))
+                {
+                    4
+                } else {
+                    3
+                };
                 *self.goods.entry("Tábua".into()).or_default() += yield_count;
                 *self.goods.entry("Lasca".into()).or_default() += 1;
-                if yield_count == 4 {"Serraria · −1 tora, +4 tábuas, +1 lasca."} else {"Desdobrei uma tora · −1 tora, +3 tábuas, +1 lasca."}
+                if yield_count == 4 {
+                    "Serraria · −1 tora, +4 tábuas, +1 lasca."
+                } else {
+                    "Desdobrei uma tora · −1 tora, +3 tábuas, +1 lasca."
+                }
             }
             "Talhando cabos" if self.knife && self.goods.get("Tábua").copied().unwrap_or(0) > 0 => {
                 *self.goods.get_mut("Tábua").unwrap() -= 1;
