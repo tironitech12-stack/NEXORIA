@@ -10,7 +10,7 @@ pub const SHROOM: u8 = 19;
 pub const MOUTH_POS: usize = 15 * 64 + 12;
 
 pub fn is_cave(tile: u8) -> bool {
-    (WALL..=SHROOM).contains(&tile) || (80..=96).contains(&tile)
+    (WALL..=SHROOM).contains(&tile) || (80..=129).contains(&tile)
 }
 
 pub fn blocked(tile: u8) -> bool {
@@ -18,7 +18,7 @@ pub fn blocked(tile: u8) -> bool {
 }
 
 pub fn walk_cave(tile: u8) -> bool {
-    matches!(tile, FLOOR | MOUTH | ORE | SHROOM | 80..=96)
+    matches!(tile, FLOOR | MOUTH | ORE | SHROOM | 80..=129)
 }
 
 fn put(tiles: &mut [u8], x: usize, y: usize, tile: u8) {
@@ -137,6 +137,7 @@ impl Land {
             carve(&mut self.tiles);
         }
         self.expand_cave();
+        geography::populate(self);
         if self.animal_kinds.len() != self.animals.len() {
             self.animal_kinds = self
                 .animals

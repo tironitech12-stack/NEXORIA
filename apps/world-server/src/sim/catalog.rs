@@ -475,7 +475,7 @@ pub const WORKS: &[Work] = &[
     ),
     work(
         "Horta",
-        &["horta", "canteiro", "plantacao", "plantação"],
+        &["horta", "canteiro", "plantacao", "plantação", "fazenda"],
         2,
         2,
         2,
@@ -6738,6 +6738,15 @@ pub fn choose(person: &super::Person, t: usize) -> Option<String> {
         .collect();
     let river = person.life.observed.values().any(|&tile| tile == 1)
         || person.atlas.iter().any(|cell| cell.water > 0);
+    if !person.player {
+        let interests = fold(&person.prompt);
+        for (word, name) in [("fazenda","Fazenda"),("serraria","Serraria"),("loja","Loja"),("pomar","Pomar"),("moinho","Moinho")] {
+            if interests.contains(word) && !built.contains(&fold(name))
+                && !(word=="loja" && person.has_shop()) {
+                return Some(name.into());
+            }
+        }
+    }
     let mut best: Option<(&Work, i32)> = None;
     for (i, work) in WORKS.iter().enumerate() {
         if built.iter().any(|name| name == &fold(work.name)) {

@@ -12,6 +12,16 @@ const FOLK: &[(&str, u8, usize, usize)] = &[
     ("Mira", 1, 0, 2),
     ("Raul", 0, 1, 3),
 ];
+const VOCATIONS: [&str;8] = [
+    "Quero cultivar uma horta e um pomar, partilhar frutas e formar uma fazenda. Sou paciente.",
+    "Sou cauteloso. Quero construir uma serraria e trocar tábuas por comida.",
+    "Sou sociável. Quero abrir uma loja, comprar de vizinhos e negociar preços justos.",
+    "Quero explorar cavernas, minerar e montar uma oficina. Aceito riscos.",
+    "Prefiro pescar perto da cabana e ensinar meus amigos. Evito caçar.",
+    "Sou curioso. Quero explorar o vale, construir pontes e conhecer pessoas.",
+    "Gosto de construir, fabricar ferramentas e aprender metalurgia com parceiros.",
+    "Quero caçar e proteger meus amigos. Sou reservado e desconfio de estranhos.",
+];
 const VALE_CAP: usize = 24;
 const LEAD_TRUST: u8 = 8;
 
@@ -30,6 +40,12 @@ impl Land {
             }
         }
         self.ensure_folk();
+        for a in self.people.iter_mut().filter(|a| !a.player) {
+            if let Some(i) = FOLK.iter().position(|f| f.0 == a.name)
+                && matches!(a.prompt.as_str(), "" | "Sou cauteloso e observo antes de confiar." | "Gosto de colher e partilhar o que o vale oferece." | "Tenho curiosidade e testo ideias novas.") {
+                a.prompt = VOCATIONS[i].into();
+            }
+        }
     }
     pub fn ensure_folk(&mut self) {
         if self.people.iter().any(|p| !p.player) {
@@ -58,11 +74,7 @@ impl Land {
                 1,
                 1,
             ];
-            a.prompt = match profile {
-                1 => "Sou cauteloso e observo antes de confiar.".into(),
-                2 => "Gosto de colher e partilhar o que o vale oferece.".into(),
-                _ => "Tenho curiosidade e testo ideias novas.".into(),
-            };
+            a.prompt = VOCATIONS[i].into();
         }
     }
     pub fn walk_to(&mut self, i: usize, pos: usize) -> Result<(), &'static str> {
@@ -74,6 +86,9 @@ impl Land {
         }
         let dest = if person.sails() && matches!(self.tiles[pos],1|23) {Some(pos)} else {self.step_goal(pos)}.ok_or("Não há caminho até aí.")?;
         let a = &mut self.people[i];
+        a.manual = "parar".into();
+        a.wait = 0;
+        a.duration = 0;
         a.walk = Some(dest);
         a.hail_who = None;
         a.action = "Caminhando".into();
@@ -227,6 +242,9 @@ impl Land {
             format!("Oi, {player_name}. Pode falar.")
         };
         let player = &mut self.people[i];
+        player.manual = "parar".into();
+        player.wait = 0;
+        player.duration = 0;
         player.hail = npc_name.clone();
         player.hail_who = None;
         player.walk = None;

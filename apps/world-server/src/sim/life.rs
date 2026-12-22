@@ -38,6 +38,8 @@ pub struct Pact {
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Life {
+    pub outcomes: BTreeMap<String, (i8, usize)>,
+    pub trial: Option<(String, usize, u64, u16)>,
     pub pact: Option<Pact>,
     pub visitor_name: Option<String>,
     pub archive: VecDeque<String>,

@@ -35,7 +35,7 @@ func _ready():
 	popup.hide()
 	for state in ["normal","hover","pressed","focus"]:
 		skins[state]=wood(state)
-	var names=["Jogar","Como jogar","Configurações","Sair"]
+	var names=["Jogar com um personagem","Como jogar","Configurações","Sair"]
 	var actions=[play_requested.emit,show_help,settings,leave]
 	for i in 4:
 		var b=make_button(choices,names[i],actions[i])
@@ -146,7 +146,7 @@ func make_button(parent,caption,action):
 	b.text=caption
 	b.size=Vector2(360,60)
 	for state in skins: b.add_theme_stylebox_override(state,skins[state])
-	b.add_theme_font_size_override("font_size",23)
+	b.add_theme_font_size_override("font_size",19 if caption=="Jogar com um personagem" else 23)
 	b.add_theme_color_override("font_color",Color("fff0c5"))
 	b.add_theme_color_override("font_outline_color",Color("382126"))
 	b.add_theme_constant_override("outline_size",6)
@@ -191,7 +191,7 @@ const GUIDE="""[color=#ffcf79]O que é o jogo[/color]
 NEXORIA (Terra Viva) é uma simulação de vida. Você cria um personagem jogável e entra num vale com habitantes de IA. Eles sentem fome, sede, cansaço e medo, e decidem o próprio trabalho. Você anda, chama a atenção deles, conversa, influencia e, se ganharem confiança, pode liderá-los.
 
 [color=#ffcf79]Como começar[/color]
-1. Toque em Jogar e crie seu personagem.
+1. Selecione Jogar com um personagem. Use Ações (A) para trabalhar, construir ou voltar ao automático.
 2. Digite o nome, escolha sexo, aparência e o perfil: Inventivo, Cauteloso ou Coletor.
 3. Em Atributos e objetivos, distribua até 30 pontos (no máximo 5 por atributo), escolha um valor e um objetivo. Se quiser, escreva uma crença e a personalidade. Os atributos não mudam durante a vida.
 4. Confirme, ande pelo vale e chame alguém para conversar.

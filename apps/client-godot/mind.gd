@@ -73,7 +73,7 @@ func open(c,in_world):
 	editor.text=c.data.me.get("prompt","") if playing else c.personality
 	add(editor,24,353,692,107)
 	text_label("Ollama no computador não gera cobrança. GPT online pode gerar custos.",24,468)
-	text_label("Sem modelo, cada um decide pelo próprio jeito: pode avançar, pescar ou ficar quieto.",24,495)
+	text_label("O modelo atende o vale. Decisões em rodízio, até uma por minuto, além das conversas.",24,495)
 	button("Cancelar",24,547,130,queue_free)
 	button("Aplicar",542,547,175,apply_selection)
 	selected=c.data.me.model if playing else c.model
@@ -101,7 +101,9 @@ func connect_key():
 func fill():
 	items.clear()
 	var options=[""]
-	options.append_array(catalog)
+	if "gpt-6-luna" in catalog:options.append("gpt-6-luna")
+	for model_id in catalog:
+		if model_id!="gpt-6-luna":options.append(model_id)
 	for id in options:
 		if id!="" and not search.text.strip_edges().is_empty() and not id.to_lower().contains(search.text.strip_edges().to_lower()):continue
 		var i=items.add_item("IA local" if id=="" else id)

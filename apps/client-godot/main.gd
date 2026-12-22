@@ -195,6 +195,7 @@ func _process(dt):
 				Custom.sync(self,packet)
 				if packet.error!="":
 					status.text=packet.error
+					if screen=="world" and is_instance_valid(hud):hud.toast(packet.error)
 				elif screen=="create" and data.me!=null and data.me.hp>0 or demo and screen=="menu":
 					open_world()
 				elif changed:

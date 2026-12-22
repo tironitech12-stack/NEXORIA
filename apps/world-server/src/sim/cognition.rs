@@ -87,6 +87,9 @@ fn gathering_why(a: &Person) -> Option<String> {
 pub fn motive(a: &Person) -> String {
     let s = a.action.as_str();
     match s {
+        "Pescando" | "Indo pescar" if a.hunger >= 50 => {
+            "Está com fome e encontrou uma margem para pescar".into()
+        }
         "Fugindo do lobo" => "Perigo próximo".into(),
         "Bebendo água" | "Indo ao rio" => "Precisa se hidratar".into(),
         "Rachando lenha" => "Transforma toras em combustível sem derrubar outra árvore".into(),
@@ -634,7 +637,7 @@ fn lean_scores(a: &Person, t: usize) -> [(&'static str, i32, String); 9] {
 fn chosen(a: &Person, t: usize) -> (&'static str, String) {
     lean_scores(a, t)
         .into_iter()
-        .max_by_key(|item| item.1)
+        .max_by_key(|item| item.1 + learning::adjustment(a, item.0, t))
         .map(|item| (item.0, item.2))
         .unwrap_or(("ficar", "quero seguir o meu ritmo".into()))
 }
@@ -643,6 +646,9 @@ pub fn decide(a: &mut Person, t: usize) {
         return;
     }
     let (focus, mut reason) = chosen(a, t);
+    if a.focus != focus && learning::adjustment(a, &a.focus, t) < 0 {
+        reason = format!("não avancei ao tentar {}, então {reason}", a.focus);
+    }
     a.focus = focus.into();
     if focus == "construir"
         && a.business.idea.is_none()
@@ -697,6 +703,9 @@ pub fn contact(a: &mut Person, b: &mut Person, t: usize) {
     }
 }
 pub fn greet(a: &mut Person, b: &mut Person, t: usize) {
+    if (a.player && !a.manual.is_empty()) || (b.player && !b.manual.is_empty()) {
+        return;
+    }
     if a.hp <= 0
         || b.hp <= 0
         || a.action.starts_with("Fugindo")

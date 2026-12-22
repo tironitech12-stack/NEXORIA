@@ -11,6 +11,7 @@ pub struct Advisor {
     tx: mpsc::SyncSender<Value>,
     rx: mpsc::Receiver<(Value, Value)>,
     next: Instant,
+    cursor: usize,
     chat_pending: Option<(String, usize)>,
 }
 impl Advisor {
@@ -59,6 +60,7 @@ impl Advisor {
             tx,
             rx,
             next: Instant::now(),
+            cursor: 0,
             chat_pending: None,
             status,
         }
@@ -66,12 +68,24 @@ impl Advisor {
     pub fn allowed(&self, key: &str) -> bool {
         self.owner.as_deref() == Some(key)
     }
+    pub fn discovering_local(&self) -> bool {
+        self.owner.is_none() && self.models.is_empty()
+    }
     pub fn pending(&self) -> bool {
         self.chat_pending.is_some()
     }
-    pub fn chat(&mut self, w: &Land, i: usize, text: &str) {
+    pub fn chat(&mut self, w: &Land, owner: usize, text: &str) {
+        let user = &w.people[owner];
+        let i = if user.player {
+            let Some(target) = w.partner(owner).filter(|&j| !w.people[j].player) else {
+                return;
+            };
+            target
+        } else {
+            owner
+        };
         let a = &w.people[i];
-        if a.model.is_empty() || !self.models.contains(&a.model) {
+        if user.model.is_empty() || !self.models.contains(&user.model) {
             return;
         }
         if self.chat_pending.is_some() {
@@ -79,13 +93,17 @@ impl Advisor {
             return;
         }
         let Some(entry) = a.chat.front() else { return };
+        if !entry.lines().next().is_some_and(|line|line.ends_with(&format!("Você  ·  {text}")))
+            || entry.contains("confio o bastante") || entry.contains("Vou com você.") || entry.contains("Fico por aqui.") {
+            return;
+        }
         if entry
             .split_once('\n')
             .is_some_and(|(_, line)| line.contains("IA local  ·  Projeto livre"))
         {
             return;
         }
-        let task = json!({"projeto_livre":a.business.idea,"criações":a.business.creations.iter().rev().take(6).collect::<Vec<_>>(),"pomar_em_crescimento":a.life.garden.is_some(),"ferido":a.life.wound>0,"clientes_presentes":a.customer,"chat":text,"model":a.model,"personalidade":a.prompt,"nome":a.name,"setor":atlas_name(a.pos),"atividade":a.action,"motivo":a.life.cause,"saúde":a.hp,"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"saldo":a.coins,"preço":a.business.price,"frutas":a.bag[0],"madeira":a.bag[1],"fibras":a.bag[2],"pedras":a.stone,"itens":a.goods,"faca":a.knife,"machado":a.axe,"ferramentas":a.tools,"cabana":a.home.is_some(),"assoalho":a.floor,"eu":w.stance(i),"outros":w.company(i),"memórias":a.log.iter().take(8).collect::<Vec<_>>(),"lembranças":a.recall(text,1),"histórico":a.chat.iter().skip(1).take(5).collect::<Vec<_>>()});
+        let task = json!({"actor":i,"interlocutor":user.name,"projeto_livre":a.business.idea,"criações":a.business.creations.iter().rev().take(6).collect::<Vec<_>>(),"pomar_em_crescimento":a.life.garden.is_some(),"ferido":a.life.wound>0,"clientes_presentes":a.customer,"chat":text,"model":user.model,"personalidade":a.prompt,"nome":a.name,"setor":atlas_name(a.pos),"atividade":a.action,"motivo":a.life.cause,"saúde":a.hp,"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"saldo":a.coins,"preço":a.business.price,"frutas":a.bag[0],"madeira":a.bag[1],"fibras":a.bag[2],"pedras":a.stone,"itens":a.goods,"faca":a.knife,"machado":a.axe,"ferramentas":a.tools,"cabana":a.home.is_some(),"assoalho":a.floor,"eu":w.stance(i),"outros":w.company(i),"memórias":a.log.iter().take(8).collect::<Vec<_>>(),"lembranças":a.recall(text,1),"histórico":a.chat.iter().skip(1).take(5).collect::<Vec<_>>()});
         if self.tx.try_send(task).is_ok() {
             self.chat_pending = Some((entry.clone(), a.born));
             self.status = format!("{} respondendo…", a.model);
@@ -156,11 +174,23 @@ impl Advisor {
                 let Some((entry, born)) = self.chat_pending.take() else {
                     continue;
                 };
-                let Some(i) = id else { continue };
+                let Some(owner) = id else { continue };
+                let Some(i) = task["actor"]
+                    .as_u64()
+                    .map(|v| v as usize)
+                    .filter(|&i| i < w.people.len())
+                else {
+                    continue;
+                };
+                if task["model"] != w.people[owner].model
+                    || task["interlocutor"] != w.people[owner].name
+                {
+                    continue;
+                }
                 let a = &mut w.people[i];
                 if a.hp <= 0
                     || a.born != born
-                    || task["model"] != a.model
+                    || task["nome"] != a.name
                     || task["personalidade"] != a.prompt
                 {
                     self.status = "Resposta descartada · perfil alterado".into();
@@ -176,10 +206,17 @@ impl Advisor {
                         *line = format!(
                             "{question}\n{}  ·  {}  ·  {}",
                             a.name,
-                            a.model,
+                            task["model"].as_str().unwrap_or("GPT"),
                             answer.chars().take(700).collect::<String>()
                         );
-                        self.status = format!("{} respondeu", a.model);
+                        let copy = line.clone();
+                        self.status = format!("{} respondeu", a.name);
+                        if i != owner
+                            && let Some(player_line) =
+                                w.people[owner].chat.iter_mut().find(|l| **l == entry)
+                        {
+                            *player_line = copy;
+                        }
                     }
                 } else {
                     self.status = format!("{} · resposta local", failure(&result));
@@ -198,8 +235,15 @@ impl Advisor {
                     "Modelos disponíveis"
                 }
                 .into();
-            } else if let Some(i) = id
-                && task["model"] == w.people[i].model
+            } else if let Some(owner) = id
+                && task["model"] == w.people[owner].model
+                && let Some(i) = task["actor"]
+                    .as_u64()
+                    .map(|n| n as usize)
+                    .filter(|&n| n < w.people.len())
+                && !w.people[i].player
+                && task["nome"] == w.people[i].name
+                && task["born"] == w.people[i].born
                 && task["personalidade"] == w.people[i].prompt
             {
                 let goal = result
@@ -233,7 +277,11 @@ impl Advisor {
                             | "pescar"
                     )
                 }) {
-                    if a.hp > 0 && tick >= a.until {
+                    if a.hp > 0
+                        && task["until"] == a.until
+                        && task["focus"] == a.focus
+                        && a.life.pact.is_none()
+                    {
                         if goal == "construir" {
                             if let Some(design) = result.get("projeto") {
                                 a.propose_creation(
@@ -281,14 +329,14 @@ impl Advisor {
         if self.chat_pending.is_none() && Instant::now() >= self.next {
             let pending = w.people.iter().enumerate().find_map(|(i, a)| {
                 let pact = a.life.pact.as_ref()?;
-                if pact.asked || a.hp <= 0 || a.model.is_empty() || !self.models.contains(&a.model)
+                if a.player || pact.asked || a.hp <= 0 || a.model.is_empty() || !self.models.contains(&a.model)
                 {
                     return None;
                 }
                 let j = w
                     .people
                     .iter()
-                    .position(|p| p.name == pact.with && p.hp > 0)?;
+                    .position(|p| !p.player && p.name == pact.with && p.hp > 0)?;
                 Some((i, j, pact.with.clone(), pact.task.clone()))
             });
             if let Some((i, j, other, plan)) = pending {
@@ -332,10 +380,28 @@ impl Advisor {
             && self.chat_pending.is_none()
             && Instant::now() >= self.next
         {
-            let a = &w.people[i];
-            if a.hp > 0 && self.models.contains(&a.model) && a.until <= w.tick {
-                let task = json!({"projeto_livre":a.business.idea,"criações":a.business.creations.iter().rev().take(6).collect::<Vec<_>>(),"model":a.model,"personalidade":a.prompt,"nome":a.name,"setor":atlas_name(a.pos),"pomar_em_crescimento":a.life.garden.is_some(),"machado":a.axe,"ferido":a.life.wound>0,"dia":w.tick/1440+1,"hora":w.tick%1440/60,"saúde":a.hp,"atividade":a.action,"lembranças":a.recall(&a.action,0),"última_prioridade":a.focus,"memórias":a.log.iter().take(8).collect::<Vec<_>>(),"abrigo":a.home.is_some(),"fornalha":a.furnace.is_some(),"combustível":a.furnace_fuel,"obras":a.business.sites.len(),"pedras":a.stone,"frutas":a.bag[0],"clientes_presentes":a.customer,"perfil":a.profile,"curiosidade":a.traits[3],"cautela":a.traits[4],"estoque":a.traits[5],"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"madeira":a.bag[1],"itens":a.goods,"ferramentas":a.tools,"eu":w.stance(i),"outros":w.company(i)});
-                let _ = self.tx.try_send(task);
+            let user = &w.people[i];
+            if user.hp <= 0 || !self.models.contains(&user.model) {
+                return;
+            }
+            let count = w.people.len();
+            let Some(actor) = (0..count).map(|n| (n + self.cursor) % count).find(|&j| {
+                let p = &w.people[j];
+                !p.player
+                    && p.adult
+                    && p.hp > 0
+                    && p.life.pact.is_none()
+                    && (p.focus != "conversa" || p.until <= w.tick)
+                    && p.until <= w.tick + 90
+            }) else {
+                return;
+            };
+            let a = &w.people[actor];
+            {
+                let task = json!({"actor":actor,"born":a.born,"until":a.until,"focus":a.focus,"projeto_livre":a.business.idea,"criações":a.business.creations.iter().rev().take(6).collect::<Vec<_>>(),"model":user.model,"personalidade":a.prompt,"nome":a.name,"setor":atlas_name(a.pos),"pomar_em_crescimento":a.life.garden.is_some(),"machado":a.axe,"ferido":a.life.wound>0,"dia":w.tick/1440+1,"hora":w.tick%1440/60,"saúde":a.hp,"atividade":a.action,"lembranças":a.recall(&a.action,0),"última_prioridade":a.focus,"memórias":a.log.iter().take(8).collect::<Vec<_>>(),"abrigo":a.home.is_some(),"fornalha":a.furnace.is_some(),"combustível":a.furnace_fuel,"obras":a.business.sites.len(),"pedras":a.stone,"frutas":a.bag[0],"clientes_presentes":a.customer,"perfil":a.profile,"curiosidade":a.traits[3],"cautela":a.traits[4],"estoque":a.traits[5],"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"madeira":a.bag[1],"itens":a.goods,"ferramentas":a.tools,"eu":w.stance(actor),"outros":w.company(actor)});
+                if self.tx.try_send(task).is_ok() {
+                    self.cursor = (actor + 1) % count;
+                }
                 self.next = Instant::now() + Duration::from_secs(60);
             }
         }
@@ -406,6 +472,7 @@ mod tests {
             tx,
             rx,
             next: Instant::now() + Duration::from_secs(90),
+            cursor: 0,
             chat_pending: None,
         };
         for (result, source) in [
@@ -427,6 +494,44 @@ mod tests {
     }
 
     #[test]
+    fn npc_answers_player_and_decides_for_itself() {
+        let mut w = Land::new(518, false);
+        w.add("Ana", 0, 0);
+        w.add("Bia", 1, 1);
+        w.people[0].player = true;
+        w.people[0].model = "teste".into();
+        w.people[0].pos = w.people[1].pos;
+        let accounts = BTreeMap::from([("owner".into(), 0)]);
+        let (tx, jobs) = mpsc::sync_channel(1);
+        let (out, rx) = mpsc::channel();
+        let mut advisor = Advisor {
+            models: vec!["teste".into()],
+            status: String::new(),
+            owner: Some("owner".into()),
+            tx,
+            rx,
+            next: Instant::now(),
+            cursor: 0,
+            chat_pending: None,
+        };
+        advisor.update(&mut w, &accounts);
+        let task = jobs.try_recv().unwrap();
+        assert_eq!(task["nome"], "Bia");
+        out.send((task, json!({"acao":"pescar"}))).unwrap();
+        advisor.update(&mut w, &accounts);
+        assert_eq!(w.people[1].focus, "pescar");
+        assert_ne!(w.people[0].focus, "pescar");
+        w.speak(0, "Olá").unwrap();
+        advisor.chat(&w, 0, "Olá");
+        let task = jobs.try_recv().unwrap();
+        assert_eq!(task["nome"], "Bia");
+        out.send((task, json!("Oi, Ana!"))).unwrap();
+        advisor.update(&mut w, &accounts);
+        assert!(w.people[0].chat[0].contains("Oi, Ana!"));
+        assert_eq!(w.people[0].chat[0], w.people[1].chat[0]);
+    }
+
+    #[test]
     fn json_decision_sets_focus_and_reason() {
         let mut world = Land::new(518, false);
         world.add("Ana", 0, 0);
@@ -441,6 +546,7 @@ mod tests {
             tx,
             rx,
             next: Instant::now(),
+            cursor: 0,
             chat_pending: None,
         };
         advisor.update(&mut world, &accounts);

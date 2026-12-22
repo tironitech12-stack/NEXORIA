@@ -68,6 +68,7 @@ enum Request {
     Talk {
         text: String,
     },
+    Work { action: String, #[serde(default)] project: String },
     Walk {
         pos: usize,
     },
@@ -366,6 +367,12 @@ fn reply(
             } else {
                 error = "Conversa indisponível."
             }
+        }
+        Request::Work { action, project } => {
+            if let Some(i) = me.filter(|_| !demo) {
+                let t = w.tick;
+                if let Err(msg) = w.people[i].order(&action, &project, t) { error = msg; }
+            } else { error = "Entre com seu personagem."; }
         }
         Request::Walk { pos } => {
             if let Some(i) = me
@@ -668,8 +675,8 @@ fn main() {
             dirty = true;
         }
         if !blocked && let Some(local) = rooms.get_mut(LOCAL_ROOM) {
-            for (i, (advisor, seen)) in advisors.iter_mut().enumerate() {
-                if i == 0 || seen.is_some_and(|time| time.elapsed() < Duration::from_secs(2)) {
+            for (advisor, seen) in advisors.iter_mut() {
+                if advisor.discovering_local() || seen.is_some_and(|time| time.elapsed() < Duration::from_secs(2)) {
                     advisor.update(&mut local.world.resource_mut::<Land>(), &local.accounts);
                 }
             }
@@ -682,6 +689,7 @@ fn main() {
                 Request::Talk { .. }
                     | Request::Create { .. }
                     | Request::Personality { .. }
+                    | Request::Work { .. }
                     | Request::Walk { .. }
                     | Request::Hail { .. }
                     | Request::Appearance { .. }
@@ -793,8 +801,7 @@ fn main() {
                 && let Some(text) = chat
                 && let Some(i) = owner_index
             {
-                let target = land.partner(i).unwrap_or(i);
-                advisor.chat(&land, target, &text);
+                advisor.chat(&land, i, &text);
             }
             packet["ai_unlock"] = json!(access.is_some());
             if connecting && !allowed {

@@ -93,6 +93,8 @@ func setup(c):
 		extras.append(T.button(card,"Habitante %d / 12  ›"%(c.subject+1),60,0,LEFT-68,38,c.observe.bind(1)))
 	elif c.data.me.hp<=0:
 		extras.append(T.button(card,"Nova vida",8,0,LEFT-16,38,new_life))
+	else:
+		extras.append(T.button(card,"Ações   [A]",8,0,LEFT-16,38,show_work,"Escolher atividade ou iniciar uma obra"))
 	folds.card.attach(card)
 	T.put(self,inventory,12,240,LEFT,300)
 	inventory.setup(c)
@@ -308,6 +310,9 @@ func refresh_card():
 		values[i+1].text="%d%%"%needs[i]
 	goal.text=plan.goal
 	stock.text=plan.progress
+	if a.get("manual","")!="":
+		goal.text="Manual · "+str(a.action)
+		stock.text="Tarefa · "+str(a.manual)+"   /   A para trocar"
 	folds.card.caption.text=a.name
 	game.reason.text="Fazendo · "+plan.doing+"\nObjetivo · "+plan.goal+"\nPor quê · "+plan.why
 	game.reason.size.y=0
@@ -380,6 +385,9 @@ func shortcut(event):
 		else:game.back()
 		return true
 	if get_viewport().gui_get_focus_owner() is LineEdit:return false
+	if event.keycode==KEY_A and not game.demo and game.data.me!=null and game.data.me.hp>0:
+		show_work()
+		return true
 	if event.keycode==KEY_H:
 		visible=not visible
 		return true
@@ -388,3 +396,55 @@ func shortcut(event):
 	show()
 	choose(Dock.TABS[index])
 	return true
+
+func show_work():
+	if game.has_node("WorkMenu"):return
+	var win=Window.new()
+	win.name="WorkMenu"
+	win.title="Ações de "+str(game.data.me.name)
+	win.size=Vector2i(690,632)
+	win.transient=true
+	win.exclusive=true
+	win.theme=T.make()
+	win.close_requested.connect(win.queue_free)
+	game.add_child(win)
+	var bg=T.put(win,Panel.new(),0,0,690,632)
+	T.label(bg,"O que vamos fazer?",20,12,630,32,T.GOLD,22)
+	T.label(bg,"As necessidades urgentes vêm primeiro. Troque de tarefa a qualquer momento.",20,44,656,25,T.CREAM,14)
+	var rows=[
+		[["Explorar","explorar"],["Pescar","pescar"],["Caçar","caçar"],["Caverna","caverna"],["Minerar","minerar"]],
+		[["Frutas","frutas"],["Madeira","madeira"],["Fibras","fibras"],["Pedras","pedras"],["Comprar","comprar"]],
+		[["Comer","comer"],["Beber","beber"],["Lavar","lavar"],["Descansar","descansar"],["Abrigo","abrigo"]],
+		[["Picareta","Picareta"],["Lança","Lança"],["Arco","Arco"],["Lenha","lenha"],["Assoalho","assoalho"]],
+		[["Plantar","plantar"],["Colher","colher"],["Tábuas","tábuas"],["Cabos","cabos"],["Artesanato","fabricar"]]]
+	for row in rows.size():
+		for col in 5:
+			var entry=rows[row][col]
+			T.button(bg,entry[0],20+col*131,76+row*46,125,40,order_work.bind(win,entry[1],""))
+	var idea=game.data.me.business.get("idea")
+	T.label(bg,"Construir" if idea==null else "Em andamento · "+str(idea.name),20,312,646,30,T.GOLD,18)
+	var projects=["Fazenda","Serraria","Loja","Moinho","Ponte"]
+	for i in projects.size():
+		T.button(bg,projects[i],20+i*131,348,125,40,order_work.bind(win,"obra",projects[i])).disabled=idea!=null
+	var field=T.put(bg,LineEdit.new(),20,398,388,40)
+	field.max_length=36
+	field.placeholder_text="Nome de outra obra"
+	field.editable=idea==null
+	T.button(bg,"Iniciar" if idea==null else "Retomar obra",414,398,252,40,func():order_work(win,"obra",field.text.strip_edges()))
+	T.label(bg,"Obras usam materiais reais. A coleta continua até você trocar de tarefa.",20,444,660,28,T.CREAM,14)
+	T.label(bg,"Clique em um morador para se aproximar, conversar e propor planos.",20,474,660,28,T.CREAM,14)
+	T.button(bg,"Modelo de IA",20,516,208,42,func():
+		win.queue_free()
+		preload("res://mind.gd").new().open.call_deferred(game,true))
+	T.button(bg,"Parar tarefa",236,516,208,42,order_work.bind(win,"parar",""))
+	T.button(bg,"Modo automático",452,516,214,42,order_work.bind(win,"auto",""))
+	T.button(bg,"Vender na loja",20,572,208,42,order_work.bind(win,"vender",""))
+	T.button(bg,"Rever preço",236,572,208,42,order_work.bind(win,"preço",""))
+	T.button(bg,"Voltar ao vale",452,572,214,42,win.queue_free)
+	win.window_input.connect(func(e):
+		if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:win.queue_free())
+	win.popup_centered()
+
+func order_work(win,action,project):
+	game.send({"op":"Work","action":action,"project":project})
+	win.queue_free()

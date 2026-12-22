@@ -70,6 +70,9 @@ def chat_openai(model, instructions, user, json_mode):
         instructions=instructions,
         input=user,
     )
+    if model == "gpt-6-luna":
+        body["reasoning"] = {"effort": "none"}
+        body["max_output_tokens"] = 240 if json_mode else 140
     if json_mode:
         body["text"] = {"format": {"type": "json_object"}}
     response = fetch(OPENAI + "/responses", body, key=openai_key())
@@ -102,14 +105,14 @@ def run(task):
         else "Escolha o próximo passo a partir da sua personalidade, do que você já viveu e do que deseja agora. Você pode construir, minerar, caçar, pescar, explorar, procurar alguém, descansar ou ficar sem fazer nada. Não existe próxima obra obrigatória, nem obrigação de atravessar o rio. Uma vida simples na cabana é tão válida quanto a ambição. Considere necessidades, gostos, habilidades, lembranças, materiais e os outros habitantes. Para fundir metal precisa de 2 minérios e lenha. construir inclui artesanato e forja. Você pode inventar qualquer obra com nome e finalidade. O catálogo cobre construções do mundo real, e um nome novo também pode ser erguido se houver material e lugar. Não siga uma lista fixa nem uma ordem obrigatória. Barco e ponte atravessam o rio, se você quiser isso. Se tiver abrigo, quiser construir e nenhum projeto_livre pendente, pode escolher construir e incluir projeto com nome e descricao. Evite repetir a mesma obra. Se aproximar-se de alguém em outros for útil, use acao encontrar e alvo com o nome dessa pessoa. Responda em JSON com acao (madeira, explorar, minerar, caçar, caverna, construir, encontrar, pescar, ficar ou descansar), motivo (uma frase curta sobre o que deseja alcançar) e alvo quando a acao for encontrar."
     )
     model = task.pop("model")
-    user = ("" if chat else "JSON\n") + json.dumps(task, ensure_ascii=False)
+    user = ("" if chat else "JSON\n") + json.dumps(task, ensure_ascii=False, separators=(",", ":"))
     text = chat_ollama(model, instructions, user, not chat) if local_model(model, local) else chat_openai(model, instructions, user, not chat)
     return text if chat else json.loads(text)
 
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(run(json.load(sys.stdin.buffer)), ensure_ascii=False))
+        print(json.dumps(run(json.load(sys.stdin.buffer))))
     except urllib.error.HTTPError as err:
         print(json.dumps({"http": err.code}))
     except Exception:

@@ -101,7 +101,8 @@ impl Person {
         json!({"nome_do_interlocutor":self.life.visitor_name,
             "conversas":select(past,3), "marcos":select(milestones,6),
             "mapa":select(observations,6),"habilidades":self.life.skills,
-            "combinado":self.life.pact})
+            "combinado":self.life.pact,
+            "resultados_por_meta_pontos_e_minuto":self.life.outcomes})
     }
 }
 

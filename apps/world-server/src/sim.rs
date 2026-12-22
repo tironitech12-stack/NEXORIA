@@ -1,3 +1,4 @@
+mod discovery;
 mod geography;
 pub const AREA: usize = 64 * 640;
 pub(crate) mod atlas;
@@ -8,6 +9,7 @@ mod economy;
 use economy::{settle_purse, trade};
 mod actions;
 mod cognition;
+mod learning;
 mod conversation;
 mod creations;
 mod kin;
@@ -15,6 +17,7 @@ pub mod life;
 mod memory;
 mod navigation;
 mod player;
+mod work;
 mod projects;
 use bevy_ecs::prelude::*;
 use creations::{Creation, Design};
@@ -48,6 +51,8 @@ pub struct Person {
     pub stone: u8,
     #[serde(default)]
     pub goods: BTreeMap<String, u32>,
+    #[serde(default)]
+    pub journal: discovery::Journal,
     #[serde(default)]
     pub tools: Vec<String>,
     #[serde(default)]
@@ -130,6 +135,8 @@ pub struct Person {
     #[serde(default)]
     pub player: bool,
     #[serde(default)]
+    pub manual: String,
+    #[serde(default)]
     pub walk: Option<usize>,
     #[serde(default)]
     pub hail: String,
@@ -167,6 +174,10 @@ pub struct Land {
     pub village: civilization::Village,
     pub tick: usize,
     pub tiles: Vec<u8>,
+    #[serde(default)]
+    pub ecology: u8,
+    #[serde(skip)]
+    pub depth: BTreeMap<usize,u8>,
     pub people: Vec<Person>,
     pub animals: Vec<usize>,
     #[serde(default)]
@@ -205,6 +216,8 @@ impl Land {
             village: Default::default(),
             tick: 0,
             tiles,
+            ecology: 0,
+            depth: Default::default(),
             people: vec![],
             animals: vec![1427, 1943, 2326, 2130, 1753, 2457, 1680],
             animal_kinds: vec![],
@@ -335,11 +348,12 @@ impl Land {
             } else if a.player {
                 a.act_player(t, &mut self.tiles, &mut self.animals);
             } else {
+                learning::review(a, t);
                 a.think(t, &mut self.tiles, &mut self.animals);
             }
             if a.adult && a.hp > 0 {
                 a.collect_geology(t, &mut self.tiles);
-                a.refine(t);
+                a.research(t, &self.tiles);
             }
             drop(_sail);
             a.life.cause = cognition::motive(a);
@@ -842,6 +856,8 @@ impl Person {
             self.seek(t, m, 2, "Procurando frutos", "Coletando", 5)
         } else if self.dismantle.is_some() {
             self.work_dismantle(t, m)
+        } else if self.player && self.manual_work(t, m, animals) {
+            return;
         } else if self.home.is_none() {
             if self.profile == 2 && self.bag[2] == 0 {
                 self.seek(t, m, 5, "Buscando fibras", "Coletando", 6)
@@ -1080,45 +1096,7 @@ impl Person {
                 && !self.avoids_hunt()
                 && food < 8
             {
-                let range = if self.has("Arco") { 5 } else { 1 };
-                let visible: Vec<_> = animals
-                    .iter()
-                    .skip(1)
-                    .copied()
-                    .filter(|&r| {
-                        r < crate::sim::AREA && distance(p, r) <= 8 + self.life.identity.points[11] as usize
-                    })
-                    .collect();
-                let q = if visible.is_empty() {
-                    None
-                } else {
-                    route(p, m, |q| visible.iter().any(|&r| distance(q, r) <= range))
-                };
-                match q {
-                    Some(q) if q == p => {
-                        self.prey = animals
-                            .iter()
-                            .enumerate()
-                            .skip(1)
-                            .filter(|(_, r)| **r < crate::sim::AREA && distance(p, **r) <= range)
-                            .min_by_key(|(_, r)| distance(p, **r))
-                            .map(|(i, _)| i);
-                        self.start(
-                            if range == 5 && self.prey.is_some_and(|i| distance(p, animals[i]) > 1)
-                            {
-                                "Caçando com arco"
-                            } else {
-                                "Caçando com lança"
-                            },
-                            5,
-                        )
-                    }
-                    Some(q) => {
-                        self.pos = q;
-                        self.action = "Rastreando presa".into()
-                    }
-                    None => self.explore(m, t),
-                }
+                self.hunt(t, m, animals)
             } else {
                 self.explore(m, t)
             }
@@ -1173,6 +1151,7 @@ impl Person {
             return;
         }
         if self.visits.len() != crate::sim::AREA {
+
             self.visits.resize(crate::sim::AREA, 0);
         }
         self.visits[self.pos] = self.visits[self.pos].saturating_add(1);
@@ -1314,7 +1293,7 @@ impl Person {
             }
         }
         if self.target.is_none() {
-            self.target = self.choose_explore_target(m);
+            self.target = self.sample_site(m).or_else(|| self.choose_explore_target(m));
         }
         if let Some(dest) = self.target
             && let Some(q) = route(p, m, |r| r == dest)
@@ -1327,6 +1306,8 @@ impl Person {
         }
     }
     pub fn sails(&self) -> bool {
+        ["Jangada", "Veleiro", "Navio", "Lancha", "Submarino"].iter()
+            .any(|k| self.goods.get(*k).is_some_and(|n| *n>0)) ||
         self.business.creations.iter().any(|c| {
             c.effect.as_deref() == Some("barco")
         })
@@ -1375,11 +1356,20 @@ impl Person {
     }
     fn seek(&mut self, t: usize, m: &[u8], kind: u8, walk: &str, work: &str, d: u8) {
         let mut goals = [false; crate::sim::AREA];
+        // A hungry inhabitant can use either a known fruit or a reachable riverbank.
+        let forage = kind == 2 && self.hunger >= 50 && !self.in_cave(m);
+        let mut banks = [false; crate::sim::AREA];
         if kind != 0 {
             let mut found = false;
             for (&q, &v) in &self.life.observed {
                 if m.get(q) != Some(&v) {
                     continue;
+                }
+                if forage && v == 1 {
+                    for r in adjacent(q) {
+                        banks[r] = true;
+                        found = true;
+                    }
                 }
                 if v == kind
                     || (kind == 2 && (v == 8 || (self.in_cave(m) && v == cave::SHROOM)))
@@ -1412,17 +1402,22 @@ impl Person {
             }
         }
         let terrain = if safe.is_empty() { m } else { &safe };
-        match route(self.pos, terrain, |q| {
+        match route_destination(self.pos, terrain, |q| {
             if kind == 0 {
                 m[q] == 0 && projects::fits(m, &self.claims, q, 6, None)
             } else {
-                goals[q]
+                goals[q] || banks[q]
             }
         }) {
-            Some(q) if q == self.pos => self.start(work, d),
-            Some(q) => {
+            Some((q, _)) if q == self.pos && banks[q] && !goals[q] => self.start("Pescando", 8),
+            Some((q, _)) if q == self.pos => self.start(work, d),
+            Some((q, dest)) => {
                 self.pos = q;
-                self.action = walk.into()
+                self.action = if forage && banks[dest] && !goals[dest] {
+                    "Indo pescar".into()
+                } else {
+                    walk.into()
+                }
             }
             None => self.explore(m, t),
         }

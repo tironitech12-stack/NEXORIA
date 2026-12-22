@@ -61,6 +61,20 @@ func run():
 	assert(game.reason.text.contains("Fazendo") and game.reason.text.contains("Objetivo") and game.reason.text.contains("Por quê"))
 	assert(game.data.me.traits[0]==3 and game.data.me.look==1)
 	assert(int(game.data.me.sex)==1 and game.data.me.player)
+	game.hud.show_work()
+	await process_frame
+	var work=game.get_node("WorkMenu")
+	var options=work.find_children("*","Button",true,false)
+	assert(options.size()>=25)
+	for option in options:
+		if option.text=="Parar tarefa":option.pressed.emit()
+	for frame in 20:
+		await create_timer(0.1).timeout
+		if game.data.me.get("manual","")=="parar":break
+	assert(game.data.me.manual=="parar")
+	game.send({"op":"Work","action":"auto"})
+	await create_timer(0.3).timeout
+	print("WORK MENU OK")
 	assert(game.data.me.prompt==game.personality)
 	assert(game.data.me.life.identity.points[0]==4 and game.data.me.life.identity.goal==2)
 	var edit=preload("res://mind.gd").new()

@@ -35,12 +35,19 @@ pub(super) fn distance(a: usize, b: usize) -> usize {
     (a % 64).abs_diff(b % 64) + (a / 64).abs_diff(b / 64)
 }
 pub(super) fn route(start: usize, map: &[u8], goal: impl Fn(usize) -> bool) -> Option<usize> {
+    route_destination(start, map, goal).map(|(step, _)| step)
+}
+pub(super) fn route_destination(
+    start: usize,
+    map: &[u8],
+    goal: impl Fn(usize) -> bool,
+) -> Option<(usize, usize)> {
     let mut queue = VecDeque::from([(start, start)]);
     let mut seen = [false; crate::sim::AREA];
     seen[start] = true;
     while let Some((p, step)) = queue.pop_front() {
         if goal(p) {
-            return Some(step);
+            return Some((step, p));
         }
         for q in adjacent(p) {
             if !seen[q] && passable(map[q]) {
