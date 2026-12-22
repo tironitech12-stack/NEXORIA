@@ -1,7 +1,10 @@
 extends Node
 
 # Uma faixa por vez: a atual some por completo, há um respiro, e só então a próxima entra.
-const TRACKS = ["menu", "dia", "tarde_calor", "noite", "caverna", "boss_lobo", "boss_forja", "boss_tempestade", "boss_legado", "boss_desafio"]
+const TRACKS = ["menu", "dia", "trilha", "vila", "riacho", "tarde_calor", "noite", "abismo", "teia", "boss_lobo", "boss_forja", "boss_tempestade", "boss_legado", "boss_desafio"]
+# O dia calmo é um rodízio: cada faixa toca até o fim e passa a vez à próxima, sem repetir a mesma.
+const DAY = ["dia", "trilha", "vila", "riacho", "tarde_calor"]
+# Guardada para lugares raros e estranhos (embaixo d'água, grutas escondidas): audio/music/misterio.ogg.
 const URGENT = ["boss_lobo", "boss_legado"]
 const BUILD = ["Construindo", "Erguendo", "Levando materiais", "Instalando", "Acendendo", "Fundindo", "Forjando", "Costurando", "Desdobrando", "Talhando", "Fabricando", "Lascando", "Encaixando", "Testando", "Extraindo"]
 const HUNT = ["Caçando", "Rastreando", "Preparando caça"]
@@ -13,7 +16,7 @@ const URGENT_FADE := 0.5
 const GAP_SECONDS := 0.5
 # Segundo em que o laço recomeça: a introdução toca só na primeira vez (valores de tools/music/mix.py).
 const LOOPS := {
-	"menu": 8.2759, "dia": 10.9091, "tarde_calor": 12.6316, "noite": 15.4839, "caverna": 13.7143,
+	"menu": 8.2759, "dia": 10.9091, "tarde_calor": 12.6316, "noite": 15.4839, "abismo": 14.5455, "teia": 7.7419,
 	"boss_lobo": 6.3158, "boss_tempestade": 7.619, "boss_desafio": 6.6667, "boss_forja": 8.8889, "boss_legado": 14.5455,
 }
 var players := {}
@@ -26,12 +29,14 @@ var clock := 0.0
 var changed_at := -100.0
 var wanted := ""
 var wanted_at := 0.0
+var started := false
+var day_track := ""
 
 func _ready():
 	for track in TRACKS:
 		var player := AudioStreamPlayer.new()
 		var stream: AudioStreamOggVorbis = load("res://audio/music/" + track + ".ogg")
-		stream.loop = true
+		stream.loop = not (track in DAY)
 		stream.loop_offset = LOOPS.get(track, 0.0)
 		player.stream = stream
 		player.volume_db = -80
@@ -46,13 +51,13 @@ func world_track(tick: int, in_cave: bool, me: Dictionary = {}, rain: bool = fal
 	if action.begins_with("Fugindo") or (life.get("danger") != null and int(life.get("fear", 0)) > 40):
 		return "boss_lobo"
 	if in_cave:
-		return "caverna"
+		return "abismo"
 	var pressed := int(me.get("hp", 100)) < 40 or int(me.get("hunger", 0)) >= 85 or int(me.get("thirst", 0)) >= 85 or int(me.get("energy", 100)) < 15
 	if pressed and not me.is_empty():
 		return "boss_desafio"
 	for prefix in HUNT:
 		if action.begins_with(prefix):
-			return "boss_desafio"
+			return "teia"
 	if rain:
 		return "boss_tempestade"
 	var minute := posmod(tick, 1440)
@@ -69,7 +74,7 @@ func select_track(track: String):
 	if track != wanted:
 		wanted = track
 		wanted_at = clock
-	if current == track:
+	if current == track or (track in DAY and current in DAY):
 		return
 	# Entrar no mundo, voltar ao menu e perigo trocam na hora; o resto precisa se firmar.
 	var immediate := current in ["", "menu"] or track in ["", "menu"] or track in URGENT
@@ -78,7 +83,10 @@ func select_track(track: String):
 		if clock - changed_at < hold or clock - wanted_at < STABLE:
 			return
 	changed_at = clock
-	current = track
+	# Depois da noite ou de um perigo, o rodízio continua na faixa em que parou.
+	current = day_track if track in DAY and day_track != "" else track
+	if current in DAY:
+		day_track = current
 
 func _process(delta):
 	clock += delta
@@ -101,6 +109,15 @@ func _process(delta):
 		if DisplayServer.get_name() != "headless":
 			players[sounding].volume_linear = 0.0
 			players[sounding].play(0.0 if sounding in URGENT else positions.get(sounding, 0.0))
+			started = true
+	elif started and sounding in DAY and not players[sounding].playing:
+		# Acabou: a próxima do rodízio entra depois do respiro.
+		positions[sounding] = 0.0
+		started = false
+		current = DAY[(DAY.find(sounding) + 1) % DAY.size()]
+		day_track = current
+		changed_at = clock
+		gain = 0.0
 	elif sounding != "":
 		gain = move_toward(gain, 1.0, delta / FADE_SECONDS)
 	set_volume()
