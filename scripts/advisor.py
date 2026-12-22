@@ -84,6 +84,22 @@ def chat_openai(model, instructions, user, json_mode):
     )
 
 
+def group_decisions(parsed):
+    if isinstance(parsed, list):
+        return {"decisoes": parsed}
+    if not isinstance(parsed, dict) or isinstance(parsed.get("decisoes"), list):
+        return parsed
+    rows = []
+    for key, value in parsed.items():
+        if not isinstance(value, dict):
+            continue
+        row = dict(value)
+        if "id" not in row and str(key).isdigit():
+            row["id"] = int(key)
+        rows.append(row)
+    return {"decisoes": rows} if rows else parsed
+
+
 def run(task):
     if task.get("preview"):
         return openai_models()
@@ -105,14 +121,15 @@ def run(task):
             "ato: falar para conversar ou perguntar, propor para oferecer plano ou contraproposta concreta, "
             "aceitar só se houver proposal explícita, recusar ou encerrar para terminar. "
             "Ao propor ou aceitar, acao é sua parte: explorar, madeira, construir, minerar ou caçar. "
-            "Distribuam tarefas conforme capacidades. Encerre quando o assunto se esgotar."
+            "Distribuam tarefas conforme capacidades. Encerre quando o assunto se esgotar. "
+            "A raiz do JSON deve ser um objeto com a chave decisoes, um array com uma decisão por habitante."
         )
         body = dict(model=task["model"], store=False, instructions=instructions,
-                    input=json.dumps(task["grupo"], ensure_ascii=False), max_output_tokens=1850,
+                    input="JSON\n"+json.dumps(task["grupo"], ensure_ascii=False), max_output_tokens=1850,
                     text={"format": {"type": "json_object"}})
         response = fetch(OPENAI + "/responses", body, key=openai_key(), timeout=40)
-        return json.loads(next(part["text"] for item in response["output"]
-                               for part in item.get("content", []) if part["type"] == "output_text"))
+        return group_decisions(json.loads(next(part["text"] for item in response["output"]
+                               for part in item.get("content", []) if part["type"] == "output_text")))
     local = ollama_models()
     if "model" not in task:
         remote = []
