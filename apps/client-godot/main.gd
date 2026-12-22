@@ -100,6 +100,8 @@ const PROFILES=["Inventivo","Cauteloso","Coletor"]
 var music = preload("res://music.gd").new()
 var opening = preload("res://intro.gd").new()
 var pointer = preload("res://cursor.gd").new()
+const Land = preload("res://land.gd")
+var land = Land.new()
 
 func _ready():
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
@@ -112,6 +114,9 @@ func _ready():
 		var side=24 if index>=preload("res://works.gd").NAMES.size()-3 else 32
 		texture.region=Rect2(index%16*32,index/16*32,side,side)
 		art["work_"+preload("res://works.gd").NAMES[index].to_lower()]=texture
+	Land.pack(art)
+	land.setup(self)
+	add_child(land)
 	add_child(ui)
 	if FileAccess.file_exists("user://local.key"):
 		key=FileAccess.get_file_as_string("user://local.key").strip_edges()
@@ -165,7 +170,10 @@ func receive(raw):
 			rev=0
 			return null
 		state=Delta.apply(state,raw.delta)
-	else:state=raw
+		if raw.delta.has("tiles"):land.changed(raw.delta.tiles)
+	else:
+		state=raw
+		land.mark_all()
 	rev=int(raw.get("rev",0))
 	return state.duplicate()
 
@@ -308,108 +316,73 @@ func sprite(n,p,s=1.0):
 	draw_texture_rect(tex,Rect2((p-Vector2(sz.x/2,sz.y)).round(),sz),false)
 
 func _draw():
+	land.visible=screen!="menu"
 	if screen=="menu": return
 	var z=zoom
 	var center=(get_viewport_rect().size/2)
 	var offset=(center-cam*z).round()
 	draw_set_transform(offset,0,Vector2(z,z))
-	draw_texture(art.vale,Vector2.ZERO)
-	if data.is_empty() or data.get("tiles",[]).size()!=204800:return
+	if data.is_empty() or data.get("tiles",[]).size()!=204800:
+		land.clear()
+		land.sync(offset,z,Rect2())
+		return
 	if inside_view():
+		land.visible=false
 		draw_interior(offset,z)
 		return
-	for i in 145:
-		var y=fmod(i*63.7+elapsed*4,1536)
-		var v=y/24-0.5
-		var x=(35.5+6*sin(v/6)+2*cos(v/3.7))*24+sin(i*16.4)*48
-		draw_line(Vector2(x,y),Vector2(x+3+sin(i+elapsed)*3,y),Color("bafaff87"),1)
 	var near=Rect2(-offset/z,get_viewport_rect().size/z).grow(90)
-
-	var objects=[]
-	var start_row=clampi(floori(near.position.y/24),0,640)
-	var end_row=clampi(ceili(near.end.y/24),0,640)
-	var start_col=clampi(floori(near.position.x/24),-128,192)
-	var end_col=clampi(ceili(near.end.x/24),-128,192)
-	var columns=end_col-start_col
-	for slot in range((end_row-start_row)*columns):
-		var i=tile_id(start_col+slot%columns,start_row+slot/columns)
-		var k=int(data.tiles[i])
-		var p=point(i)
-		if not near.has_point(p):continue
-		if i>=4096 or k>=30:
-			draw_land(i,k,p)
-			if k in [23,24,25] or k>=30:continue
-		if k>=14 and k<=19:
-			if k==16 and (i==1036 or i>=4096):
-				objects.append([p.y,p+Vector2(12,6),"cave",1.65])
-			elif k!=16 and ((i*73)^(i>>2)^(i*7>>3))%5==0:
-				objects.append([p.y,p,tree_name(i),0.78+(i%5)*0.06])
-			continue
-		if k==0 and (i*19+i/64)%7==0:
-			var deco=["flower","fern","bush","mushroom"][(i*5)%4]
-			objects.append([p.y-2,p+Vector2((i%5)-2,2),deco,0.7])
-			continue
-		if k==22:
-			var corner=p-Vector2(12,12)
-			draw_texture(art["work_piso de ponte"],corner)
-			var row=floori(p.y/24)
-			if row==0 or data.tiles[i-64]!=22:draw_texture(art["work_borda norte"],corner)
-			if row==639 or data.tiles[i+64]!=22:draw_texture(art["work_borda sul"],corner)
-			continue
-		if k==21:continue
-		if k<2:continue
-		var n="fruit"
-		var s=0.88
-		if k==3:
-			n=tree_name(i)
-			s=0.72+(i%7)*0.05
-		elif k==2 or k==8:n=plant_name(i,k)
-		elif k==4:n="stone"
-		elif k==5 or k==7:n=plant_name(i,k)
-		elif k==6 or (k>=9 and k<=13):
-			n=building_art(k)
-			s=building_scale(k)
-		objects.append([p.y,p,n,s])
+	land.sync(offset,z,near)
+	land.draw_moving(elapsed)
+	draw_mineral_name()
+	var movers=[]
 	for i in data.animals.size():
 		if data.animals[i]==204800:continue
 		var p=positions.get(data.people.size()+i,point(data.animals[i]))
+		if not near.has_point(p):continue
 		if p.distance_to(point(data.animals[i]))>1:p.y-=abs(sin(elapsed*8+i))*1.4
 		var n=animal_name(i)
-		objects.append([p.y,p,n,1.05 if n=="animal1" else (0.95 if n=="animal2" else 0.82)])
+		movers.append([p.y,p,n,1.05 if n=="animal1" else (0.95 if n=="animal2" else 0.82)])
 	for i in data.people.size():
 		if not data.people[i][2] or underground(int(data.people[i][0])):continue
 		var p=positions.get(i,point(data.people[i][0]))
+		if not near.has_point(p):continue
 		var moving=p.distance_to(point(data.people[i][0]))>1
 		p.y-=abs(sin(elapsed*12))*2 if moving and int(data.tiles[int(data.people[i][0])]) not in [1,23] else 0.0
-		objects.append([p.y,p,"person"+str(int(data.people[i][1])),1.0,i,moving])
+		movers.append([p.y,p,"person"+str(int(data.people[i][1])),1.0,i,moving])
 	for c in data.get("creations",[]):
 		var base=point(int(c.pos))+Vector2(0,4)
-		if near.has_point(base):objects.append([base.y,base,creation_art(c),1.0])
-	objects.sort_custom(func(a,b):return a[0]<b[0])
-	for o in objects:
-		var alpha=1.0
-		if o[2].begins_with("tree") or o[2].begins_with("work_") or o[2] in ["hut","house","depot","sawmill","shop","cave"]:
-			for i in data.people.size():
-				var diff=o[1]-positions.get(i,Vector2.ZERO)
-				if abs(diff.x)<22 and diff.y>=0 and diff.y<67:alpha=0.20
-		if o.size()==6:
-			if data.get('id')!=o[4] or not FX.busy(worker()):FX.person(self,o[1],o[4],o[5])
-		elif o[2].begins_with("tree") and chopping_tree(o[1]):
-			var tex=art[o[2]]
-			var sz=tex.get_size()*o[3]
-			var age=maxf(0,FX.cycle(elapsed)-0.56)
-			var shake=sin(age*36)*4*exp(-age*9)
-			draw_texture_rect(tex,Rect2(o[1]+Vector2(shake-sz.x/2,-sz.y),sz),false,Color(1,1,1,0.78))
-			if age>0:
-				for j in 5:
-					var u=age/0.44
-					var leaf=o[1]+Vector2(sin(j*7+u*4)*14,-40+j*3+u*u*25)
-					draw_line(leaf,leaf+Vector2.from_angle(j+u*6)*4,Color(0.69,0.85,0.24,1-u),2)
-		elif alpha<1:
-			var tex=art[o[2]]
-			var sz=tex.get_size()*o[3]
-			draw_texture_rect(tex,Rect2(o[1]-Vector2(sz.x/2,sz.y),sz),false,Color(1,1,1,alpha))
-		else:sprite(o[2],o[1],o[3])
+		if near.has_point(base):movers.append([base.y,base,creation_art(c),1.0])
+	movers.sort_custom(func(a,b):return a[0]<b[0])
+	# Quem está logo atrás de uma árvore ou casa: a linha dela fica transparente ali.
+	var behind={}
+	for i in data.people.size():
+		if not positions.has(i) or not near.has_point(positions[i]):continue
+		var at=positions[i]
+		for row in range(floori(at.y/24),floori((at.y+67)/24)+1):
+			behind.get_or_add(row,[]).append(at)
+	var start_row=clampi(floori(near.position.y/24),0,640)
+	var end_row=clampi(ceili(near.end.y/24),0,640)
+	var next=0
+	for row in range(start_row,end_row):
+		while next<movers.size() and movers[next][0]<row*24+12:
+			draw_mover(movers[next],behind)
+			next+=1
+		var hidden=behind.get(row,[])
+		for x in range(land.area.position.x,land.area.end.x):
+			var part=land.chunks.get(Vector2i(x,row/Land.SIZE))
+			if part==null or part.objects.is_empty():continue
+			for o in part.objects[row%Land.SIZE]:
+				if o[3] and not hidden.is_empty():
+					if o[4].begins_with("tree") and chopping_tree(o[0]):
+						draw_chopped(o)
+						continue
+					if covers(o[0],hidden):
+						draw_texture_rect(o[1],o[2],false,Color(1,1,1,0.20))
+						continue
+				draw_texture_rect(o[1],o[2],false)
+	while next<movers.size():
+		draw_mover(movers[next],behind)
+		next+=1
 	draw_works()
 	if worker()==null or not underground(int(worker().pos)):draw_labor()
 	draw_action()
@@ -428,6 +401,31 @@ func _draw():
 					draw_line(q,q+Vector2(side,1),Color(0.75,0.92,1,0.52*(1-ripple)),1)
 	var night=clampf(-sin((data.tick/1440.0+0.08)*TAU)*0.46,0,0.46)
 	draw_rect(get_viewport_rect(),Color(0.035,0.07,0.26,night))
+func covers(foot,people):
+	for at in people:
+		if abs(foot.x-at.x)<22 and foot.y>=at.y and foot.y-at.y<67:return true
+	return false
+
+func draw_mover(o,behind):
+	if o.size()==6:
+		if data.get('id')!=o[4] or not FX.busy(worker()):FX.person(self,o[1],o[4],o[5])
+	elif o[2].begins_with("work_") and covers(o[1],behind.get(floori(o[1].y/24),[])):
+		var tex=art[o[2]]
+		var sz=tex.get_size()*o[3]
+		draw_texture_rect(tex,Rect2(o[1]-Vector2(sz.x/2,sz.y),sz),false,Color(1,1,1,0.20))
+	else:sprite(o[2],o[1],o[3])
+
+func draw_chopped(o):
+	var sz=o[2].size
+	var age=maxf(0,FX.cycle(elapsed)-0.56)
+	var shake=sin(age*36)*4*exp(-age*9)
+	draw_texture_rect(o[1],Rect2(o[0]+Vector2(shake-sz.x/2,-sz.y),sz),false,Color(1,1,1,0.78))
+	if age>0:
+		for j in 5:
+			var u=age/0.44
+			var leaf=o[0]+Vector2(sin(j*7+u*4)*14,-40+j*3+u*u*25)
+			draw_line(leaf,leaf+Vector2.from_angle(j+u*6)*4,Color(0.69,0.85,0.24,1-u),2)
+
 func style(bg,border):
 	var s=StyleBoxFlat.new()
 	s.bg_color=Color(bg)
@@ -668,64 +666,38 @@ func relations_text(a):
 const MINERALS=["Argila","Areia","Calcário","Carvão","Ferro","Bauxita","Cobre","Sal","Enxofre","Petróleo","Quartzo","Estanho","Zinco","Prata","Ouro","Diamante","Níquel","Magnetita","Malaquita","Calcantita","Scheelita","Galena","Cobalto","Mica","Fosfato","Cinábrio","Grafite","Guano","Conchas","Uva","Colmeia","Seringueira","Algodão","Cânhamo","Bambu","Cedro","Carvalho","Balsa","Trigo","Painço","Cana","Beterraba","Soja","Casulo","Girassol","Gás natural","Manganês","Sal-gema","Feldspato","Nascente mineral"]
 const VEINS=["d97951","efcb89","e2d9ac","30303e","bc6044","e77535","4ac294","fff4ec","ffdf35","191228","edd5ff","88b2bf","829ab2","d2edff","ffbd24","6affff","adc193","293548","26bc79","339dde","ffbc73","81829d","4186b8","ceb6df","e9dfab","db3b2e","3e4253","947354","fff3e3","9745bb","ffb232","eee9cf","fffdef","8abe4d","bccc57","4a8952","719344","c0da79","f4c963","e5a449","a0d255","ce4566","a4c34e","fff8df","ffce32","7bddf4","626078","edb2af","efbeae","78e2da"]
 
-func draw_deposit(id,p):
+func draw_deposit(id,p,canvas=null):
+	var to=canvas if canvas!=null else self
 	var tint=Color(VEINS[id])
-	if id==49:
-		sprite("pool",p+Vector2(0,8),0.92)
-		for j in 3:
-			draw_circle(p+Vector2(j*4-5,-fposmod(elapsed*8+j*5,16)),1.8,Color("dcffff98"))
-	elif id in [31,35,36,37]:
-		sprite(TREES[id%6],p+Vector2(0,8),0.8)
-	elif id>=29 and id<=44:
-		sprite("reed" if id in [33,34,38,39,40] else "bush",p+Vector2(0,8),0.9)
-	else:sprite("stone",p+Vector2(0,8),0.86)
+	var figure=["stone",0.86]
+	if id==49:figure=["pool",0.92]
+	elif id in [31,35,36,37]:figure=[TREES[id%6],0.8]
+	elif id>=29 and id<=44:figure=["reed" if id in [33,34,38,39,40] else "bush",0.9]
+	if canvas!=null:land.stamp(canvas,figure[0],p+Vector2(0,8),figure[1])
+	else:sprite(figure[0],p+Vector2(0,8),figure[1])
 	for j in 3:
 		var q=p+Vector2(j*5-6,-(j%2)*4)
-		draw_rect(Rect2(q,Vector2(5,5)),tint.darkened(0.38))
-		draw_rect(Rect2(q,Vector2(4,3)),tint)
-		draw_rect(Rect2(q,Vector2(2,1)),tint.lightened(0.55))
+		to.draw_rect(Rect2(q,Vector2(5,5)),tint.darkened(0.38))
+		to.draw_rect(Rect2(q,Vector2(4,3)),tint)
+		to.draw_rect(Rect2(q,Vector2(2,1)),tint.lightened(0.55))
+	if canvas==null:
+		if id==49:draw_spring(p)
+		mineral_label(id,p)
+
+func draw_spring(p):
+	for j in 3:
+		draw_circle(p+Vector2(j*4-5,-fposmod(elapsed*8+j*5,16)),1.8,Color("dcffff98"))
+
+func mineral_label(id,p):
 	if world_from_screen(get_local_mouse_position()).distance_to(p)<13:
 		draw_string(ThemeDB.fallback_font,p+Vector2(-12,-16),MINERALS[id],0,-1,11,LIGHT)
 
-func draw_land(i,k,p):
-	var rect=Rect2(p-Vector2(12,12),Vector2(24,24))
-	var row=floori(p.y/24)
-	var col=tile_x(i)
-	var n=(i*73 ^ (i>>3))%17
-	if k==1 or k==23:
-		var water=Color("188da7") if k==1 else Color("146990").lerp(Color("103e66"),clampf((row-570)/50.0,0,1))
-		draw_rect(rect,water.lightened(0.025*sin(row*0.4+col*0.3)))
-		for edge in [Vector2.UP,Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT]:
-			var x=col+int(edge.x)
-			var y=row+int(edge.y)
-			if x< -128 or x>191 or y<0 or y>639:continue
-			if int(data.tiles[tile_id(x,y)]) in [1,22,23]:continue
-			var side=edge.orthogonal()*12
-			draw_line(p+edge*9-side,p+edge*9+side,Color("42bcc1"),6)
-			draw_line(p+edge*11-side,p+edge*11+side,Color("f4e5b1"),2)
-		if k==1 and row in [114,208,302,396]:
-			draw_rect(rect,Color("59bdce"))
-			for j in 6:
-				var start=p+Vector2(-11+j*4,-12+fposmod(elapsed*19+j*7,11))
-				draw_line(start,start+Vector2(0,10),Color("b6f6ff"),2)
-				draw_circle(p+Vector2(j*4-10,9+sin(j+elapsed*4)),3,Color("e2ffff"))
-		if n<6:
-			var wave=p+Vector2(-6,n-3+sin(elapsed+i)*2)
-			draw_line(wave,wave+Vector2(5+n,0),Color("b0f7ff99"),1)
-		return
-	if k in [25,37,58] or row>565 and k==31:
-		draw_rect(rect,Color("e4c68a").darkened(n*0.003))
-		draw_rect(Rect2(p+Vector2(n-8,3),Vector2(3,1)),Color("b29563"))
-	else:
-		draw_texture_rect_region(art.vale,rect,Rect2(Vector2(posmod(col,20)*24,(row%64)*24),Vector2(24,24)))
-	if k==24 or k>=80 or k in [14,15,17,18,19]:
-		draw_rect(rect,Color("414754"))
-		for j in range(0,24,2):
-			var top=roundi((14+n)*(1.0-absf(j-12)/13.0))
-			var q=p+Vector2(j-12,12-top)
-			draw_rect(Rect2(q,Vector2(2,top)),Color("92918a") if j<12 else Color("595c69"))
-			if top>18:draw_rect(Rect2(q,Vector2(2,top-17)),Color("e3ede8") if j<12 else Color("b2cada"))
-	elif k>=30:draw_deposit(k-30,p)
+func draw_mineral_name():
+	var at=(world_from_screen(get_local_mouse_position())/24).floor()
+	if at.x< -128 or at.x>191 or at.y<0 or at.y>639:return
+	var i=tile_id(at.x,at.y)
+	var k=int(data.tiles[i])
+	if k>=30 and k<80:mineral_label(k-30,point(i))
 
 func underground(i):
 	if i<0 or i>=204800:return false
