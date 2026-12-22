@@ -1,11 +1,11 @@
 use super::*;
 pub fn observe(a: &mut Person, m: &[u8]) {
-    let x = a.pos % 64;
-    let y = a.pos / 64;
+    let x = xy(a.pos).0;
+    let y = xy(a.pos).1;
     let r = 8 + a.life.identity.points[11] as usize;
     for row in y.saturating_sub(r)..=(y + r).min(639) {
-        for col in x.saturating_sub(r)..=(x + r).min(63) {
-            let p = row * 64 + col;
+        for col in x.saturating_sub(r)..=(x + r).min(WIDTH-1) {
+            let p = index(col,row);
             if m[p] != cave::MOUTH && cave::is_cave(m[p]) != a.in_cave(m) {
                 continue;
             }

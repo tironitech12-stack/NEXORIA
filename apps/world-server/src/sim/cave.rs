@@ -131,6 +131,12 @@ impl Land {
             if !present(&self.tiles) { carve(&mut self.tiles); }
             geography::extend(self);
         }
+        if self.tiles.len() == STRIP {
+            for p in &mut self.animals {
+                if *p == STRIP { *p = AREA; }
+            }
+            geography::widen(self);
+        }
         if self.tiles.len() != crate::sim::AREA {
             return;
         }

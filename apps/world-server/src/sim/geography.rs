@@ -54,6 +54,32 @@ pub(super) const ORES: [&str; 50] = [
     "Nascente mineral",
 ];
 
+pub(super) fn widen(w: &mut Land) {
+    let mut seed = w.seed ^ 0x59AF;
+    for p in STRIP..AREA {
+        let (x,y) = xy(p);
+        let u = x as f64 - 128.;
+        let v = y as f64;
+        let inland = (-u).max(u-63.);
+        let shore = 574. + 7.*(u/8.).sin() + 2.*(u/3.).cos()
+            + (inland/50.).min(1.) * 19.*(u/19.).sin() - v;
+        let hills = (u/13. + (v/18.).cos()).sin() + (v/11.).cos();
+        let woods = (u/7. + v/31.).sin() + (v/9. - u/18.).cos();
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let r = seed >> 22;
+        w.tiles.push(if shore < 0. { 23 }
+            else if shore < 4. { match r { 0..=65 => 37, 66..=165 => 31, _ => 25 } }
+            else if hills > 1.68 && inland > 3. { 24 }
+            else if hills < -1.79 && inland > 5. { 1 }
+            else if r < 38 { 2 }
+            else if r < 76 { 4 }
+            else if r < 112 { 5 }
+            else if r < 133 { [32,33,34,35,36,40][(r%6) as usize] }
+            else if (r as f64) < 291. + woods*134. { 3 }
+            else { 0 });
+    }
+}
+
 pub(super) fn extend(w: &mut Land) {
     let mut seed = w.seed;
     let mut roll = |limit: u32| {
@@ -227,6 +253,7 @@ pub(super) fn populate(w: &mut Land, extended: bool) {
         if protected.contains(&p) || (extended && p < 4096 && (w.ecology > 0 || w.tick > 0)) {
             continue;
         }
+        if p >= STRIP { break; }
         let y = p / 64;
         let near = |v| adjacent(p).any(|q| old[q] == v);
         let r = roll(1000);
@@ -451,7 +478,7 @@ mod tests {
         w.restore();
         assert_eq!(&w.tiles[..4096], old);
         assert_eq!(w.animals[0], AREA);
-        assert_eq!(w.tiles.len(), 40960);
+        assert_eq!(w.tiles.len(), AREA);
         assert_eq!(atlas::parse_cell("h80"), Some(639));
         assert!(cave::blocked(w.tiles[AREA - 1]));
         let count = |k| w.tiles.iter().filter(|&&t| t == k).count();
@@ -500,4 +527,32 @@ fn depth_and_resource_distribution() {
         w.restore();
         assert_eq!(w.tiles, original);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn lateral_restore_and_crossings() {
+    let mut w = Land::new(518, false);
+    w.tiles.truncate(STRIP);
+    w.tiles[2012] = 6;
+    let old = w.tiles.clone();
+    w.animals[0] = STRIP;
+    w.restore();
+    assert_eq!(&w.tiles[..STRIP], old);
+    assert_eq!(w.animals[0], AREA);
+    for x in [63,127,191,255] {
+        let a = index(x,32);
+        let b = index(x+1,32);
+        assert_eq!(distance(a,b),1);
+        assert!(adjacent(a).any(|q| q==b));
+        assert!(adjacent(b).any(|q| q==a));
+        assert_eq!(atlas::parse_cell(&atlas::pos_name(a)),Some(atlas::cell_id(a)));
+    }
+    for p in 0..AREA {
+        let (x,y) = xy(p);
+        assert_eq!(index(x,y),p);
+    }
+    let tiles = w.tiles.clone();
+    w.restore();
+    assert_eq!(tiles,w.tiles);
 }

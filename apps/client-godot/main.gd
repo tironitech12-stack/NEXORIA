@@ -136,7 +136,7 @@ func server_url():
 
 func connect_local():
 	ws=WebSocketPeer.new()
-	ws.inbound_buffer_size=2097152
+	ws.inbound_buffer_size=16777216
 	ws.connect_to_url(server_url())
 	ready_ws=false
 	state={}
@@ -213,7 +213,7 @@ func _process(dt):
 		if retry<=0: connect_local()
 	if not data.is_empty():
 		for i in data.people.size()+data.animals.size():
-			if i>=data.people.size() and data.animals[i-data.people.size()]==40960:
+			if i>=data.people.size() and data.animals[i-data.people.size()]==204800:
 				positions.erase(i)
 				continue
 			var p=point(data.people[i][0] if i<data.people.size() else data.animals[i-data.people.size()])
@@ -232,9 +232,15 @@ func capture():
 	get_tree().quit(err)
 
 func watch_world(packet):
-	if packet.get("tiles",[]).size()!=40960:return
-	if seen_tiles.size()==40960 and not is_same(seen_tiles,packet.tiles):
-		for i in 40960:
+	if packet.get("tiles",[]).size()!=204800:return
+	if seen_tiles.size()==204800 and not is_same(seen_tiles,packet.tiles):
+		var extent=get_viewport_rect().size/(2*zoom)+Vector2(96,96)
+		var left=clampi(floori((cam.x-extent.x)/24),-128,191)
+		var top=clampi(floori((cam.y-extent.y)/24),0,639)
+		var cols=clampi(ceili((cam.x+extent.x)/24),left,192)-left
+		var rows=clampi(ceili((cam.y+extent.y)/24),top,640)-top
+		for slot in range(cols*rows):
+			var i=tile_id(left+slot%cols,top+slot/cols)
 			if int(seen_tiles[i])==3 and int(packet.tiles[i])==0:
 				bursts.append({"kind":"fell","pos":point(i),"t":elapsed,"art":tree_name(i,seen_tiles)})
 			elif int(seen_tiles[i]) in [14,15,16,17,18,19] and int(packet.tiles[i])==15 and int(seen_tiles[i]) in [17,19]:
@@ -245,7 +251,7 @@ func watch_world(packet):
 				bursts.append({"kind":"house","pos":point(i),"t":elapsed})
 	if seen_animals.size()==packet.get("animals",[]).size():
 		for i in packet.animals.size():
-			if int(seen_animals[i])<40960 and int(packet.animals[i])==40960:
+			if int(seen_animals[i])<204800 and int(packet.animals[i])==204800:
 				bursts.append({"kind":"hunt","pos":point(seen_animals[i]),"t":elapsed,"art":animal_name(i,packet)})
 	seen_tiles=packet.tiles
 	seen_animals=packet.get("animals",[]).duplicate()
@@ -253,9 +259,10 @@ func watch_world(packet):
 
 func tree_name(i,tiles=null):
 	var map=tiles if tiles!=null else data.tiles
-	var x=int(i)%64
-	for q in [i-1,i+1,i-64,i+64]:
-		if q>=0 and q<40960 and abs((q%64)-x)<=1 and int(map[q])==1:
+	var x=tile_x(i)
+	var y=int(i)%STRIP_SIZE/64
+	for d in [Vector2i.UP,Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT]:
+		if x+d.x>=-128 and x+d.x<=191 and y+d.y>=0 and y+d.y<640 and int(map[tile_id(x+d.x,y+d.y)])==1:
 			return "tree4"
 	return TREES[(i*17+i/64)%6]
 
@@ -271,8 +278,16 @@ func animal_name(i,packet=null):
 	var kind=int(kinds[i]) if i<kinds.size() else (0 if i==0 else 1+(i%5))
 	return SPECIES[clampi(kind,0,SPECIES.size()-1)]
 
+const STRIP_SIZE = 64*640
+
+func tile_x(i):
+	return ((int(i)/STRIP_SIZE+2)%5-2)*64+int(i)%64
+
+func tile_id(x,y):
+	return ((int(x)+128)/64+3)%5*STRIP_SIZE+int(y)*64+posmod(int(x),64)
+
 func point(i):
-	return Vector2(int(i)%64*24+12,floori(i/64.0)*24+12)
+	return Vector2(tile_x(i)*24+12,int(i)%STRIP_SIZE/64*24+12)
 
 func sprite(n,p,s=1.0):
 	var tex=art[n]
@@ -290,7 +305,7 @@ func _draw():
 	var offset=(center-cam*z).round()
 	draw_set_transform(offset,0,Vector2(z,z))
 	draw_texture(art.vale,Vector2.ZERO)
-	if data.is_empty() or data.get("tiles",[]).size()!=40960:return
+	if data.is_empty() or data.get("tiles",[]).size()!=204800:return
 	if inside_view():
 		draw_interior(offset,z)
 		return
@@ -304,7 +319,11 @@ func _draw():
 	var objects=[]
 	var start_row=clampi(floori(near.position.y/24),0,640)
 	var end_row=clampi(ceili(near.end.y/24),0,640)
-	for i in range(start_row*64,end_row*64):
+	var start_col=clampi(floori(near.position.x/24),-128,192)
+	var end_col=clampi(ceili(near.end.x/24),-128,192)
+	var columns=end_col-start_col
+	for slot in range((end_row-start_row)*columns):
+		var i=tile_id(start_col+slot%columns,start_row+slot/columns)
 		var k=int(data.tiles[i])
 		var p=point(i)
 		if not near.has_point(p):continue
@@ -340,7 +359,7 @@ func _draw():
 			s=building_scale(k)
 		objects.append([p.y,p,n,s])
 	for i in data.animals.size():
-		if data.animals[i]==40960:continue
+		if data.animals[i]==204800:continue
 		var p=positions.get(data.people.size()+i,point(data.animals[i]))
 		if p.distance_to(point(data.animals[i]))>1:p.y-=abs(sin(elapsed*8+i))*1.4
 		var n=animal_name(i)
@@ -581,7 +600,7 @@ func civilization_text(c):
 	return "\n".join(lines)+"\n\nConhecimento pessoal\n\n"
 
 func cell_name(p):
-	return "%s%d"%[char(97+(int(p)%64)/8),(int(p)/64)/8+1]
+	return ["","l","ll","oo","o"][int(p)/40960]+"%s%d"%[char(97+(int(p)%64)/8),int(p)%40960/512+1]
 
 func relations_text(a):
 	var lines=["Vínculos no vale",""]
@@ -637,16 +656,17 @@ func draw_deposit(id,p):
 
 func draw_land(i,k,p):
 	var rect=Rect2(p-Vector2(12,12),Vector2(24,24))
-	var row=i/64
-	var col=i%64
+	var row=i%STRIP_SIZE/64
+	var col=tile_x(i)
 	var n=(i*73 ^ (i>>3))%17
 	if k==1 or k==23:
 		var water=Color("188da7") if k==1 else Color("146990").lerp(Color("103e66"),clampf((row-570)/50.0,0,1))
 		draw_rect(rect,water.lightened(0.025*sin(row*0.4+col*0.3)))
-		for d in [-64,64,-1,1]:
-			if i+d<0 or i+d>=40960 or abs((i+d)%64-col)>1:continue
-			if int(data.tiles[i+d]) in [1,22,23]:continue
-			var edge=Vector2(sign(d),0) if abs(d)==1 else Vector2(0,sign(d))
+		for edge in [Vector2.UP,Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT]:
+			var x=col+int(edge.x)
+			var y=row+int(edge.y)
+			if x< -128 or x>191 or y<0 or y>639:continue
+			if int(data.tiles[tile_id(x,y)]) in [1,22,23]:continue
 			var side=edge.orthogonal()*12
 			draw_line(p+edge*9-side,p+edge*9+side,Color("42bcc1"),6)
 			draw_line(p+edge*11-side,p+edge*11+side,Color("f4e5b1"),2)
@@ -664,7 +684,7 @@ func draw_land(i,k,p):
 		draw_rect(rect,Color("e4c68a").darkened(n*0.003))
 		draw_rect(Rect2(p+Vector2(n-8,3),Vector2(3,1)),Color("b29563"))
 	else:
-		draw_texture_rect_region(art.vale,rect,Rect2(Vector2((col%20)*24,(row%64)*24),Vector2(24,24)))
+		draw_texture_rect_region(art.vale,rect,Rect2(Vector2(posmod(col,20)*24,(row%64)*24),Vector2(24,24)))
 	if k==24 or k>=80 or k in [14,15,17,18,19]:
 		draw_rect(rect,Color("414754"))
 		for j in range(0,24,2):
@@ -675,7 +695,7 @@ func draw_land(i,k,p):
 	elif k>=30:draw_deposit(k-30,p)
 
 func underground(i):
-	if i<0 or i>=40960:return false
+	if i<0 or i>=204800:return false
 	var tile=int(data.tiles[i])
 	return (tile>=14 and tile<=19) or tile>=80
 
@@ -701,7 +721,7 @@ func draw_interior(offset,z):
 			var rect=Rect2(p-Vector2(12,12),Vector2(24,24))
 			if k==14:
 				draw_rect(rect,Color("121a29"))
-				if i+64<40960 and int(data.tiles[i+64]) in [15,16,17,18,19]:
+				if i+64<204800 and int(data.tiles[i+64]) in [15,16,17,18,19]:
 					for j in 4:
 						var foot=p+Vector2(j*6-12,12)
 						var height=12+(seed_id+j*7)%9
@@ -874,10 +894,10 @@ func building_title(k):
 
 func world_buildings():
 	var list=data.get("buildings",[])
-	if list.size():return list
+	if data.has("buildings"):return list
 	var out=[]
-	if data.get("tiles",[]).size()!=40960:return out
-	for i in 40960:
+	if data.get("tiles",[]).size()!=204800:return out
+	for i in 204800:
 		var k=int(data.tiles[i])
 		if k==6 or (k>=9 and k<=13):
 			out.append({"pos":i,"kind":k,"builder":"","owner":"","work":""})
@@ -931,9 +951,9 @@ func close_inspect():
 	if screen=="world":hud.open_panel()
 
 func tile_at(world):
-	var x=clampi(int(floor(world.x/24.0)),0,63)
+	var x=clampi(int(floor(world.x/24.0)),-128,191)
 	var y=clampi(int(floor(world.y/24.0)),0,639)
-	return y*64+x
+	return tile_id(x,y)
 
 func pick_person(world):
 	if data.get("people",[]).is_empty():return -1
@@ -960,9 +980,9 @@ func step_dir(dx,dy):
 	if demo or data.get("me")==null or data.me.hp<=0:return
 	if get_viewport().gui_get_focus_owner() is LineEdit:return
 	var pos=int(data.me.pos)
-	var x=clampi(pos%64+dx,0,63)
-	var y=clampi(int(pos/64)+dy,0,639)
-	walk_to(y*64+x)
+	var x=clampi(tile_x(pos)+dx,-128,191)
+	var y=clampi(pos%STRIP_SIZE/64+dy,0,639)
+	walk_to(tile_id(x,y))
 	follow=true
 
 func inspect_click(screen):
@@ -1010,7 +1030,7 @@ func draw_creation(c):
 			draw_rect(Rect2(q+Vector2(1,2),Vector2(1,2)),Color("d89049"))
 
 func draw_works():
-	if data.get("tiles",[]).size()!=40960:return
+	if data.get("tiles",[]).size()!=204800:return
 	var origin=((get_viewport_rect().size/2)-cam*zoom).round()
 	draw_set_transform(origin,0,Vector2(zoom,zoom))
 	for c in data.get("creations",[]):draw_creation(c)
@@ -1106,12 +1126,12 @@ func _unhandled_input(e):
 		if panning:
 			pointer.grab(e)
 			follow=false
-			cam=(cam-e.relative/zoom).clamp(Vector2.ZERO,Vector2(1536,15360))
+			cam=(cam-e.relative/zoom).clamp(Vector2(-3072,0),Vector2(4608,15360))
 	if e is InputEventScreenDrag:
 		if e.position.distance_to(press_at)>10:panning=true
 		if panning:
 			follow=false
-			cam=(cam-e.relative/zoom).clamp(Vector2.ZERO,Vector2(1536,15360))
+			cam=(cam-e.relative/zoom).clamp(Vector2(-3072,0),Vector2(4608,15360))
 	if e is InputEventMouseButton and e.pressed and e.button_index in [4,5]:
 		zoom=clampf(zoom*(1.16 if e.button_index==4 else 0.86),0.39,5)
 	if e is InputEventMagnifyGesture:

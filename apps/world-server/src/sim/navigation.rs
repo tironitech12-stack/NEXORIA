@@ -27,12 +27,15 @@ pub(super) fn sailing(open: bool) -> SailGuard {
 }
 
 pub(super) fn adjacent(p: usize) -> impl Iterator<Item = usize> {
-    [p.wrapping_sub(64), p + 64, p.wrapping_sub(1), p + 1]
-        .into_iter()
-        .filter(move |&q| q < crate::sim::AREA && (p % 64).abs_diff(q % 64) <= 1)
+    let (x,y) = xy(p);
+    [(x,y.wrapping_sub(1)), (x,y+1), (x.wrapping_sub(1),y), (x+1,y)]
+        .into_iter().filter(|&(x,y)| x < WIDTH && y < 640)
+        .map(|(x,y)| index(x,y))
 }
 pub(super) fn distance(a: usize, b: usize) -> usize {
-    (a % 64).abs_diff(b % 64) + (a / 64).abs_diff(b / 64)
+    let (x,y) = xy(a);
+    let (u,v) = xy(b);
+    x.abs_diff(u) + y.abs_diff(v)
 }
 pub(super) fn route(start: usize, map: &[u8], goal: impl Fn(usize) -> bool) -> Option<usize> {
     route_destination(start, map, goal).map(|(step, _)| step)
@@ -43,7 +46,7 @@ pub(super) fn route_destination(
     goal: impl Fn(usize) -> bool,
 ) -> Option<(usize, usize)> {
     let mut queue = VecDeque::from([(start, start)]);
-    let mut seen = [false; crate::sim::AREA];
+    let mut seen = vec![false; crate::sim::AREA];
     seen[start] = true;
     while let Some((p, step)) = queue.pop_front() {
         if goal(p) {

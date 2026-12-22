@@ -2,7 +2,7 @@ use super::*;
 
 pub const COLS: usize = 8;
 pub const ROWS: usize = 80;
-pub const CELLS: usize = COLS * ROWS;
+pub const CELLS: usize = COLS * ROWS * 5;
 pub const SPAN: usize = 8;
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize, Debug)]
@@ -28,7 +28,7 @@ pub fn cell_id(p: usize) -> usize {
 
 pub fn cell_name(id: usize) -> String {
     let col = (b'a' + (id % COLS) as u8) as char;
-    format!("{col}{}", id / COLS + 1)
+    format!("{}{col}{}", ["", "l", "ll", "oo", "o"][id / (COLS * ROWS)], id / COLS % ROWS + 1)
 }
 
 pub fn pos_name(p: usize) -> String {
@@ -47,7 +47,14 @@ pub fn parse_cell(s: &str) -> Option<usize> {
         let col = bytes[i];
         let row = bytes[i+1..].iter().take_while(|b| b.is_ascii_digit()).fold(0usize, |v,b| v.saturating_mul(10).saturating_add((b-b'0') as usize));
         if (b'a'..=b'h').contains(&col) && (1..=ROWS).contains(&row) {
-            return Some((row - 1) * COLS + (col - b'a') as usize);
+            let strip = match &bytes[..i] {
+                [.., b'l', b'l'] => 2,
+                [.., b'o', b'o'] => 3,
+                [.., b'o'] => 4,
+                [.., b'l'] => 1,
+                _ => 0,
+            };
+            return Some(strip * COLS * ROWS + (row - 1) * COLS + (col - b'a') as usize);
         }
     }
     None
@@ -92,7 +99,7 @@ impl Person {
     }
     pub(super) fn survey(&mut self, t: usize, m: &[u8]) {
         self.ensure_atlas();
-        let mut counts = [Cell::default(); CELLS];
+        let mut counts = vec![Cell::default(); CELLS];
         for (p, &tile) in m.iter().enumerate().take(crate::sim::AREA) {
             let id = cell_id(p);
             match tile {
