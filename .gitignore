@@ -13,3 +13,4 @@ save-path.local
 web/*
 !web/index.*
 !web/config.js
+build/
