@@ -822,15 +822,29 @@ fn main() {
             pending.push((out, packet, blocked));
         }
         if dirty || (blocked && Instant::now() >= retry) {
-            let data = json!({
-                "rooms": rooms.iter().map(|(code, room)| {
-                    (code.clone(), json!({"land": room.world.resource::<Land>(), "accounts": room.accounts}))
-                }).collect::<BTreeMap<_,_>>(),
-                "demo": demo_world.0.resource::<Land>(),
-            });
+            // Serialize borrowed state directly, avoiding a JSON tree per tile.
+            #[derive(Serialize)]
+            struct RoomRef<'a> {
+                land: &'a Land,
+                accounts: &'a BTreeMap<String, usize>,
+            }
+            #[derive(Serialize)]
+            struct SaveRef<'a> {
+                rooms: BTreeMap<&'a str, RoomRef<'a>>,
+                demo: &'a Land,
+            }
+            let data = SaveRef {
+                rooms: rooms.iter().map(|(code, room)| {
+                    (code.as_str(), RoomRef {
+                        land: room.world.resource::<Land>(),
+                        accounts: &room.accounts,
+                    })
+                }).collect(),
+                demo: demo_world.0.resource::<Land>(),
+            };
             let saved = db.execute(
                 "INSERT OR REPLACE INTO saves VALUES(1,?1)",
-                [data.to_string()],
+                [serde_json::to_string(&data).expect("serialize world")],
             );
             if let Err(e) = saved {
                 if !blocked {
