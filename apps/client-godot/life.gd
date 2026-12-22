@@ -93,7 +93,16 @@ static func describe(a):
 	return s
 
 static func knowledge(a):
-	var s="\n\nPrática bem-sucedida"
+	var book=a.get("journal",{})
+	var learned=book.get("learned",{})
+	var s="\n\nCaderno de descobertas · %d"%learned.size()
+	if learned.is_empty():s+="\nNenhuma transformação observada."
+	for key in learned:s+="\n%s → %s"%[key,learned[key]]
+	var misses=book.get("misses",[])
+	if not misses.is_empty():
+		s+="\n\nEnsaios sem transformação"
+		for entry in misses.slice(maxi(0,misses.size()-8)):s+="\n"+entry
+	s+="\n\nPrática bem-sucedida"
 	for k in a.life.skills:s+="\n%s   ·   %d vezes"%[k,a.life.skills[k]]
 	if a.life.teacher!=null:s+="\nAmarras ensinadas por "+a.life.teacher
 	if a.life.cultivated:s+="\nCultivo observado no abrigo"

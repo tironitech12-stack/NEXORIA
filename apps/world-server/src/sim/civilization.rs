@@ -286,7 +286,14 @@ impl Land {
                 };
                 *p = crate::sim::AREA;
             }
-            "Água" | "Argila" | "Areia" => {
+            "Argila" | "Areia" | "Cobre" | "Quartzo" | "Bauxita" => {
+                let Some(id)=geography::ORES.iter().position(|&s|s==k) else {return false};
+                let id=id as u8+30;
+                let Some(p)=nearest(id).or_else(|| nearest(id+50)) else {return false};
+                self.tiles[p]=if self.tiles[p]>=80 {cave::FLOOR} else {0};
+                count=4;
+            }
+            "Água" => {
                 if !self
                     .tiles
                     .iter()
@@ -310,7 +317,7 @@ impl Land {
                 };
                 self.tiles[p] = 0;
             }
-            "Pedra" | "Minério" | "Cobre" | "Quartzo" | "Bauxita" => {
+            "Pedra" | "Minério" => {
                 let Some(p) = nearest(4).or_else(|| nearest(cave::ORE)) else {
                     return false;
                 };
@@ -527,6 +534,16 @@ impl Land {
             return;
         };
         let k = v.need(&target);
+        // A locally discovered surplus can supply the shared workshop.
+        if k!="Fio" && let Some(i)=members.iter().copied().find(|&i| {
+            let a=&self.people[i];
+            !a.player && a.goods.get(&k).is_some_and(|&n| n>1) && a.journal.learned.values().any(|v|v==&k)
+        }) {
+            *self.people[i].goods.get_mut(&k).unwrap()-=1;
+            v.put(&k,1);
+            v.status=format!("{} entregou {k} à oficina.",self.people[i].name);
+            return;
+        }
         let r = recipe(&k);
         let role = r.map_or(
             match k.as_str() {

@@ -39,6 +39,8 @@ func track(packet):
 		if stage<titles.size():diff.append(titles[stage]+" pronta")
 	if is_instance_valid(hud) and screen=="world":
 		for message in diff:hud.toast(message)
+		var trial=packet.me.get("journal",{}).get("last","")
+		if trial!="" and trial!=data.me.get("journal",{}).get("last",""):hud.toast(trial)
 		if not diff.is_empty():Sfx.play("item")
 
 var ws := WebSocketPeer.new()
@@ -306,7 +308,7 @@ func _draw():
 		var k=int(data.tiles[i])
 		var p=point(i)
 		if not near.has_point(p):continue
-		if i>=4096:
+		if i>=4096 or k>=30:
 			draw_land(i,k,p)
 			if k in [23,24,25] or k>=30:continue
 		if k>=14 and k<=19:
@@ -611,12 +613,20 @@ func relations_text(a):
 	lines.append("Clique no mapa para andar. Clique numa pessoa para chamar e conversar. Se ela confiar, peça: Siga-me.")
 	return "\n".join(lines)
 
-const MINERALS=["Argila","Areia","Calcário","Carvão","Ferro","Bauxita","Cobre","Sal","Enxofre","Petróleo","Quartzo","Estanho","Zinco","Prata","Ouro","Diamante","Níquel"]
-const VEINS=["d97951","efcb89","e2d9ac","30303e","bc6044","e77535","4ac294","fff4ec","ffdf35","191228","edd5ff","88b2bf","829ab2","d2edff","ffbd24","6affff","adc193"]
+const MINERALS=["Argila","Areia","Calcário","Carvão","Ferro","Bauxita","Cobre","Sal","Enxofre","Petróleo","Quartzo","Estanho","Zinco","Prata","Ouro","Diamante","Níquel","Magnetita","Malaquita","Calcantita","Scheelita","Galena","Cobalto","Mica","Fosfato","Cinábrio","Grafite","Guano","Conchas","Uva","Colmeia","Seringueira","Algodão","Cânhamo","Bambu","Cedro","Carvalho","Balsa","Trigo","Painço","Cana","Beterraba","Soja","Casulo","Girassol","Gás natural","Manganês","Sal-gema","Feldspato","Nascente mineral"]
+const VEINS=["d97951","efcb89","e2d9ac","30303e","bc6044","e77535","4ac294","fff4ec","ffdf35","191228","edd5ff","88b2bf","829ab2","d2edff","ffbd24","6affff","adc193","293548","26bc79","339dde","ffbc73","81829d","4186b8","ceb6df","e9dfab","db3b2e","3e4253","947354","fff3e3","9745bb","ffb232","eee9cf","fffdef","8abe4d","bccc57","4a8952","719344","c0da79","f4c963","e5a449","a0d255","ce4566","a4c34e","fff8df","ffce32","7bddf4","626078","edb2af","efbeae","78e2da"]
 
 func draw_deposit(id,p):
 	var tint=Color(VEINS[id])
-	sprite("stone",p+Vector2(0,8),0.86)
+	if id==49:
+		sprite("pool",p+Vector2(0,8),0.92)
+		for j in 3:
+			draw_circle(p+Vector2(j*4-5,-fposmod(elapsed*8+j*5,16)),1.8,Color("dcffff98"))
+	elif id in [31,35,36,37]:
+		sprite(TREES[id%6],p+Vector2(0,8),0.8)
+	elif id>=29 and id<=44:
+		sprite("reed" if id in [33,34,38,39,40] else "bush",p+Vector2(0,8),0.9)
+	else:sprite("stone",p+Vector2(0,8),0.86)
 	for j in 3:
 		var q=p+Vector2(j*5-6,-(j%2)*4)
 		draw_rect(Rect2(q,Vector2(5,5)),tint.darkened(0.38))
@@ -640,11 +650,17 @@ func draw_land(i,k,p):
 			var side=edge.orthogonal()*12
 			draw_line(p+edge*9-side,p+edge*9+side,Color("42bcc1"),6)
 			draw_line(p+edge*11-side,p+edge*11+side,Color("f4e5b1"),2)
+		if k==1 and row in [114,208,302,396]:
+			draw_rect(rect,Color("59bdce"))
+			for j in 6:
+				var start=p+Vector2(-11+j*4,-12+fposmod(elapsed*19+j*7,11))
+				draw_line(start,start+Vector2(0,10),Color("b6f6ff"),2)
+				draw_circle(p+Vector2(j*4-10,9+sin(j+elapsed*4)),3,Color("e2ffff"))
 		if n<6:
 			var wave=p+Vector2(-6,n-3+sin(elapsed+i)*2)
 			draw_line(wave,wave+Vector2(5+n,0),Color("b0f7ff99"),1)
 		return
-	if k in [25,37] or row>565 and k==31:
+	if k in [25,37,58] or row>565 and k==31:
 		draw_rect(rect,Color("e4c68a").darkened(n*0.003))
 		draw_rect(Rect2(p+Vector2(n-8,3),Vector2(3,1)),Color("b29563"))
 	else:

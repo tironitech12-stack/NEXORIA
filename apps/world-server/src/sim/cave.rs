@@ -125,7 +125,8 @@ impl Land {
     }
 
     pub fn restore(&mut self) {
-        if self.tiles.len() == 4096 {
+        let extended = self.tiles.len() == 4096;
+        if extended {
             for p in &mut self.animals { if *p == 4096 { *p = AREA; } }
             if !present(&self.tiles) { carve(&mut self.tiles); }
             geography::extend(self);
@@ -137,7 +138,7 @@ impl Land {
             carve(&mut self.tiles);
         }
         self.expand_cave();
-        geography::populate(self);
+        geography::populate(self, extended);
         if self.animal_kinds.len() != self.animals.len() {
             self.animal_kinds = self
                 .animals

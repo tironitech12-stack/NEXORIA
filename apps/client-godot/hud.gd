@@ -328,7 +328,8 @@ func refresh_card():
 	var tick=int(game.data.tick)
 	var night=tick%1440<360 or tick%1440>=1080
 	sky.texture=T.icon(10 if night else 9)
-	var region="Caverna" if game.underground(int(a.pos)) else "Vale das Águas"
+	var region="Caverna · nível %d"%int(game.data.get("depth",1)) if game.underground(int(a.pos)) else "Vale das Águas"
+	if int(game.data.tiles[int(a.pos)])==23:region="Mar aberto"
 	clock.text="Dia %02d   ·   %02d:%02d\n%s   %d °C"%[1+tick/1440,tick/60%24,tick%60,region,game.data.weather[1]]
 	folds.clock.caption.text="Dia %02d · %02d:%02d"%[1+tick/1440,tick/60%24,tick%60]
 	var goods=game.FX.inventory(a)
@@ -409,7 +410,10 @@ func show_work():
 	win.close_requested.connect(win.queue_free)
 	game.add_child(win)
 	var bg=T.put(win,Panel.new(),0,0,690,632)
-	T.label(bg,"O que vamos fazer?",20,12,630,32,T.GOLD,22)
+	T.label(bg,"O que vamos fazer?",20,12,380,32,T.GOLD,22)
+	T.button(bg,"Experimentar",454,8,212,36,func():
+		win.queue_free()
+		show_lab.call_deferred())
 	T.label(bg,"As necessidades urgentes vêm primeiro. Troque de tarefa a qualquer momento.",20,44,656,25,T.CREAM,14)
 	var rows=[
 		[["Explorar","explorar"],["Pescar","pescar"],["Caçar","caçar"],["Caverna","caverna"],["Minerar","minerar"]],
@@ -448,3 +452,54 @@ func show_work():
 func order_work(win,action,project):
 	game.send({"op":"Work","action":action,"project":project})
 	win.queue_free()
+
+func show_lab():
+	if game.has_node("LabMenu") or game.data.get("me")==null:return
+	var win=Window.new()
+	win.name="LabMenu"
+	win.title="Caderno de campo"
+	win.size=Vector2i(642,500)
+	win.transient=true
+	win.exclusive=true
+	win.theme=T.make()
+	win.close_requested.connect(win.queue_free)
+	game.add_child(win)
+	var bg=T.put(win,Panel.new(),0,0,642,500)
+	T.label(bg,"Experimentos",20,12,400,32,T.GOLD,22)
+	T.label(bg,"Escolha uma ou duas amostras. Cada tentativa custa 1 de energia.",20,48,602,26,T.CREAM,15)
+	var a=game.data.me
+	var choices=[]
+	for key in a.goods:
+		if int(a.goods[key])>0 and key!="Moeda":choices.append(key)
+	choices.sort()
+	var left=T.put(bg,OptionButton.new(),20,86,295,40)
+	var right=T.put(bg,OptionButton.new(),327,86,295,40)
+	right.add_item("Sem segunda amostra")
+	for key in choices:
+		var caption="%s  × %d"%[key,int(a.goods[key])]
+		left.add_item(caption)
+		right.add_item(caption)
+	if choices.is_empty():
+		left.add_item("Nenhuma amostra")
+		left.disabled=true
+		right.disabled=true
+	for i in 2:
+		var method=["Misturar","Aquecer"][i]
+		var btn=T.button(bg,method,20+i*307,138,295,40,func():
+			var other="" if right.selected==0 else choices[right.selected-1]
+			order_work(win,"ensaio",method+"|"+choices[left.selected]+"|"+other))
+		btn.disabled=choices.is_empty()
+	var book=a.get("journal",{})
+	var learned=book.get("learned",{})
+	T.label(bg,"Descobertas · %d"%learned.size(),20,197,600,30,T.GOLD,18)
+	var notes=T.put(bg,RichTextLabel.new(),20,234,602,202)
+	notes.text=book.get("last","")
+	if notes.text=="":notes.text="Colete amostras pelo vale. Aqui ficam os resultados dos seus testes."
+	for key in learned:notes.text+="\n%s → %s"%[key,learned[key]]
+	T.button(bg,"Voltar às ações",20,446,292,38,func():
+		win.queue_free()
+		show_work.call_deferred())
+	T.button(bg,"Fechar",327,446,295,38,win.queue_free)
+	win.window_input.connect(func(e):
+		if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:win.queue_free())
+	win.popup_centered()
