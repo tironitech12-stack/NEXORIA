@@ -46,6 +46,7 @@ var compact=false
 var card_height=0.0
 var toast_at=Vector2.ZERO
 var seen_items={}
+var locate # no celular: devolve a câmera ao habitante com o relógio recolhido
 
 static func last_panel():
 	var cfg=ConfigFile.new()
@@ -95,7 +96,7 @@ func setup(c):
 	elif c.data.me.hp<=0:
 		extras.append(T.button(card,"Nova vida",8,0,LEFT-16,38,new_life))
 	else:
-		extras.append(T.button(card,"Ações   [A]",8,0,LEFT-16,38,show_work,"Escolher atividade ou iniciar uma obra"))
+		extras.append(T.button(card,"Ações" if Touch.on() else "Ações   [A]",8,0,LEFT-16,38,show_work,"Escolher atividade ou iniciar uma obra"))
 	folds.card.attach(card)
 	T.put(self,inventory,12,240,LEFT,300)
 	inventory.setup(c)
@@ -110,11 +111,15 @@ func setup(c):
 	T.put(self,dock,0,0,600,60)
 	dock.setup(c)
 	folds.dock.attach(dock)
+	if Touch.on():
+		locate=T.button(self,"Seguir",0,0,104,44,c.recenter)
+		folds.card.tab.draw.connect(draw_needs)
 	alert=T.picture(self,T.icon(8),0,0,30,30)
 	alert.mouse_filter=Control.MOUSE_FILTER_STOP
 	balloon=T.put(self,Panel.new(),0,0,254,86)
 	balloon.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	balloon.draw.connect(draw_pointer)
+	if Touch.on():move_child(balloon,0) # o balão passa por trás dos painéis
 	activity=T.label(balloon,"",9,3,236,44,T.CREAM,15)
 	activity.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	var track=T.put(balloon,ColorRect.new(),10,48,234,6)
@@ -181,6 +186,9 @@ func layout(animate=false):
 	# Letras desenhadas no tamanho real da tela, senão ficam borradas ao ampliar.
 	sharpen(get_viewport().get_final_transform().get_scale().x*factor)
 	compact=size.y<560
+	if Touch.on():
+		layout_touch(animate)
+		return
 	var m=GAP if compact else 12.0
 	var column=m+LEFT+GAP
 	var low=size.y-m
@@ -212,6 +220,84 @@ func layout(animate=false):
 	toast_at=Vector2(column,low-bar.y-GAP-32)
 	game.reason.position=Vector2(column,m)
 	game.reason.size=Vector2(minf(252,size.x-m-chip_size.x-GAP-column),0)
+
+# No celular o mapa fica livre: cartão, inventário e relógio viram abas, um painel abre por vez,
+# os atalhos ficam embaixo à esquerda e o painel lateral usa toda a altura.
+func layout_touch(animate):
+	const TAB=44.0
+	var m=GAP
+	var low=size.y-m
+	fit_card()
+	fit_clock()
+	folds.card.corner.position=Vector2(LEFT-49,5)
+	folds.card.corner.size=Vector2(44,38)
+	folds.card.place(Rect2(m,m,LEFT,card_height),Rect2(m,m,176,TAB),animate)
+	folds.card.caption.size.y=TAB-14
+	alert.position=Vector2(m+182,m+7) if folds.card.folded() else Vector2(m+LEFT-82,m+7)
+	var side_x=size.x-m-RIGHT
+	var open=is_instance_valid(sidebar) and not folds.side.folded()
+	var free=side_x-GAP-m
+	var bar=Vector2(minf(free,dock.choices.size()*68.0),54)
+	folds.dock.corner.hide()
+	folds.dock.tab.hide()
+	dock.position=Vector2(m,low-bar.y)
+	dock.size=bar
+	dock.show()
+	var y=m+(TAB if folds.card.folded() else card_height)+GAP
+	var room=inventory.arrange(low-bar.y-GAP-y,true)
+	inventory.fit()
+	inventory.toggle.position.x=LEFT-172
+	inventory.toggle.size.x=118
+	folds.inventory.corner.position=Vector2(LEFT-49,5)
+	folds.inventory.corner.size=Vector2(44,34)
+	folds.inventory.place(Rect2(m,y,LEFT,room),Rect2(m,y,176,TAB),animate)
+	var chip_size=Vector2(436,54) if compact else Vector2(RIGHT,112)
+	var right=(side_x-GAP if open else size.x-m)
+	folds.clock.place(Rect2(Vector2(size.x-m-chip_size.x,m),chip_size),Rect2(right-176,m,176,TAB),animate)
+	if is_instance_valid(sidebar):
+		var below=m+(TAB if folds.clock.folded() else chip_size.y)+GAP
+		folds.side.place(Rect2(side_x,m,RIGHT,low-m),Rect2(size.x-m-176,below,176,TAB),animate)
+	else:folds.side.tab.hide()
+	locate.position=Vector2(m+bar.x-locate.size.x,low-bar.y-GAP-locate.size.y)
+	toast_at=Vector2(m+LEFT+GAP,locate.position.y-GAP-32)
+	game.reason.position=Vector2(m+LEFT+GAP,m+TAB+GAP)
+	game.reason.size=Vector2(minf(252,size.x-m*2-LEFT-GAP),0)
+
+# Vida, fome, sede e energia na aba do cartão recolhido.
+func draw_needs():
+	var a=game.data.get("me")
+	if a==null:return
+	var tab=folds.card.tab
+	var needs=[a.hp,a.hunger,a.thirst,a.energy]
+	for i in 4:
+		tab.draw_rect(Rect2(32+i*35,31,32,7),Color(T.INK))
+		tab.draw_rect(Rect2(33+i*35,32,round(30*clampf(needs[i]/100.0,0,1)),5),bars[i].color)
+
+# No celular, abrir um painel recolhe os outros.
+func only(id):
+	if not Touch.on():return
+	for other in ["card","inventory","clock"]:
+		if other!=id:Prefs.folds[other]=true
+	if id=="side" or not is_instance_valid(sidebar) or folds.side.folded():return
+	if game.inspect_pos>=0 or game.inspect_who>=0:game.close_inspect()
+	else:game.show_tab("")
+
+# Voltar do Android: recolhe o painel aberto da esquerda ou o relógio.
+func fold_open():
+	for id in ["card","inventory","clock"]:
+		if not folds[id].folded():
+			folds[id].set_folded(true)
+			return true
+	return false
+
+func search_people():
+	show()
+	if game.tab!="Relações" or folds.side.folded():choose("Relações")
+	if not is_instance_valid(sidebar) or sidebar.search==null:return
+	if Touch.on():
+		sidebar.roster=true
+		sidebar.look_for("")
+	sidebar.search.grab_focus.call_deferred()
 
 func fit_card():
 	var y=58.0 if compact else 78.0
@@ -267,12 +353,15 @@ func fit_clock():
 	clock.position=Vector2(50,0) if compact else Vector2(54,3)
 	clock.size=Vector2(162,50) if compact else Vector2(172,58)
 	clock.add_theme_font_size_override("font_size",15 if compact else 16)
-	var places=[[214,40],[257,40],[300,56]] if compact else [[8,52],[64,52],[120,136]]
+	var places=[[210,46],[260,46],[310,70]] if compact and Touch.on() else [[214,40],[257,40],[300,56]] if compact else [[8,52],[64,52],[120,136]]
 	for i in 3:
 		cameras[i].position=Vector2(places[i][0],6 if compact else 65)
 		cameras[i].size=Vector2(places[i][1],40)
 	folds.clock.corner.position=Vector2(359,6) if compact else Vector2(RIGHT-37,5)
 	folds.clock.corner.size.y=40 if compact else 32
+	if Touch.on():
+		folds.clock.corner.size.x=44
+		folds.clock.corner.position.x=386 if compact else RIGHT-49
 
 func choose(title):
 	# Atalho de um painel já aberto e recolhido o restaura em vez de fechar.
@@ -291,6 +380,7 @@ func open_panel(asked=true):
 		layout()
 		return
 	if asked and folds.side.folded():Prefs.set_fold("side",false)
+	if not folds.side.folded():only("side")
 	folds.side.caption.text="Habitante" if game.inspect_who>=0 else ("Construção" if game.inspect_pos>=0 else game.tab)
 	sidebar=T.put(self,Sidebar.new(),0,0,RIGHT,300)
 	sidebar.setup(game)
@@ -320,6 +410,7 @@ func refresh_card():
 		goal.text="Manual · "+str(a.action)
 		stock.text="Tarefa · "+str(a.manual)+"   /   A para trocar"
 	folds.card.caption.text=a.name
+	folds.card.tab.queue_redraw()
 	game.reason.text="Fazendo · "+plan.doing+"\nObjetivo · "+plan.goal+"\nPor quê · "+plan.why
 	game.reason.size.y=0
 	var warnings=[]
@@ -369,6 +460,9 @@ func toast(message):
 func _process(_delta):
 	if not visible or game.screen!="world" or game.data.get("me")==null:return
 	cameras[2].text="Voltar" if game.watched>=0 else "Seguir"
+	if locate!=null:
+		locate.text=cameras[2].text
+		locate.visible=(game.watched>=0 or not game.follow) and folds.clock.folded()
 	var connected=game.ready_ws and not game.data.get("paused",false) and game.status.text==""
 	dot.color=Color("a2d94e" if connected else "ef5349")
 	dot.tooltip_text="Conectado" if connected else (game.status.text if game.status.text!="" else "Sem conexão ou simulação pausada")
@@ -397,9 +491,7 @@ func shortcut(event):
 		show_work()
 		return true
 	if event.keycode==KEY_F:
-		show()
-		if game.tab!="Relações" or folds.side.folded():choose("Relações")
-		if is_instance_valid(sidebar) and sidebar.search!=null:sidebar.search.grab_focus.call_deferred()
+		search_people()
 		return true
 	if event.keycode==KEY_H:
 		visible=not visible

@@ -193,6 +193,8 @@ const Touch=preload("res://touch.gd")
 var touch # camada de toque, só no celular
 const Land = preload("res://land.gd")
 var land = Land.new()
+var ambient = preload("res://ambient.gd").new() # AMBIENTE
+var last_patch = null # AMBIENTE: remendo do servidor que gerou o estado atual
 
 func _ready():
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
@@ -229,6 +231,7 @@ func _ready():
 	add_child(opening)
 	add_child(pointer)
 	if touch!=null:touch.dress_menu()
+	ambient.setup(self) # AMBIENTE
 	build()
 	connect_local()
 
@@ -263,6 +266,7 @@ func send(msg:Dictionary):
 
 func receive(raw):
 	if not raw is Dictionary:return null
+	last_patch=raw.get("delta") # AMBIENTE
 	if raw.has("delta"):
 		if int(raw.base)!=rev:
 			rev=0
@@ -309,6 +313,7 @@ func _process(dt):
 				track(packet)
 				watch_world(packet)
 				update_valley(packet)
+				ambient.state_changed(data,last_patch,packet) # AMBIENTE
 				data=packet
 				Custom.sync(self,packet)
 				if packet.error!="":
@@ -339,6 +344,7 @@ func _process(dt):
 		if smoke and elapsed>4 and screen=="world" and (data.me.action=="Testando amarras" or elapsed>17):
 			smoke=false
 			capture()
+	if screen=="world":ambient.tick(dt,Rect2(world_from_screen(Vector2.ZERO),get_viewport_rect().size/zoom)) # AMBIENTE
 	queue_redraw()
 
 func capture():
@@ -435,6 +441,7 @@ func _draw():
 	var near=Rect2(-offset/z,get_viewport_rect().size/z).grow(90)
 	land.sync(offset,z,near)
 	land.draw_moving(elapsed)
+	ambient.draw_ground(self) # AMBIENTE: depois do chão, antes das figuras
 	draw_mineral_name()
 	var movers=[]
 	for i in data.animals.size():
@@ -489,6 +496,7 @@ func _draw():
 	if worker()==null or not underground(int(worker().pos)):draw_labor()
 	draw_action()
 	draw_bursts()
+	ambient.draw_over(self) # AMBIENTE
 	draw_set_transform(Vector2.ZERO)
 	draw_names(offset,z)
 	if data.get("weather",[false])[0]:
@@ -504,7 +512,9 @@ func _draw():
 					draw_line(q,q+Vector2(side,1),Color(0.75,0.92,1,0.52*(1-ripple)),1)
 	var night=clampf(-sin((data.tick/1440.0+0.08)*TAU)*0.46,0,0.46)
 	draw_rect(get_viewport_rect(),Color(0.035,0.07,0.26,night))
+	ambient.draw_glow(self) # AMBIENTE: luz própria, por cima da noite
 	draw_watch(offset,z)
+
 func covers(foot,people):
 	for at in people:
 		if abs(foot.x-at.x)<22 and foot.y>=at.y and foot.y-at.y<67:return true
@@ -933,6 +943,7 @@ func draw_interior(offset,z):
 				var u=fposmod(elapsed*0.72+p.x,1)
 				draw_arc(p-Vector2(0,8),2+7*u,0,PI,12,Color(0.55,0.94,1,1-u),1)
 	draw_bursts(true)
+	ambient.draw_over(self) # AMBIENTE
 	draw_set_transform(Vector2.ZERO)
 	if cave_shade==null:
 		cave_shade=GradientTexture2D.new()
@@ -955,7 +966,7 @@ func draw_interior(offset,z):
 func draw_bursts(inside=false):
 	var origin=((get_viewport_rect().size/2)-cam*zoom).round()
 	for b in bursts:
-		if (b.kind=="mine")!=inside:continue
+		if (b.kind=="mine")!=inside or ambient.owns(b.kind):continue # AMBIENTE: a queda da árvore é física
 		var age=clampf((elapsed-b.t)/1.2,0,1)
 		var p=b.pos
 		if b.kind=="fell":

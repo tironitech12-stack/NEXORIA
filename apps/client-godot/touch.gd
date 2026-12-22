@@ -159,6 +159,11 @@ func setup(c):
 	process_priority=100
 	get_tree().quit_on_go_back=false
 	get_tree().node_added.connect(adapt)
+	# Na primeira vez, o mapa começa livre; depois vale o que a pessoa deixou aberto.
+	var cfg=ConfigFile.new()
+	cfg.load(Prefs.PATH)
+	for id in ["card","inventory","clock"]:
+		if not cfg.has_section_key("hud",id):Prefs.folds[id]=true
 
 func dress_menu():
 	# Chamado quando o menu já existe: botões grandes em duas colunas e o endereço do servidor.
@@ -320,7 +325,7 @@ func place_meter():
 	var middle=area.get_center().x
 	if game.screen=="world" and is_instance_valid(game.hud):
 		var hud=game.hud
-		var left=hud.card.position.x+hud.LEFT
+		var left=hud.card.position.x+(214.0 if hud.folds.card.folded() else hud.LEFT)
 		var right=(hud.folds.clock.tab if hud.folds.clock.folded() else hud.chip).position.x
 		middle=hud.position.x+(left+right)/2*hud.scale.x
 	meter.scale=Vector2.ONE*unit(self)
@@ -548,6 +553,7 @@ func go_back():
 		"create":game.back()
 		"world":
 			# O mesmo caminho do Esc: fecha a construção, depois o painel, depois volta ao menu.
+			if game.hud.visible and game.tab=="" and game.inspect_pos<0 and game.inspect_who<0 and game.hud.fold_open():return
 			var esc=InputEventKey.new()
 			esc.keycode=KEY_ESCAPE
 			esc.pressed=true

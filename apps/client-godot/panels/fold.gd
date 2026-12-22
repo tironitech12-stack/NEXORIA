@@ -39,13 +39,14 @@ func toggle():
 
 func set_folded(value):
 	Prefs.set_fold(id,value)
+	if not value:hud.only(id)
 	hud.layout(true)
 
 func place(rect,small,animate):
 	# `rect` é o painel aberto; `small` é a aba.
 	slide(panel,rect,not folded(),animate)
 	slide(tab,small,folded(),animate)
-	caption.size.x=small.size.x-36
+	caption.size=Vector2(small.size.x-36,small.size.y-2)
 
 func slide(node,rect,shown,animate):
 	if node.has_meta("tween"):node.get_meta("tween").kill()
