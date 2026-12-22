@@ -69,6 +69,8 @@ var cam := Vector2(660,780)
 var zoom := 2.35
 var follow := true
 var screen := "menu"
+var decision_log := true
+var direct_chat := true
 var tab := ""
 var ui := CanvasLayer.new()
 var status: Label
@@ -350,7 +352,7 @@ func _draw():
 		if k==22:
 			var corner=p-Vector2(12,12)
 			draw_texture(art["work_piso de ponte"],corner)
-			var row=floori(p.y/24)
+			var row=i%STRIP_SIZE/64
 			if row==0 or data.tiles[i-64]!=22:draw_texture(art["work_borda norte"],corner)
 			if row==639 or data.tiles[i+64]!=22:draw_texture(art["work_borda sul"],corner)
 			continue
@@ -378,7 +380,7 @@ func _draw():
 		if not data.people[i][2] or underground(int(data.people[i][0])):continue
 		var p=positions.get(i,point(data.people[i][0]))
 		var moving=p.distance_to(point(data.people[i][0]))>1
-		p.y-=abs(sin(elapsed*12))*2 if moving else 0.0
+		p.y-=abs(sin(elapsed*12))*2 if moving and int(data.tiles[int(data.people[i][0])]) not in [1,23] else 0.0
 		objects.append([p.y,p,"person"+str(int(data.people[i][1])),1.0,i,moving])
 	for c in data.get("creations",[]):
 		var base=point(int(c.pos))+Vector2(0,4)
@@ -501,6 +503,7 @@ func show_tab(n):
 	refresh()
 
 func play_from_menu():
+	if data.is_empty():return
 	if data.get("me")!=null:
 		open_world()
 	else:
@@ -512,6 +515,7 @@ func build():
 	status=label("",32,684,15,GOLD)
 	opening.set_active(screen=="menu" and not smoke)
 	if screen=="menu":
+		opening.update_play_button(data)
 		return
 	elif screen=="create":
 		Custom.create(self)
@@ -531,7 +535,8 @@ func observe(direction):
 	build()
 
 func flip(n):
-	page=clampi(page+n,0,maxi(0,(data.me.log.size()-1)/12))
+	var entries=data.me.life.get("decisions",[]) if decision_log else data.me.log
+	page=clampi(page+n,0,maxi(0,(entries.size()-1)/12))
 	refresh()
 
 func cycle(n):
@@ -540,7 +545,7 @@ func cycle(n):
 
 func talk(s):
 	if ready_ws and not data.get("chat_pending",false) and not data.get("paused",false) and not s.strip_edges().is_empty():
-		send({"op":"Talk","text":s})
+		send({"op":"SelfTalk" if direct_chat else "Talk","text":s})
 		if is_instance_valid(entry):
 			entry.clear()
 
@@ -552,17 +557,25 @@ func refresh():
 	var text=""
 	match tab:
 		"Conversa":
-			var messages=a.chat.duplicate()
+			var messages=(a.life.get("player_chat",[]) if direct_chat else a.chat).duplicate()
 			if data.get("chat_pending",false) and not messages.is_empty():
 				messages[0]=messages[0].get_slice("\n",0)+"\nAguardando resposta de "+a.model+"…"
 			if demo:
 				text="A demo é apenas para observação."
 			elif messages.is_empty():
-				text="Clique num habitante para chamar a atenção. Depois escreva aqui."
+				text="Pergunte como "+str(a.name)+" está ou dê uma dica." if direct_chat else "Clique em um habitante para conversar."
 			else:
 				text="\n\n".join(messages)
 		"Memórias":text=Life.memories(a)
-		"Diário":text="\n\n".join(a.log.slice(page*12,page*12+12))
+		"Diário":
+			var entries=a.life.get("decisions",[]) if decision_log else a.log
+			text="\n\n".join(entries.slice(page*12,page*12+12))
+			if decision_log:
+				var mode="Manual · "+str(a.manual) if a.manual!="" else "Automático"
+				var active=int(a.life.get("ai_until",0))>int(data.tick) and a.focus==a.life.get("ai_goal","") and a.until==a.life.get("ai_until",0) and a.manual==""
+				var goal="\nPlano · "+str(a.focus) if active else ""
+				if text.is_empty():text="Ainda não há decisões registradas."
+				text=mode+"\nAgora · "+str(a.action)+goal+"\n\n"+text
 		"Pessoa":
 			text="Nome   ·   "+a.name+"\nSexo   ·   "+("Mulher" if int(a.get("sex",0))==1 else "Homem")+"\nIdade   ·   %d anos\nPerfil   ·   "%a.life.age+PROFILES[int(a.profile)]+"\n\nFazendo · "+plan.doing+"\nObjetivo · "+plan.goal+"\nPor quê · "+plan.why
 			if plan.progress!="":text+="\nEstoque · "+plan.progress
@@ -986,8 +999,10 @@ func walk_to(pos):
 
 func hail(who):
 	if demo or data.get("me")==null or data.me.hp<=0:return
+	direct_chat=false
 	send({"op":"Hail","who":int(who)})
-	show_tab("Conversa")
+	if tab!="Conversa":show_tab("Conversa")
+	else:refresh()
 
 func step_dir(dx,dy):
 	if demo or data.get("me")==null or data.me.hp<=0:return

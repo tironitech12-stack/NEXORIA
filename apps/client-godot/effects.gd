@@ -160,6 +160,23 @@ static func busy(a):
 		if act.begins_with(prefix):return false
 	return act=="Coletando" or act.begins_with("Construindo") or act.begins_with("Fabricando") or act.begins_with("Forjando") or act.begins_with("Montando") or act.begins_with("Acendendo") or act.begins_with("Caçando") or act in ["Desdobrando tora","Talhando cabos","Instalando assoalho","Erguendo abrigo","Desmontando cabana","Extraindo minério","Lascando pedras","Encaixando lâmina","Testando amarras","Plantando sementes","Preparando caça","Costurando couro","Fundindo minério","Fazendo agulha de osso","Definindo preço","Abastecendo loja","Atendendo na loja","Negociando tábuas","Cunhando moedas"]
 
+static func raft(c,base,moving):
+	# Toras amarradas, com a esteira na linha da água.
+	for side in [-1,1]:
+		var offset=round(fposmod(c.elapsed*8,4)) if moving else 0
+		c.draw_rect(Rect2(base+Vector2(side*(17+offset)-2,2),Vector2(5,1)),Color("99e2e4"))
+		c.draw_rect(Rect2(base+Vector2(side*13-3,5),Vector2(6,1)),Color("55bdce"))
+	c.draw_rect(Rect2(base+Vector2(-15,-3),Vector2(30,8)),Color("123d52"))
+	for j in 3:
+		var start=base+Vector2(-15+j%2,-7+j*4)
+		c.draw_rect(Rect2(start,Vector2(30,5)),Color("462919"))
+		c.draw_rect(Rect2(start+Vector2(1,1),Vector2(28,3)),Color("aa6033"))
+		c.draw_rect(Rect2(start+Vector2(2,1),Vector2(25,1)),Color("e6a956"))
+		c.draw_rect(Rect2(start+Vector2(27,1),Vector2(2,3)),Color("f1bf72"))
+	for x in [-11,9]:
+		c.draw_rect(Rect2(base+Vector2(x,-7),Vector2(3,13)),Color("583e23"))
+		c.draw_rect(Rect2(base+Vector2(x+1,-7),Vector2(1,12)),Color("edcf85"))
+
 static func person(c,p,i,moving):
 	var look=c.data.people[i]
 	var sex=int(look[5]) if look.size()>5 else 0
@@ -171,6 +188,10 @@ static func person(c,p,i,moving):
 	var act=str(a.action) if work else ""
 	var lift=swing(cycle(t))
 	var base=p.round()
+	if int(c.data.tiles[int(look[0])]) in [1,23]:
+		raft(c,base,moving)
+		c.draw_texture_rect_region(tex,Rect2(base+Vector2(-10,-31),Vector2(20,29)),Rect2(0,0,20,29))
+		return
 	if work and (act=="Extraindo minério" or (act=="Coletando" and int(c.data.tiles[int(a.pos)]) in [3,4,17])):
 		base=c.point(int(a.pos))+Vector2(-23,0)
 	c.draw_line(base+Vector2(-6,0),base+Vector2(6,0),Color("102b2677"),3)
