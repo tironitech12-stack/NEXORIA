@@ -12,6 +12,10 @@ var previous_status:=""
 var hosted=false
 var preview=[]
 var request_deadline:=0
+var paste_cb
+var sync_cb
+var submit_cb
+var paste_box:=""
 
 func local_connection():
 	if not OS.has_feature("web"):
@@ -58,10 +62,18 @@ func open(c,in_world):
 		text_label("OpenAI · Use o código privado do servidor. Nunca digite sua chave API." if hosted else "IA do computador ou OpenAI   ·   a chave paga fica só nesta sessão.",24,16)
 		secret.secret=true
 		secret.max_length=512
+		secret.editable=true
+		secret.shortcut_keys_enabled=true
+		secret.context_menu_enabled=true
+		secret.middle_mouse_paste_enabled=true
+		secret.select_all_on_focus=true
 		secret.placeholder_text="Código privado do servidor" if hosted else "Chave da API OpenAI, se for usar GPT"
-		add(secret,24,48,507,40)
+		add(secret,24,48,400,40)
+		button("Colar",430,48,104,paste_code)
 		button("Desbloquear" if hosted else "Consultar modelos",542,48,175,connect_key)
 		secret.text_submitted.connect(func(_s):connect_key())
+		secret.grab_focus.call_deferred()
+		install_web_paste()
 	add(note,24,93,691,27)
 	search.placeholder_text="Buscar modelo GPT" if hosted else "Buscar por nome, por exemplo llama ou GPT"
 	search.text_changed.connect(func(_s):fill())
@@ -81,11 +93,142 @@ func open(c,in_world):
 	refresh()
 	popup_centered()
 
+func apply_paste(raw,target="secret"):
+	var text=str(raw).replace("\r","").replace("\n","")
+	if target=="search":
+		search.text=text.strip_edges()
+		fill()
+		return
+	if target=="editor":
+		editor.insert_text_at_caret(str(raw))
+		return
+	var value=text.strip_edges()
+	if value=="":
+		note.text="A área de transferência está vazia."
+		return
+	secret.text=value.left(secret.max_length)
+	secret.caret_column=secret.text.length()
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("var i=document.getElementById('nexoria-code');if(i)i.value="+JSON.stringify(secret.text)+";",true)
+	note.text="Código colado. Clique em Desbloquear." if hosted else "Chave colada. Clique em Consultar modelos."
+
+func paste_target():
+	var focus=get_viewport().gui_get_focus_owner()
+	if focus==search:return "search"
+	if focus==editor:return "editor"
+	return "secret"
+
+func paste_code():
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("""
+		(function(){
+			function apply(t){if(t&&window.nexoriaPasteCode)window.nexoriaPasteCode(String(t));}
+			var field=document.getElementById('nexoria-code');
+			if(field){field.focus();field.select();}
+			if(navigator.clipboard&&navigator.clipboard.readText){
+				navigator.clipboard.readText().then(apply).catch(function(){
+					if(field){field.focus();field.select();}
+				});
+				return;
+			}
+			if(field){field.focus();field.select();}
+		})();
+		""",true)
+		note.text="Cole com Ctrl+V no campo do código."
+		return
+	var clip=DisplayServer.clipboard_get()
+	if clip!="":
+		apply_paste(clip,paste_target())
+	else:
+		secret.paste()
+
+func install_web_paste():
+	if not OS.has_feature("web"):
+		return
+	paste_cb=JavaScriptBridge.create_callback(func(args):
+		if not is_instance_valid(self):return
+		apply_paste(args[0] if args.size()>0 else "",paste_target()))
+	sync_cb=JavaScriptBridge.create_callback(func(args):
+		if not is_instance_valid(self):return
+		secret.text=str(args[0] if args.size()>0 else "").left(secret.max_length))
+	submit_cb=JavaScriptBridge.create_callback(func(_args):
+		if not is_instance_valid(self):return
+		connect_key())
+	var window=JavaScriptBridge.get_interface("window")
+	window.nexoriaPasteCode=paste_cb
+	window.nexoriaSecretSync=sync_cb
+	window.nexoriaSecretSubmit=submit_cb
+	JavaScriptBridge.eval("""
+	(function(){
+		var old=document.getElementById('nexoria-code');
+		if(old)old.remove();
+		var input=document.createElement('input');
+		input.id='nexoria-code';
+		input.type='password';
+		input.autocomplete='off';
+		input.spellcheck=false;
+		input.maxLength=512;
+		input.placeholder='Código privado do servidor';
+		input.style.cssText='position:fixed;z-index:40;box-sizing:border-box;border:2px solid #8a5a2b;background:#3a2a1c;color:#fff1d0;padding:0 9px;font:15px sans-serif;outline:none;';
+		input.addEventListener('input',function(){if(window.nexoriaSecretSync)window.nexoriaSecretSync(input.value);});
+		input.addEventListener('paste',function(){setTimeout(function(){if(window.nexoriaSecretSync)window.nexoriaSecretSync(input.value);},0);});
+		input.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();if(window.nexoriaSecretSubmit)window.nexoriaSecretSubmit();}});
+		document.body.appendChild(input);
+		if(!window.nexoriaPasteReady){
+			window.nexoriaPasteReady=true;
+			document.addEventListener('paste',function(e){
+				if(e.target&&e.target.id==='nexoria-code')return;
+				if(!window.nexoriaPasteCode||!document.getElementById('nexoria-code'))return;
+				var text='';
+				if(e.clipboardData)text=e.clipboardData.getData('text');
+				if(!text)return;
+				e.preventDefault();
+				window.nexoriaPasteCode(text);
+			},true);
+		}
+		input.focus();
+	})();
+	""",true)
+	place_web_field()
+
+func place_web_field():
+	if not OS.has_feature("web") or not secret.is_inside_tree():
+		return
+	var canvas=str(JavaScriptBridge.eval("(function(){var c=document.getElementById('canvas');if(!c)return '';var r=c.getBoundingClientRect();return [r.left,r.top,r.width,r.height].join(',');})()"))
+	var parts=canvas.split(",")
+	if parts.size()!=4:
+		return
+	var view=get_tree().root.get_visible_rect().size
+	if view.x<=0 or view.y<=0:
+		return
+	var origin=secret.get_screen_position()
+	var scale=secret.get_screen_transform().get_scale()
+	var left=float(parts[0])+origin.x*float(parts[2])/view.x
+	var top=float(parts[1])+origin.y*float(parts[3])/view.y
+	var width=secret.size.x*scale.x*float(parts[2])/view.x
+	var height=secret.size.y*scale.y*float(parts[3])/view.y
+	var box="%s,%s,%s,%s"%[left,top,width,height]
+	if box==paste_box:
+		return
+	paste_box=box
+	JavaScriptBridge.eval("(function(){var i=document.getElementById('nexoria-code');if(!i)return;i.style.left='%spx';i.style.top='%spx';i.style.width='%spx';i.style.height='%spx';})();"%[left,top,width,height],true)
+
+func _exit_tree():
+	if not OS.has_feature("web"):
+		return
+	JavaScriptBridge.eval("(function(){var i=document.getElementById('nexoria-code');if(i)i.remove();window.nexoriaPasteCode=null;window.nexoriaSecretSync=null;window.nexoriaSecretSubmit=null;})();",true)
+
 func connect_key():
 	if not local_connection() and not hosted:
 		return
+	if OS.has_feature("web"):
+		var typed=str(JavaScriptBridge.eval("(function(){var i=document.getElementById('nexoria-code');return i?i.value:'';})()"))
+		if typed!="":
+			secret.text=typed
 	var value=secret.text.strip_edges()
 	secret.clear()
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("var i=document.getElementById('nexoria-code');if(i)i.value='';",true)
 	if value.length()<12 or " " in value:
 		note.text="Informe o código privado do servidor." if hosted else "Confira a chave e tente novamente."
 		return
@@ -128,6 +271,7 @@ func refresh():
 	fill()
 
 func _process(_delta):
+	place_web_field()
 	if request_deadline>0 and game.data.get("ai_denied",false):
 		request_deadline=0
 		note.text="Acesso negado. Confira o código e as sessões disponíveis."
