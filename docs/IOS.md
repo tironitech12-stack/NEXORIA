@@ -19,7 +19,16 @@ Estado: **estrutura pronta, app ainda não compilado**. O projeto foi preparado 
 
 ### Assinatura e TestFlight
 
-No portal da Apple, registre o identificador `com.tironitech.nexoria`, crie um certificado **Apple Distribution** e um perfil **App Store** para ele, e crie o app no App Store Connect. Depois cadastre em **Settings → Secrets and variables → Actions**:
+No portal da Apple, registre o identificador `com.tironitech.nexoria`, crie um certificado **Apple Distribution** e um perfil **App Store** para ele, e crie o app no App Store Connect.
+
+No GitHub, crie o ambiente **antes** de cadastrar qualquer segredo:
+
+1. Em **Settings → Environments → New environment**, crie `ios-release`.
+2. Marque **Required reviewers** e escolha quem aprova cada envio.
+3. Em **Deployment branches and tags**, escolha **Selected branches and tags** e libere só `main`.
+4. Cadastre os segredos abaixo em **Environment secrets**, dentro do `ios-release`.
+
+**Não use os segredos do repositório** (Settings → Secrets and variables → Actions): eles ficam ao alcance de workflows de qualquer branch. No ambiente, só a `main` aprovada consegue lê-los. Se o ambiente não existir, o GitHub o cria sem nenhuma proteção: por isso os passos 2 e 3 são obrigatórios.
 
 | Segredo | Conteúdo |
 |---|---|
@@ -30,7 +39,7 @@ No portal da Apple, registre o identificador `com.tironitech.nexoria`, crie um c
 | `ASC_KEY_P8` | Texto da chave .p8 da API do App Store Connect |
 | `ASC_KEY_ID`, `ASC_ISSUER_ID` | Identificadores dessa chave |
 
-Com os quatro primeiros, o workflow também gera o `.ipa` assinado, sem publicá-lo como artefato. Com todos e a opção **testflight** marcada, ele envia ao TestFlight. Nunca coloque esses valores no git.
+Rode o workflow na `main`. Com **assinar** marcado, ele gera o `.ipa` assinado (quatro primeiros segredos), só para conferir a assinatura: o arquivo não é publicado. Com **testflight** marcado, assina e envia ao TestFlight (todos os segredos). Os dois esperam a aprovação do revisor. Em outras branches, só a compilação para o simulador roda, sem acesso a segredos. Nunca coloque esses valores no git.
 
 ## Caminho 2: num Mac
 
