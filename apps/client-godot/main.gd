@@ -69,6 +69,7 @@ var cam := Vector2(660,780)
 var zoom := 2.35
 var follow := true
 var screen := "menu"
+var decision_log := true
 var direct_chat := true
 var tab := ""
 var ui := CanvasLayer.new()
@@ -351,7 +352,7 @@ func _draw():
 		if k==22:
 			var corner=p-Vector2(12,12)
 			draw_texture(art["work_piso de ponte"],corner)
-			var row=floori(p.y/24)
+			var row=i%STRIP_SIZE/64
 			if row==0 or data.tiles[i-64]!=22:draw_texture(art["work_borda norte"],corner)
 			if row==639 or data.tiles[i+64]!=22:draw_texture(art["work_borda sul"],corner)
 			continue
@@ -534,7 +535,8 @@ func observe(direction):
 	build()
 
 func flip(n):
-	page=clampi(page+n,0,maxi(0,(data.me.log.size()-1)/12))
+	var entries=data.me.life.get("decisions",[]) if decision_log else data.me.log
+	page=clampi(page+n,0,maxi(0,(entries.size()-1)/12))
 	refresh()
 
 func cycle(n):
@@ -565,7 +567,15 @@ func refresh():
 			else:
 				text="\n\n".join(messages)
 		"Memórias":text=Life.memories(a)
-		"Diário":text="\n\n".join(a.log.slice(page*12,page*12+12))
+		"Diário":
+			var entries=a.life.get("decisions",[]) if decision_log else a.log
+			text="\n\n".join(entries.slice(page*12,page*12+12))
+			if decision_log:
+				var mode="Manual · "+str(a.manual) if a.manual!="" else "Automático"
+				var active=int(a.life.get("ai_until",0))>int(data.tick) and a.focus==a.life.get("ai_goal","") and a.until==a.life.get("ai_until",0) and a.manual==""
+				var goal="\nPlano · "+str(a.focus) if active else ""
+				if text.is_empty():text="Ainda não há decisões registradas."
+				text=mode+"\nAgora · "+str(a.action)+goal+"\n\n"+text
 		"Pessoa":
 			text="Nome   ·   "+a.name+"\nSexo   ·   "+("Mulher" if int(a.get("sex",0))==1 else "Homem")+"\nIdade   ·   %d anos\nPerfil   ·   "%a.life.age+PROFILES[int(a.profile)]+"\n\nFazendo · "+plan.doing+"\nObjetivo · "+plan.goal+"\nPor quê · "+plan.why
 			if plan.progress!="":text+="\nEstoque · "+plan.progress

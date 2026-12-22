@@ -26,7 +26,11 @@ func setup(c):
 	c.hud.folds.side.attach(self,banner)
 	c.hud.folds.side.corner.position=Vector2(173,4)
 	T.button(banner,"×",210,4,35,32,c.close_inspect if inspect else c.show_tab.bind(""),"Fechar (Esc)")
-	if journal:T.picture(banner,T.icon(6),136,3,34,34)
+	if tab=="Diário":
+		heading.text="Decisões" if c.decision_log else "Diário"
+		var toggle=T.button(banner,"Diário" if c.decision_log else "Decisões",95,4,76,32,toggle_log)
+		toggle.add_theme_font_size_override("font_size",13)
+	elif journal:T.picture(banner,T.icon(6),136,3,34,34)
 	footer=99 if chat else (54 if person or journal else 10)
 	sheet=T.put(self,Panel.new(),8,54,248,100)
 	sheet.add_theme_stylebox_override("panel",T.frame(T.PAPER,"c59760"))
@@ -92,6 +96,12 @@ func fit():
 	scroll.size.y=sheet.size.y-12
 	for f in feet:f[0].position.y=size.y-f[1]
 	queue_redraw()
+
+func toggle_log():
+	game.decision_log=not game.decision_log
+	game.page=0
+	game.hud.open_panel()
+	game.refresh()
 
 func toggle_recipient():
 	if game.data.get("chat_pending",false):return

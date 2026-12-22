@@ -351,6 +351,7 @@ impl Land {
             }
             a.burn_fuel(t);
             a.claims = claims;
+            let previous_action = a.action.clone();
             let previous_pos = a.pos;
             let _sail = navigation::sailing(a.sails());
             if !a.adult {
@@ -364,6 +365,9 @@ impl Land {
             if a.adult && a.hp > 0 {
                 a.collect_geology(t, &mut self.tiles);
                 a.research(t, &self.tiles);
+            }
+            if a.player && !a.model.is_empty() && a.action != previous_action {
+                a.trace(t, &format!("Atividade · {}", a.action));
             }
             drop(_sail);
             if matches!(self.tiles[a.pos], 1 | 23) && !a.sails() {
@@ -750,6 +754,26 @@ impl Land {
 const RECIPES: [(&str, u8, u8, u8); 3] =
     [("Picareta", 0, 1, 2), ("Lança", 0, 1, 1), ("Arco", 2, 2, 0)];
 impl Person {
+    pub(crate) fn trace(&mut self, t: usize, text: &str) {
+        self.life.decisions.push_front(format!("D{} · {:02}:{:02}   {text}", t/1440+1, t/60%24, t%60));
+        self.life.decisions.truncate(80);
+    }
+    fn execute_plan(&mut self, t: usize, m: &mut [u8], animals: &[usize]) -> bool {
+        if t >= self.life.ai_until || self.focus != self.life.ai_goal || self.until != self.life.ai_until
+            || self.life.pact.is_some() || !self.manual.is_empty() { return false; }
+        match self.focus.as_str() {
+            "explorar" => self.explore(m, t),
+            "pescar" => self.fish(t, m),
+            "ficar" | "descansar" => self.stay_put(t, m),
+            "madeira" if self.bag[1] < 7 => self.seek(t, m, 3, "Buscando madeira", "Coletando", 7),
+            "caverna" => self.follow_cave_hint(t, m),
+            "caçar" if self.has("Lança") => self.hunt(t, m, animals),
+            "minerar" if self.has("Picareta") => self.seek(t, m, 4, "Buscando minério", "Extraindo minério", 10),
+            "construir" if self.business.idea.is_some() => return self.creation_work(t, m),
+            _ => return false,
+        }
+        true
+    }
     pub(crate) fn note(&mut self, t: usize, msg: &str) {
         self.life.record(t, self.pos, msg);
         self.log.push_front(format!(
@@ -889,7 +913,7 @@ impl Person {
             self.seek(t, m, 2, "Procurando frutos", "Coletando", 5)
         } else if self.dismantle.is_some() {
             self.work_dismantle(t, m)
-        } else if self.player && self.manual_work(t, m, animals) {
+        } else if (self.player && self.manual_work(t, m, animals)) || self.execute_plan(t, m, animals) {
             return;
         } else if self.home.is_none() {
             if self.profile == 2 && self.bag[2] == 0 {

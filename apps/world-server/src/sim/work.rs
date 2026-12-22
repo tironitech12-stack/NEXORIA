@@ -67,6 +67,8 @@ impl Person {
             | "colher" | "comer" | "ferramentas" | "construir" => (),
             _ => return Err("Ação desconhecida."),
         }
+        self.life.explicit_stop = action == "parar";
+        self.life.ai_until = 0;
         self.dismantle = None;
         self.walk = None;
         self.hail_who = None;
