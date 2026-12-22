@@ -2,4 +2,6 @@
 members=["apps/world-server"]
 resolver="2"
 [profile.dev]
+# O mapa tem 204.800 blocos: sem otimizar, uma ordem leva cerca de 2,5 s para voltar.
+opt-level=2
 debug=0
