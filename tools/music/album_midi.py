@@ -190,7 +190,7 @@ def near(target, song, chord, tones, tr):
 
 def colour(song, chord):
     """Setima sempre; nona onde ela nao e menor (evita choque)."""
-    flat9 = (2, 6) if song["scale"] is MAJOR else (1, 4)
+    flat9 = song.get("flat9") or ((2, 6) if song["scale"] is MAJOR else (1, 4))
     return (2, 4, 6) if chord in flat9 else (2, 4, 6, 8)
 
 
@@ -249,7 +249,7 @@ def write(name, song, t0):
                                 58 + (8 if i == 0 else -4 if i % 2 else 0) + arc // 2)
             if "arp" in sec:
                 order = ((0, 2, 4, 7, 4, 2, 4, 7), (0, 4, 7, 9, 7, 4, 2, 4))[b % 2]
-                low = {"piano": 60, "harpa": 60, "caixinha": 72}[sec["arp"]]
+                low = sec.get("low") or {"piano": 60, "harpa": 60, "caixinha": 72}[sec["arp"]]
                 lift = near(low, song, chord, (0,), tr) - (pitch(song, chord, chord) + tr)
                 dense = sec["arp"] == "piano" and song["bpm"] > 100
                 for i, d in enumerate(order):
@@ -294,6 +294,13 @@ def write(name, song, t0):
         pos += sec["bars"] * 8
         if si == 0:
             loop = pos * slot
+    if song.get("fim"):
+        # Faixas que terminam (rodizio do dia, album): um compasso de repouso no acorde do tom.
+        inst = song["fim"]
+        for v in (48, 55, 60, 64, 67, 72):
+            put(inst, pos + .02 * (v % 5), near(v, song, 0, (0, 2, 4), 0), 14, 54)
+        put("baixo", pos, near(38, song, 0, (0,), 0), 14, 72)
+        pos += 16
     spans[name] = dict(inicio=round(t0, 4), dur=pos * slot, laco=loop)
     return t0 + pos * slot + GAP
 
@@ -328,12 +335,13 @@ def chunk(tag, data):
     return tag + struct.pack(">I", len(data)) + data
 
 
-if __name__ == "__main__":
-    build()
+def save(path):
     tick = 1920  # 960 PPQ a 120 BPM
     tracks = [chunk(b"MTrk", b"\0\xff\x51\x03" + (500000).to_bytes(3, "big") + b"\0\xff\x2f\0")]
     for i, (name, prog) in enumerate(PROGRAM.items()):
-        ch = 9 if name == "bateria" else i if i < 9 else i + 1
+        # MIDI so tem 16 canais (o 10 e da bateria); a partir do 16o instrumento os canais se repetem,
+        # cada um na sua trilha (o FL importa uma trilha por canal do rack).
+        ch = 9 if name == "bateria" else [c for c in range(16) if c != 9][i % 15]
         msgs = []
         ends = {}
         for start, dur, p, v in sorted(ev[name]):
@@ -350,9 +358,14 @@ if __name__ == "__main__":
             body += vlq(t - now) + m
             now = t
         tracks.append(chunk(b"MTrk", body + b"\0\xff\x2f\0"))
-    out = Path(__file__).parent / "midi"
-    out.mkdir(exist_ok=True)
-    (out / "album.mid").write_bytes(chunk(b"MThd", struct.pack(">HHH", 1, len(tracks), 960)) + b"".join(tracks))
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(chunk(b"MThd", struct.pack(">HHH", 1, len(tracks), 960)) + b"".join(tracks))
     for name, s in spans.items():
         print(f"{name:16s} inicio={s['inicio']:7.2f}s dur={s['dur']:6.1f}s laco={s['laco']:.2f}s")
     print({k: len(v) for k, v in ev.items()})
+
+
+if __name__ == "__main__":
+    build()
+    save(Path(__file__).parent / "midi" / "album.mid")
+

@@ -22,10 +22,11 @@ MIX = {"piano": (-23, -.15, .22), "rhodes": (-23, .15, .25), "caixinha": (-23, .
        "violao": (-23, -.25, .22), "baixo": (-21.5, 0, .03), "cordas": (-26, .1, .45), "coro": (-29, 0, .6),
        "trompete": (-21, .05, .30), "trompa": (-25.5, -.3, .45), "contra": (-25.5, -.3, .45), "flauta": (-21.5, -.1, .4),
        "ocarina": (-21.5, .05, .4), "chip": (-27, .25, .2), "harpa": (-26, -.35, .45), "timpano": (-25, .1, .4),
-       "bateria": (-22.5, 0, .10)}
+       "bateria": (-22.5, 0, .10), "cravo": (-23, .2, .25), "pizz": (-24, -.2, .3), "sino": (-25, .25, .5)}
 LUFS = {"menu": -16.5, "dia": -18, "tarde_calor": -18, "noite": -19.5, "caverna": -19, "boss_lobo": -16.5,
-        "boss_tempestade": -17, "boss_desafio": -16.5, "boss_forja": -17.5, "boss_legado": -18.5}
-BIG = {"noite", "caverna", "boss_legado"}
+        "boss_tempestade": -17, "boss_desafio": -16.5, "boss_forja": -17.5, "boss_legado": -18.5,
+        "trilha": -17.5, "vila": -18, "riacho": -19, "abismo": -19, "teia": -16.5, "misterio": -20}
+BIG = {"noite", "caverna", "boss_legado", "abismo", "misterio"}
 
 
 def read(path, start, secs):
@@ -43,7 +44,7 @@ def active_rms(x):
     return np.sqrt(e[e > max(e.max() * 1e-3, 1e-9)].mean()) if e.max() > 1e-9 else 0
 
 
-def mix(name, stems, start, dur, loop):
+def mix(name, stems, start, dur, loop, album=False):
     total = dur + 4
     n = int(total * RATE)
     dry, send = np.zeros((n, 2)), np.zeros((n, 2))
@@ -71,6 +72,8 @@ def mix(name, stems, start, dur, loop):
         body *= fr ** 2 / (fr ** 2 + 34 ** 2) / (1 + .35 * np.exp(-(np.log2((fr + 1) / 3400) / .8) ** 2))
         out[:, ch] = np.fft.irfft(body, m)[:n]
     end, back = int(dur * RATE), int(loop * RATE)
+    if album:
+        return finish(name, out)
     tail = out[end:]
     out = out[:end].copy()
     out[back:back + len(tail)] += tail[:max(0, end - back)]  # a sala do desfecho continua quando o laco volta
@@ -78,9 +81,13 @@ def mix(name, stems, start, dur, loop):
     k = int(.006 * RATE)
     fade = np.linspace(0, 1, k)[:, None]
     out[-k:] = out[-k:] * (1 - fade) + out[back - k:back] * fade
+    return finish(name, out)
+
+
+def finish(name, out, lift=0.0):
     meter = pyloudnorm.Meter(RATE)
     for _ in range(3):
-        out *= 10 ** ((LUFS[name] - meter.integrated_loudness(out)) / 20)
+        out *= 10 ** ((LUFS[name] + lift - meter.integrated_loudness(out)) / 20)
         hot = np.abs(out) > .62
         out[hot] = np.sign(out[hot]) * (.62 + .27 * np.tanh((np.abs(out[hot]) - .62) / .27))
     return out
@@ -100,7 +107,10 @@ def save(name, x):
 
 if __name__ == "__main__":
     folder, which, *only = sys.argv[1:]
-    if which == "menu":
+    if which == "novas":
+        import novas_midi
+        jobs, order = novas_midi.build(), list(novas_midi.PROGRAM)
+    elif which == "menu":
         bar = 4 * 60 / menu_midi.BPM_PULSE
         jobs = {"menu": dict(inicio=0, dur=48 * bar, laco=4 * bar)}
         order = menu_midi.TRACKS
