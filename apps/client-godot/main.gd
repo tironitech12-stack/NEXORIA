@@ -88,6 +88,11 @@ var elapsed := 0.0
 var smoke := false
 var page := 0
 var inspect_pos := -1
+var inspect_who := -1
+var inspect_lock_until := 0
+var draw_offset := Vector2.ZERO
+var draw_zoom := 2.35
+var person_hits := []
 var inspect_title: Label
 var inspect_body: RichTextLabel
 var press_at := Vector2.ZERO
@@ -312,6 +317,8 @@ func _draw():
 	var z=zoom
 	var center=(get_viewport_rect().size/2)
 	var offset=(center-cam*z).round()
+	draw_offset=offset
+	draw_zoom=z
 	draw_set_transform(offset,0,Vector2(z,z))
 	draw_texture(art.vale,Vector2.ZERO)
 	if data.is_empty() or data.get("tiles",[]).size()!=204800:return
@@ -415,6 +422,7 @@ func _draw():
 	draw_action()
 	draw_bursts()
 	draw_set_transform(Vector2.ZERO)
+	draw_names(offset,z)
 	if data.get("weather",[false])[0]:
 		for i in int(158*Prefs.density()):
 			var drop=Vector2(fposmod(i*237-elapsed*95,get_viewport_rect().size.x),fposmod(i*137+elapsed*435,get_viewport_rect().size.y))
@@ -475,6 +483,7 @@ func field(x,y,w,hint):
 
 func back():
 	inspect_pos=-1
+	inspect_who=-1
 	screen="menu"
 	demo=false
 	data={}
@@ -496,6 +505,7 @@ func show_tab(n):
 	tab="" if tab==n else n
 	page=0
 	inspect_pos=-1
+	inspect_who=-1
 	var cfg=ConfigFile.new()
 	cfg.set_value("hud","panel",tab)
 	cfg.save(HUD.SETTINGS)
@@ -601,7 +611,7 @@ func refresh():
 		"Relações":
 			text=relations_text(a)
 	if tab!="":hud.sidebar.update_page(text,a)
-	if inspect_pos>=0:fill_inspect()
+	if inspect_pos>=0 or inspect_who>=0:fill_inspect()
 
 func civilization_text(c):
 	if c.is_empty():return ""
@@ -662,7 +672,7 @@ func relations_text(a):
 			if person.get("ally","")!="":lines.append("   Aliança · "+person.ally)
 			if person.get("dialogue","")!="":lines.append("   "+person.dialogue)
 	lines.append("")
-	lines.append("Clique no mapa para andar. Clique numa pessoa para chamar e conversar. Se ela confiar, peça: Siga-me.")
+	lines.append("Clique no mapa para andar. Clique numa pessoa para ver o que faz, o objetivo, os planos e as alianças. Use Conversar para chamá-la.")
 	return "\n".join(lines)
 
 const MINERALS=["Argila","Areia","Calcário","Carvão","Ferro","Bauxita","Cobre","Sal","Enxofre","Petróleo","Quartzo","Estanho","Zinco","Prata","Ouro","Diamante","Níquel","Magnetita","Malaquita","Calcantita","Scheelita","Galena","Cobalto","Mica","Fosfato","Cinábrio","Grafite","Guano","Conchas","Uva","Colmeia","Seringueira","Algodão","Cânhamo","Bambu","Cedro","Carvalho","Balsa","Trigo","Painço","Cana","Beterraba","Soja","Casulo","Girassol","Gás natural","Manganês","Sal-gema","Feldspato","Nascente mineral"]
@@ -937,8 +947,7 @@ func world_buildings():
 	return out
 
 func world_from_screen(screen):
-	var offset=((get_viewport_rect().size/2)-cam*zoom).round()
-	return (screen-offset)/zoom
+	return (screen-draw_offset)/draw_zoom
 
 func pick_building(world):
 	for c in data.get("creations",[]):
@@ -953,8 +962,54 @@ func pick_building(world):
 			best=b
 	return best
 
+func person_brief(person):
+	var doing=str(person.get("action","")).strip_edges()
+	var goal=str(person.get("focus","")).strip_edges()
+	if goal=="":goal=str(person.get("ambition","")).strip_edges()
+	if goal=="":goal=str(person.get("cause","")).strip_edges()
+	var short=str(person.get("short_plan","")).strip_edges()
+	if short=="":short=str(person.get("cause","")).strip_edges()
+	var long=str(person.get("ambition","")).strip_edges()
+	var strategy=str(person.get("strategy","")).strip_edges()
+	var ally=str(person.get("ally","")).strip_edges()
+	var pact=str(person.get("pact","")).strip_edges()
+	var partners=person.get("partners",[])
+	var mind=str(person.get("mind","")).strip_edges()
+	var why=str(person.get("cause","")).strip_edges()
+	var lines=["Fazendo · "+(doing if doing!="" else "observando o vale")]
+	lines.append("Objetivo · "+(goal if goal!="" else "ainda escolhendo o próximo passo"))
+	if why!="":
+		lines.append("Por quê · "+why)
+	lines.append("Plano curto · "+(short if short!="" else "decidir o que fazer agora"))
+	lines.append("Plano longo · "+(long if long!="" else "viver o dia no vale"))
+	lines.append("Estratégia · "+(strategy if strategy!="" else "agir conforme a personalidade e as necessidades"))
+	if ally!="":
+		lines.append("Aliança · "+ally+((" · "+pact) if pact!="" else ""))
+	elif partners is Array and partners.size()>0:
+		lines.append("Aliança · "+", ".join(partners))
+	else:
+		lines.append("Aliança · nenhuma no momento")
+	lines.append("Modelo · "+(mind if mind!="" else "aguardando o modelo"))
+	if str(person.get("dialogue",""))!="":
+		lines.append("Última fala · "+str(person.dialogue))
+	return "\n".join(lines)
+
 func fill_inspect():
-	if inspect_pos<0 or not is_instance_valid(inspect_title):return
+	if not is_instance_valid(inspect_title):return
+	if inspect_who>=0:
+		var folk=data.get("folk",[])
+		var person={}
+		if inspect_who<folk.size():
+			person=folk[inspect_who]
+		elif inspect_who<data.get("people",[]).size():
+			person={"name":data.people[inspect_who][3],"action":"","mind":""}
+		else:
+			close_inspect()
+			return
+		inspect_title.text=str(person.get("name","Habitante"))
+		inspect_body.text=person_brief(person)
+		return
+	if inspect_pos<0:return
 	for c in data.get("creations",[]):
 		if int(c.pos)!=inspect_pos:continue
 		inspect_title.text=str(c.design.name)
@@ -981,6 +1036,7 @@ func fill_inspect():
 
 func close_inspect():
 	inspect_pos=-1
+	inspect_who=-1
 	if screen=="world":hud.open_panel()
 
 func tile_at(world):
@@ -988,16 +1044,40 @@ func tile_at(world):
 	var y=clampi(int(floor(world.y/24.0)),0,639)
 	return tile_id(x,y)
 
-func pick_person(world):
-	if data.get("people",[]).is_empty():return -1
-	var best=-1
-	var best_y=-INF
+func person_screen(i):
+	var p=positions.get(i,point(int(data.people[i][0])))
+	return draw_offset+p*draw_zoom
+
+func draw_names(offset,z):
+	person_hits=[]
+	if data.get("people",[]).is_empty():return
+	var font=ThemeDB.fallback_font
+	var size=clampi(int(round(12.0*clampf(z,0.7,2.4)/1.4)),11,16)
 	for i in data.people.size():
-		if not data.people[i][2]:continue
+		if not data.people[i][2] or underground(int(data.people[i][0])):continue
 		var p=positions.get(i,point(int(data.people[i][0])))
-		if Rect2(p-Vector2(12,32),Vector2(24,36)).has_point(world) and p.y>=best_y:
-			best=i
-			best_y=p.y
+		if not Rect2(-offset/z,get_viewport_rect().size/z).grow(40).has_point(p):continue
+		var feet=offset+p*z
+		person_hits.append([i,feet])
+		var name=str(data.people[i][3])
+		var width=font.get_string_size(name,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
+		var at=feet+Vector2(-width/2.0,-36.0*z-4.0)
+		draw_string(font,at+Vector2(1,1),name,HORIZONTAL_ALIGNMENT_LEFT,-1,size,Color(0.06,0.1,0.08,0.85))
+		draw_string(font,at,name,HORIZONTAL_ALIGNMENT_LEFT,-1,size,Color("f4e4b3"))
+
+func pick_person(screen):
+	var best=-1
+	var best_d=INF
+	var z=draw_zoom if draw_zoom>0.01 else zoom
+	for hit in person_hits:
+		var feet=hit[1]
+		var body=feet+Vector2(0,-16.0*z)
+		var reach=maxf(52.0,24.0*z)
+		var box=Rect2(feet+Vector2(-16.0*z,-42.0*z),Vector2(32.0*z,48.0*z)).grow(22)
+		var d=screen.distance_to(body)
+		if (box.has_point(screen) or d<=reach) and d<best_d:
+			best=int(hit[0])
+			best_d=d
 	return best
 
 func walk_to(pos):
@@ -1020,19 +1100,42 @@ func step_dir(dx,dy):
 	walk_to(tile_id(x,y))
 	follow=true
 
+func click_candidates(screen):
+	var pts=[screen,get_viewport().get_mouse_position()]
+	var view=get_viewport_rect().size
+	var win=Vector2(DisplayServer.window_get_size())
+	if win.x>1.0 and win.y>1.0 and view.x>1.0 and view.y>1.0:
+		if win.distance_to(view)>2.0:
+			pts.append(screen*view/win)
+			pts.append(screen*win/view)
+	return pts
+
 func inspect_click(screen):
 	if inside_view() or not hud.visible:return
+	if Time.get_ticks_msec()<inspect_lock_until:return
 	var world=world_from_screen(screen)
-	var who=pick_person(world)
-	if who>=0 and data.get("id")!=null and who!=int(data.id):
-		hail(who)
+	var who=-1
+	for point in click_candidates(screen):
+		who=pick_person(point)
+		if who>=0:
+			screen=point
+			world=world_from_screen(screen)
+			break
+	if who>=0:
+		inspect_lock_until=Time.get_ticks_msec()+900
+		inspect_who=who
+		inspect_pos=-1
+		tab=""
+		hud.open_panel()
+		fill_inspect()
 		return
 	var hit=pick_building(world)
 	if hit==null:
-		if inspect_pos>=0:close_inspect()
+		if inspect_pos>=0 or inspect_who>=0:close_inspect()
 		walk_to(tile_at(world))
 		follow=true
 		return
+	inspect_who=-1
 	inspect_pos=int(hit.pos)
 	tab=""
 	hud.open_panel()

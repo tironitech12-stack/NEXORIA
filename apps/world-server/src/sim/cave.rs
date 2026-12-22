@@ -134,13 +134,21 @@ impl Land {
     pub fn restore(&mut self) {
         let extended = self.tiles.len() == 4096;
         if extended {
-            for p in &mut self.animals { if *p == 4096 { *p = AREA; } }
-            if !present(&self.tiles) { carve(&mut self.tiles); }
+            for p in &mut self.animals {
+                if *p == 4096 {
+                    *p = AREA;
+                }
+            }
+            if !present(&self.tiles) {
+                carve(&mut self.tiles);
+            }
             geography::extend(self);
         }
         if self.tiles.len() == STRIP {
             for p in &mut self.animals {
-                if *p == STRIP { *p = AREA; }
+                if *p == STRIP {
+                    *p = AREA;
+                }
             }
             geography::widen(self);
         }
@@ -500,8 +508,9 @@ mod tests {
         let mut w = Land::new(518, false);
         w.add("Ana", 0, 0);
         w.add("Bia", 0, 0);
-        let river = (0..AREA).find(|&p| w.tiles[p] == 1 &&
-            adjacent(p).any(|q| w.tiles[q] == 0)).unwrap();
+        let river = (0..AREA)
+            .find(|&p| w.tiles[p] == 1 && adjacent(p).any(|q| w.tiles[q] == 0))
+            .unwrap();
         w.people[0].pos = river;
         w.people[1].pos = river;
         w.people[0].goods.insert("Jangada".into(), 1);

@@ -288,11 +288,15 @@ impl Land {
                 *p = crate::sim::AREA;
             }
             "Argila" | "Areia" | "Cobre" | "Quartzo" | "Bauxita" => {
-                let Some(id)=geography::ORES.iter().position(|&s|s==k) else {return false};
-                let id=id as u8+30;
-                let Some(p)=nearest(id).or_else(|| nearest(id+50)) else {return false};
-                self.tiles[p]=if self.tiles[p]>=80 {cave::FLOOR} else {0};
-                count=4;
+                let Some(id) = geography::ORES.iter().position(|&s| s == k) else {
+                    return false;
+                };
+                let id = id as u8 + 30;
+                let Some(p) = nearest(id).or_else(|| nearest(id + 50)) else {
+                    return false;
+                };
+                self.tiles[p] = if self.tiles[p] >= 80 { cave::FLOOR } else { 0 };
+                count = 4;
             }
             "Água" => {
                 if !self
@@ -343,15 +347,19 @@ impl Land {
             if self.tiles.iter().filter(|&&v| v == kind).count() >= cap {
                 continue;
             }
-            let start = (t / 120 * 137 + self.seed as usize + kind as usize * 421) % crate::sim::AREA;
-            if let Some(p) = (0..96).map(|i| (start + i * 37) % crate::sim::AREA).find(|&p| {
-                self.tiles[p] == 0
-                    && !self
-                        .people
-                        .iter()
-                        .any(|a| a.pos == p || a.life.plot == Some(p))
-                    && !projects::tile_taken(&self.tiles, &claims, p)
-            }) {
+            let start =
+                (t / 120 * 137 + self.seed as usize + kind as usize * 421) % crate::sim::AREA;
+            if let Some(p) = (0..96)
+                .map(|i| (start + i * 37) % crate::sim::AREA)
+                .find(|&p| {
+                    self.tiles[p] == 0
+                        && !self
+                            .people
+                            .iter()
+                            .any(|a| a.pos == p || a.life.plot == Some(p))
+                        && !projects::tile_taken(&self.tiles, &claims, p)
+                })
+            {
                 self.tiles[p] = kind;
             }
         }
@@ -536,13 +544,17 @@ impl Land {
         };
         let k = v.need(&target);
         // A locally discovered surplus can supply the shared workshop.
-        if k!="Fio" && let Some(i)=members.iter().copied().find(|&i| {
-            let a=&self.people[i];
-            !a.player && a.goods.get(&k).is_some_and(|&n| n>1) && a.journal.learned.values().any(|v|v==&k)
-        }) {
-            *self.people[i].goods.get_mut(&k).unwrap()-=1;
-            v.put(&k,1);
-            v.status=format!("{} entregou {k} à oficina.",self.people[i].name);
+        if k != "Fio"
+            && let Some(i) = members.iter().copied().find(|&i| {
+                let a = &self.people[i];
+                !a.player
+                    && a.goods.get(&k).is_some_and(|&n| n > 1)
+                    && a.journal.learned.values().any(|v| v == &k)
+            })
+        {
+            *self.people[i].goods.get_mut(&k).unwrap() -= 1;
+            v.put(&k, 1);
+            v.status = format!("{} entregou {k} à oficina.", self.people[i].name);
             return;
         }
         let r = recipe(&k);

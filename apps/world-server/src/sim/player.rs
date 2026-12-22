@@ -12,7 +12,7 @@ const FOLK: &[(&str, u8, usize, usize)] = &[
     ("Mira", 1, 0, 2),
     ("Raul", 0, 1, 3),
 ];
-const VOCATIONS: [&str;8] = [
+const VOCATIONS: [&str; 8] = [
     "Quero cultivar uma horta e um pomar, partilhar frutas e formar uma fazenda. Sou paciente.",
     "Sou cauteloso. Quero construir uma serraria e trocar tábuas por comida.",
     "Sou sociável. Quero abrir uma loja, comprar de vizinhos e negociar preços justos.",
@@ -42,7 +42,13 @@ impl Land {
         self.ensure_folk();
         for a in self.people.iter_mut().filter(|a| !a.player) {
             if let Some(i) = FOLK.iter().position(|f| f.0 == a.name)
-                && matches!(a.prompt.as_str(), "" | "Sou cauteloso e observo antes de confiar." | "Gosto de colher e partilhar o que o vale oferece." | "Tenho curiosidade e testo ideias novas.") {
+                && matches!(
+                    a.prompt.as_str(),
+                    "" | "Sou cauteloso e observo antes de confiar."
+                        | "Gosto de colher e partilhar o que o vale oferece."
+                        | "Tenho curiosidade e testo ideias novas."
+                )
+            {
                 a.prompt = VOCATIONS[i].into();
             }
         }
@@ -84,7 +90,12 @@ impl Land {
         if !person.player || person.hp <= 0 || pos >= crate::sim::AREA {
             return Err("Caminhada indisponível.");
         }
-        let dest = if person.sails() && matches!(self.tiles[pos],1|23) {Some(pos)} else {self.step_goal(pos)}.ok_or("Não há caminho até aí.")?;
+        let dest = if person.sails() && matches!(self.tiles[pos], 1 | 23) {
+            Some(pos)
+        } else {
+            self.step_goal(pos)
+        }
+        .ok_or("Não há caminho até aí.")?;
         let a = &mut self.people[i];
         a.manual = "parar".into();
         a.wait = 0;
@@ -110,7 +121,7 @@ impl Land {
         if !player.player || player.hp <= 0 {
             return Err("Chamado indisponível.");
         }
-        if !self.can_hear(i,who) {
+        if !self.can_hear(i, who) {
             let dest = target.pos;
             let name = target.name.clone();
             let a = &mut self.people[i];
@@ -141,7 +152,7 @@ impl Land {
         let Some(who) = who else {
             return Err("Aproxime-se e chame alguém para conversar.");
         };
-        if !self.can_hear(i,who) {
+        if !self.can_hear(i, who) {
             return Err("Chegue mais perto para conversar.");
         }
         if self.people[i].hail != self.people[who].name {
@@ -200,8 +211,8 @@ impl Land {
             .map(|(j, _)| j)
     }
     fn attend(&mut self, i: usize, who: usize) {
-        self.people[i].life.dialogue=None;
-        self.people[who].life.dialogue=None;
+        self.people[i].life.dialogue = None;
+        self.people[who].life.dialogue = None;
         let player_name = self.people[i].name.clone();
         let npc_name = self.people[who].name.clone();
         let tick = self.tick;
@@ -386,7 +397,7 @@ impl Land {
                 self.people[i].hail_who = None;
                 continue;
             }
-            if self.can_hear(i,who) {
+            if self.can_hear(i, who) {
                 self.attend(i, who);
             } else {
                 self.people[i].walk = Some(self.people[who].pos);

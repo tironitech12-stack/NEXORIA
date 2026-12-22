@@ -71,13 +71,29 @@ pub fn spots(m: &[u8], extra: &[(usize, u8)]) -> Vec<(usize, u8)> {
     out
 }
 // Largest padded sprite spans 80 pixels. Only nearby anchors can intersect.
-fn nearby<'a>(m: &'a [u8], extra: &'a [(usize,u8)], pos:usize) -> impl Iterator<Item=(usize,u8)> + 'a {
-    let x=xy(pos).0;
-    let y=xy(pos).1;
-    (y.saturating_sub(4)..=(y+4).min(639)).flat_map(move |row| {
-        (x.saturating_sub(4)..=(x+4).min(WIDTH-1)).map(move |col| index(col,row))
-    }).filter_map(move |p| m.get(p).copied().filter(|&k| is_building(k)).map(|k|(p,k)))
-    .chain(extra.iter().copied().filter(move |&(p,_)|p<m.len() && !is_building(m[p])))
+fn nearby<'a>(
+    m: &'a [u8],
+    extra: &'a [(usize, u8)],
+    pos: usize,
+) -> impl Iterator<Item = (usize, u8)> + 'a {
+    let x = xy(pos).0;
+    let y = xy(pos).1;
+    (y.saturating_sub(4)..=(y + 4).min(639))
+        .flat_map(move |row| {
+            (x.saturating_sub(4)..=(x + 4).min(WIDTH - 1)).map(move |col| index(col, row))
+        })
+        .filter_map(move |p| {
+            m.get(p)
+                .copied()
+                .filter(|&k| is_building(k))
+                .map(|k| (p, k))
+        })
+        .chain(
+            extra
+                .iter()
+                .copied()
+                .filter(move |&(p, _)| p < m.len() && !is_building(m[p])),
+        )
 }
 pub fn tile_taken(m: &[u8], extra: &[(usize, u8)], pos: usize) -> bool {
     if pos >= crate::sim::AREA {
@@ -93,7 +109,11 @@ pub fn tile_taken(m: &[u8], extra: &[(usize, u8)], pos: usize) -> bool {
     })
 }
 pub fn fits(m: &[u8], extra: &[(usize, u8)], pos: usize, kind: u8, ignore: Option<usize>) -> bool {
-    if pos >= crate::sim::AREA || m.len() < crate::sim::AREA || cave::blocked(m[pos]) || cave::is_cave(m[pos]) {
+    if pos >= crate::sim::AREA
+        || m.len() < crate::sim::AREA
+        || cave::blocked(m[pos])
+        || cave::is_cave(m[pos])
+    {
         return false;
     }
     let tile_ok = if kind == 9 {
@@ -420,9 +440,11 @@ impl Person {
     pub fn has_shop(&self) -> bool {
         self.business.shop.is_some()
             || self.stage() >= 5
-            || self.business.creations.iter().any(|c| {
-                c.effect.is_some() && conversation::fold(&c.design.name).contains("loja")
-            })
+            || self
+                .business
+                .creations
+                .iter()
+                .any(|c| c.effect.is_some() && conversation::fold(&c.design.name).contains("loja"))
     }
     pub fn shop_pos(&self) -> Option<usize> {
         self.business.shop.or_else(|| {
@@ -430,10 +452,11 @@ impl Person {
                 self.business.sites.get(4).copied()
             } else {
                 self.business.sites.iter().copied().find(|&p| {
-                    self.business
-                        .creations
-                        .iter()
-                        .any(|c| c.pos == p && c.effect.is_some() && conversation::fold(&c.design.name).contains("loja"))
+                    self.business.creations.iter().any(|c| {
+                        c.pos == p
+                            && c.effect.is_some()
+                            && conversation::fold(&c.design.name).contains("loja")
+                    })
                 })
             }
         })

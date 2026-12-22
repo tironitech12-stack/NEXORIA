@@ -27,14 +27,20 @@ pub(super) fn sailing(open: bool) -> SailGuard {
 }
 
 pub(super) fn adjacent(p: usize) -> impl Iterator<Item = usize> {
-    let (x,y) = xy(p);
-    [(x,y.wrapping_sub(1)), (x,y+1), (x.wrapping_sub(1),y), (x+1,y)]
-        .into_iter().filter(|&(x,y)| x < WIDTH && y < 640)
-        .map(|(x,y)| index(x,y))
+    let (x, y) = xy(p);
+    [
+        (x, y.wrapping_sub(1)),
+        (x, y + 1),
+        (x.wrapping_sub(1), y),
+        (x + 1, y),
+    ]
+    .into_iter()
+    .filter(|&(x, y)| x < WIDTH && y < 640)
+    .map(|(x, y)| index(x, y))
 }
 pub(super) fn distance(a: usize, b: usize) -> usize {
-    let (x,y) = xy(a);
-    let (u,v) = xy(b);
+    let (x, y) = xy(a);
+    let (u, v) = xy(b);
     x.abs_diff(u) + y.abs_diff(v)
 }
 pub(super) fn route(start: usize, map: &[u8], goal: impl Fn(usize) -> bool) -> Option<usize> {
