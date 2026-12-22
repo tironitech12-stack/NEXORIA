@@ -71,6 +71,7 @@ var follow := true
 var screen := "menu"
 var decision_log := true
 var direct_chat := true
+var chat_who := -1
 var tab := ""
 var ui := CanvasLayer.new()
 var status: Label
@@ -499,11 +500,29 @@ func open_world():
 	if data.me!=null:cam=point(data.me.pos)
 	build()
 
+func partner_name():
+	if chat_who>=0 and chat_who<data.get("people",[]).size():
+		return str(data.people[chat_who][3])
+	var me=data.get("me",{})
+	var hail=str(me.get("hail",""))
+	if hail!="":return hail
+	if me.get("hail_who")!=null:
+		var going=int(me.hail_who)
+		if going>=0 and going<data.get("people",[]).size():
+			return str(data.people[going][3])
+	return ""
+
 func show_tab(n):
+	var talk_to=inspect_who
 	tab="" if tab==n else n
 	page=0
 	inspect_pos=-1
 	inspect_who=-1
+	if tab=="Conversa" and talk_to>=0 and data.get("id")!=null and talk_to!=int(data.id) and not demo:
+		hail(talk_to)
+		return
+	if tab=="Conversa" and chat_who>=0:
+		direct_chat=false
 	var cfg=ConfigFile.new()
 	cfg.set_value("hud","panel",tab)
 	cfg.save(HUD.SETTINGS)
@@ -553,7 +572,12 @@ func cycle(n):
 
 func talk(s):
 	if ready_ws and not data.get("chat_pending",false) and not data.get("paused",false) and not s.strip_edges().is_empty():
-		send({"op":"SelfTalk" if direct_chat else "Talk","text":s})
+		if direct_chat:
+			send({"op":"SelfTalk","text":s})
+		else:
+			var msg={"op":"Talk","text":s}
+			if chat_who>=0:msg.who=chat_who
+			send(msg)
 		if is_instance_valid(entry):
 			entry.clear()
 
@@ -565,13 +589,23 @@ func refresh():
 	var text=""
 	match tab:
 		"Conversa":
+			var partner=partner_name()
 			var messages=(a.life.get("player_chat",[]) if direct_chat else a.chat).duplicate()
+			if not direct_chat and partner!="":
+				messages=messages.filter(func(line):return str(line).contains(partner))
 			if data.get("chat_pending",false) and not messages.is_empty():
 				messages[0]=messages[0].get_slice("\n",0)+"\nAguardando resposta de "+a.model+"…"
 			if demo:
 				text="A demo é apenas para observação."
 			elif messages.is_empty():
-				text="Pergunte como "+str(a.name)+" está ou dê uma dica." if direct_chat else "Clique em um habitante para conversar."
+				if direct_chat:
+					text="Pergunte como "+str(a.name)+" está ou dê uma dica."
+				elif partner!="":
+					text="Fale com "+partner+"."
+					if str(a.get("action","")).begins_with("Indo até") or a.get("hail_who")!=null:
+						text="Indo até "+partner+". Chegue perto e fale."
+				else:
+					text="Clique em um habitante para conversar."
 			else:
 				text="\n\n".join(messages)
 		"Memórias":text=Life.memories(a)
@@ -667,10 +701,11 @@ func relations_text(a):
 		if not person.get("player",false):
 			lines.append("   "+str(person.get("action","")))
 			if person.get("ambition","")!="":lines.append("   Objetivo · "+person.ambition)
-			if person.get("ally","")!="":lines.append("   Aliança · "+person.ally)
+			if person.get("ally","")!="":lines.append("   Combinado · "+person.ally)
+			elif person.get("partners",[]) is Array and person.get("partners",[]).size()>0:lines.append("   Parcerias · "+", ".join(person.partners))
 			if person.get("dialogue","")!="":lines.append("   "+person.dialogue)
 	lines.append("")
-	lines.append("Clique no mapa para andar. Clique numa pessoa para ver o que faz, o objetivo, os planos e as alianças. Use Conversar para chamá-la.")
+	lines.append("Clique no mapa para andar. Clique numa pessoa para ver o que faz, o objetivo, os planos, o combinado e as parcerias. Use Conversar para chamá-la.")
 	return "\n".join(lines)
 
 const MINERALS=["Argila","Areia","Calcário","Carvão","Ferro","Bauxita","Cobre","Sal","Enxofre","Petróleo","Quartzo","Estanho","Zinco","Prata","Ouro","Diamante","Níquel","Magnetita","Malaquita","Calcantita","Scheelita","Galena","Cobalto","Mica","Fosfato","Cinábrio","Grafite","Guano","Conchas","Uva","Colmeia","Seringueira","Algodão","Cânhamo","Bambu","Cedro","Carvalho","Balsa","Trigo","Painço","Cana","Beterraba","Soja","Casulo","Girassol","Gás natural","Manganês","Sal-gema","Feldspato","Nascente mineral"]
@@ -956,11 +991,13 @@ func person_brief(person):
 	lines.append("Plano longo · "+(long if long!="" else "viver o dia no vale"))
 	lines.append("Estratégia · "+(strategy if strategy!="" else "agir conforme a personalidade e as necessidades"))
 	if ally!="":
-		lines.append("Aliança · "+ally+((" · "+pact) if pact!="" else ""))
-	elif partners is Array and partners.size()>0:
-		lines.append("Aliança · "+", ".join(partners))
+		lines.append("Combinado · "+ally+((" · "+pact) if pact!="" else ""))
 	else:
-		lines.append("Aliança · nenhuma no momento")
+		lines.append("Combinado · nenhum no momento")
+	if partners is Array and partners.size()>0:
+		lines.append("Parcerias · "+", ".join(partners))
+	else:
+		lines.append("Parcerias · nenhuma no momento")
 	lines.append("Modelo · "+(mind if mind!="" else "aguardando o modelo"))
 	if str(person.get("dialogue",""))!="":
 		lines.append("Última fala · "+str(person.dialogue))
@@ -1058,10 +1095,19 @@ func walk_to(pos):
 
 func hail(who):
 	if demo or data.get("me")==null or data.me.hp<=0:return
+	if data.get("id")!=null and int(who)==int(data.id):return
+	chat_who=int(who)
 	direct_chat=false
 	send({"op":"Hail","who":int(who)})
-	if tab!="Conversa":show_tab("Conversa")
-	else:refresh()
+	tab="Conversa"
+	page=0
+	inspect_pos=-1
+	inspect_who=-1
+	var cfg=ConfigFile.new()
+	cfg.set_value("hud","panel",tab)
+	cfg.save(HUD.SETTINGS)
+	hud.open_panel()
+	refresh()
 
 func step_dir(dx,dy):
 	if demo or data.get("me")==null or data.me.hp<=0:return
@@ -1108,6 +1154,8 @@ func inspect_click(screen):
 		inspect_lock_until=Time.get_ticks_msec()+900
 		inspect_who=who
 		inspect_pos=-1
+		if data.get("id")==null or who!=int(data.id):
+			chat_who=who
 		tab=""
 		hud.open_panel()
 		fill_inspect()

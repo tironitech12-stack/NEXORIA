@@ -134,6 +134,14 @@ impl Land {
         Ok(())
     }
     pub fn speak(&mut self, i: usize, text: &str) -> Result<(), &'static str> {
+        self.speak_to(i, text, None)
+    }
+    pub fn speak_to(
+        &mut self,
+        i: usize,
+        text: &str,
+        target: Option<usize>,
+    ) -> Result<(), &'static str> {
         if !self.people.get(i).is_some_and(|p| p.player) {
             self.converse(i, text);
             self.advise_seek(i, text);
@@ -148,11 +156,22 @@ impl Land {
             self.people[i].note(self.tick, &format!("Vou até {seek}."));
             return Ok(());
         }
-        let who = self.partner(i).or_else(|| self.nearest_person(i, 2));
+        let chosen =
+            target.filter(|&who| who != i && self.people.get(who).is_some_and(|p| p.hp > 0));
+        let pending = self.people[i]
+            .hail_who
+            .filter(|&who| who != i && self.people.get(who).is_some_and(|p| p.hp > 0));
+        let who = chosen
+            .or(pending)
+            .or_else(|| self.partner(i))
+            .or_else(|| self.nearest_person(i, 2));
         let Some(who) = who else {
             return Err("Aproxime-se e chame alguém para conversar.");
         };
         if !self.can_hear(i, who) {
+            if chosen.is_some() || pending.is_some() {
+                self.hail(i, who)?;
+            }
             return Err("Chegue mais perto para conversar.");
         }
         if self.people[i].hail != self.people[who].name {
@@ -195,6 +214,12 @@ impl Land {
         self.people[who].until = tick + 28;
     }
     pub fn partner(&self, i: usize) -> Option<usize> {
+        if let Some(who) = self.people.get(i)?.hail_who
+            && who != i
+            && self.people.get(who).is_some_and(|p| p.hp > 0)
+        {
+            return Some(who);
+        }
         let name = self.people.get(i)?.hail.as_str();
         if name.is_empty() {
             return None;

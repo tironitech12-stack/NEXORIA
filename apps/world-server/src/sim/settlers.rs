@@ -143,38 +143,191 @@ impl Land {
             if self.people[i].life.dialogue.is_some() && !priority {
                 continue;
             }
-            let a = &self.people[i];
-            if !free(a, self.tick) || (a.player && !a.model.is_empty()) {
+            if !free(&self.people[i], self.tick)
+                || (self.people[i].player && !self.people[i].model.is_empty())
+            {
                 continue;
             }
-            let near = self
-                .people
-                .iter()
-                .enumerate()
-                .filter(|(j, b)| {
-                    *j != i
-                        && free(b, self.tick)
-                        && b.life.dialogue.is_none()
-                        && b.life.pact.is_none()
-                        && self.can_hear(i, *j)
-                })
-                .min_by_key(|(_, b)| distance(a.pos, b.pos))
-                .map(|(j, b)| json!([j, b.name, a.ties.get(&b.name), a.trust.get(&b.name)]));
-            group.push(json!({
-                "id":i,"born":a.born,"nome":a.name,"perfil":a.prompt.chars().take(180).collect::<String>(),
-                "traços":a.traits,"vida_fome_sede_energia":[a.hp,a.hunger,a.thirst,a.energy],
-                "atividade":a.action,"bolsa":a.bag,"abrigo":a.home.is_some(),"ferramentas":a.tools,
-                "dialogo":a.life.dialogue,"vizinho":near,"setor":atlas::pos_name(a.pos),"meta":a.focus,
-                "ambicao":a.life.ambition,"medo_alegria_estresse":[a.life.fear,a.life.joy,a.life.stress],
-                "lembrancas":a.log.iter().take(2).map(|s|s.chars().take(100).collect::<String>()).collect::<Vec<_>>(),
-                "ultima_decisao":a.life.decisions.front(),"traido_por":a.life.betrayed,
-                "talento":a.life.specialty,"moedas":a.coins,"acordo":a.life.pact.as_ref().map(|p|&p.with)
-            }));
+            let near = {
+                let a = &self.people[i];
+                self.people
+                    .iter()
+                    .enumerate()
+                    .filter(|(j, b)| {
+                        *j != i
+                            && free(b, self.tick)
+                            && b.life.dialogue.is_none()
+                            && b.life.pact.is_none()
+                            && self.can_hear(i, *j)
+                    })
+                    .min_by_key(|(_, b)| distance(a.pos, b.pos))
+                    .map(|(j, b)| json!([j, b.name, a.ties.get(&b.name), a.trust.get(&b.name)]))
+            };
+            let born = self.people[i].born;
+            let dialogue = self.people[i].life.dialogue.clone();
+            let acordo = self.people[i].life.pact.as_ref().map(|p| p.with.clone());
+            let mut row = self.mind_context(i);
+            if let Some(obj) = row.as_object_mut() {
+                obj.insert("id".into(), json!(i));
+                obj.insert("born".into(), json!(born));
+                obj.insert("dialogo".into(), json!(dialogue));
+                obj.insert("vizinho".into(), json!(near));
+                obj.insert("acordo".into(), json!(acordo));
+            }
+            group.push(row);
             if group.len() == 16 {
                 break;
             }
         }
         group
+    }
+
+    pub(crate) fn mind_context(&self, i: usize) -> Value {
+        let a = &self.people[i];
+        let (rain, air) = life::weather(self.tick);
+        let (rain_before, air_before) = life::weather(self.tick.saturating_sub(60));
+        let hour = self.tick % 1440 / 60;
+        let clip = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+        let mut known: Vec<_> = a
+            .ties
+            .iter()
+            .map(|(name, meetings)| {
+                json!({
+                    "nome": name,
+                    "encontros": meetings,
+                    "confianca": a.trust.get(name).copied().unwrap_or(0),
+                    "parceiro": a.life.partners.iter().any(|p| p == name),
+                })
+            })
+            .collect();
+        known.sort_by_key(|v| std::cmp::Reverse(v["encontros"].as_u64().unwrap_or(0)));
+        known.truncate(24);
+        let mut seen: Vec<_> = a
+            .atlas
+            .iter()
+            .enumerate()
+            .filter(|(_, cell)| cell.seen)
+            .collect();
+        seen.sort_by_key(|(_, cell)| std::cmp::Reverse(cell.last));
+        let mapa: Vec<_> = seen
+            .into_iter()
+            .take(16)
+            .map(|(id, cell)| {
+                format!(
+                    "{} dia {}: {}",
+                    atlas::cell_name(id),
+                    cell.last / 1440 + 1,
+                    atlas::summary(cell)
+                )
+            })
+            .collect();
+        let resultados: Vec<_> = a
+            .life
+            .outcomes
+            .iter()
+            .take(12)
+            .map(|(name, (score, at))| json!({"com": name, "saldo": score, "quando": at}))
+            .collect();
+        json!({
+            "nome": a.name,
+            "perfil": clip(&a.prompt, 280),
+            "traços": a.traits,
+            "vida_fome_sede_energia": [a.hp, a.hunger, a.thirst, a.energy],
+            "atividade": a.action,
+            "bolsa": a.bag,
+            "pedras": a.stone,
+            "abrigo": a.home.is_some(),
+            "ferramentas": a.tools,
+            "faca": a.knife,
+            "machado": a.axe,
+            "fornalha": a.furnace.is_some(),
+            "pomar": a.life.garden.is_some(),
+            "roupa": a.clothes,
+            "fogo": a.fire,
+            "setor": atlas::pos_name(a.pos),
+            "meta": a.focus,
+            "objetivo": a.focus,
+            "motivo": a.life.cause,
+            "plano_curto": a.life.short_plan,
+            "plano_longo": a.life.ambition,
+            "estrategia": a.life.strategy,
+            "ambicao": a.life.ambition,
+            "medo_alegria_estresse": [a.life.fear, a.life.joy, a.life.stress],
+            "frustracao": a.life.frustration,
+            "confianca_propria": a.life.confidence,
+            "sentimento": a.life.feeling(),
+            "parcerias": a.life.partners,
+            "combinado": a.life.pact.as_ref().map(|p| json!({"com": p.with, "tarefa": p.task, "meta": p.goal})),
+            "seguindo": a.lead,
+            "professor": a.life.teacher,
+            "traido_por": a.life.betrayed,
+            "conhecidos": known,
+            "outros": self.company(i),
+            "habilidades": a.life.skills,
+            "talentos": a.life.specialty,
+            "talento": a.life.specialty,
+            "marcos": a.life.milestones.iter().take(20).map(|(t, p, event)| {
+                format!("Dia {} em {}: {}", t / 1440 + 1, atlas::pos_name(*p), clip(event, 140))
+            }).collect::<Vec<_>>(),
+            "memorias": a.log.iter().take(32).map(|s| clip(s, 180)).collect::<Vec<_>>(),
+            "lembrancas": a.log.iter().take(32).map(|s| clip(s, 180)).collect::<Vec<_>>(),
+            "arquivo": a.life.archive.iter().take(16).map(|s| clip(s, 180)).collect::<Vec<_>>(),
+            "decisoes": a.life.decisions.iter().take(24).map(|s| clip(s, 180)).collect::<Vec<_>>(),
+            "ultima_decisao": a.life.decisions.front(),
+            "conversas": a.chat.iter().take(12).map(|s| clip(s, 220)).collect::<Vec<_>>(),
+            "conversas_com_jogador": a.life.player_chat.iter().take(8).map(|s| clip(s, 220)).collect::<Vec<_>>(),
+            "ultima_fala": a.life.last_line,
+            "resultados": resultados,
+            "mapa": mapa,
+            "descobertas": a.journal.learned,
+            "itens": a.goods,
+            "obras": a.business.creations.iter().rev().take(8).map(|c| c.design.name.clone()).collect::<Vec<_>>(),
+            "projeto": a.business.idea.as_ref().map(|d| d.name.clone()),
+            "moedas": a.coins,
+            "ferido": a.life.wound > 0,
+            "doente": a.sick,
+            "sono": a.life.sleep,
+            "dor": a.life.pain,
+            "perigo": a.life.danger,
+            "caverna": a.in_cave(&self.tiles),
+            "dia": self.tick / 1440 + 1,
+            "hora": hour,
+            "noite": hour < 6 || hour >= 20,
+            "chuva": rain,
+            "chuva_antes": rain_before,
+            "temperatura_ar": air,
+            "temperatura_antes": air_before,
+            "clima_mudou": rain != rain_before || air != air_before,
+            "temperatura_corpo": a.life.temperature,
+            "familia": {"pais": a.parents, "fase": a.stage},
+            "gostos": a.tastes,
+        })
+    }
+
+    pub(crate) fn vale_context(&self) -> Value {
+        let (rain, air) = life::weather(self.tick);
+        let (rain_before, air_before) = life::weather(self.tick.saturating_sub(60));
+        let hour = self.tick % 1440 / 60;
+        let civ = self.civilization();
+        json!({
+            "dia": self.tick / 1440 + 1,
+            "hora": hour,
+            "noite": hour < 6 || hour >= 20,
+            "chuva": rain,
+            "chuva_antes": rain_before,
+            "temperatura": air,
+            "temperatura_antes": air_before,
+            "clima_mudou": rain != rain_before || air != air_before,
+            "vivos": self.people.iter().filter(|p| p.hp > 0).count(),
+            "historia": civ["history"],
+            "estado_do_vale": civ["status"],
+            "era": civ["era"],
+            "obras": self.buildings.iter().rev().take(16).map(|b| json!({
+                "obra": b.work,
+                "quem": b.builder,
+                "dono": b.owner,
+            })).collect::<Vec<_>>(),
+        })
     }
     pub(crate) fn enact(&mut self, task: &Value, result: &Value) -> usize {
         let Some(rows) = result["decisoes"].as_array() else {
@@ -337,5 +490,47 @@ impl Land {
                 p.focus.clear();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn decision_context_keeps_memory_and_partnerships() {
+        let mut w = Land::new(518, false);
+        w.add("Ana", 0, 0);
+        w.people[0].life.partners.push("Bia".into());
+        w.people[0].life.short_plan = "Pescar para guardar comida".into();
+        w.people[0].life.ambition = "Ter reserva para o inverno".into();
+        w.people[0]
+            .log
+            .push_front("Fiz parceria com Bia depois de uma troca.".into());
+        w.people[0]
+            .life
+            .decisions
+            .push_front("Decidi pescar · preciso de comida".into());
+        w.people[0].ties.insert("Bia".into(), 3);
+        w.people[0]
+            .life
+            .archive
+            .push_front("Bia pediu ajuda para o abrigo.".into());
+        let ctx = w.mind_context(0);
+        assert_eq!(ctx["parcerias"][0], "Bia");
+        assert_eq!(ctx["plano_curto"], "Pescar para guardar comida");
+        assert_eq!(ctx["plano_longo"], "Ter reserva para o inverno");
+        assert!(ctx["memorias"][0].as_str().unwrap().contains("Bia"));
+        assert!(ctx["decisoes"][0].as_str().unwrap().contains("pescar"));
+        assert!(ctx["arquivo"][0].as_str().unwrap().contains("abrigo"));
+        assert!(ctx["conhecidos"][0]["parceiro"] == true);
+        assert!(ctx["outros"].is_array());
+        let mut cursor = 0;
+        let group = w.round(&mut cursor);
+        assert_eq!(group[0]["parcerias"][0], "Bia");
+        assert!(group[0]["vale"].is_null());
+        let vale = w.vale_context();
+        assert_eq!(vale["chuva"], json!(life::weather(w.tick).0));
+        assert!(vale["historia"].is_array());
+        assert!(vale["clima_mudou"].is_boolean());
     }
 }

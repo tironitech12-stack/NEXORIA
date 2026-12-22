@@ -95,7 +95,7 @@ func setup(c):
 			recipient.add_theme_font_size_override("font_size",13)
 		if not c.demo and c.data.me.hp>0:
 			c.entry=foot(T.put(self,LineEdit.new(),11,0,183,46),60)
-			c.entry.placeholder_text="Fale com quem você chamou…"
+			c.entry.placeholder_text="Fale com "+c.partner_name() if c.partner_name()!="" else "Fale com quem você chamou…"
 			c.entry.max_length=220
 			c.entry.text_submitted.connect(c.talk)
 			var seal=foot(T.button(self,"",199,0,53,48,send_letter,"Enviar"),61)
@@ -168,6 +168,9 @@ func toggle_log():
 func toggle_recipient():
 	if game.data.get("chat_pending",false):return
 	game.direct_chat=not game.direct_chat
+	if not game.direct_chat and game.chat_who>=0:
+		game.hail(game.chat_who)
+		return
 	game.refresh()
 	if is_instance_valid(game.entry):game.entry.grab_focus()
 
@@ -192,11 +195,13 @@ func update_page(text,a):
 		signature.text="IA local" if a.model=="" else a.model
 		signature.tooltip_text=game.data.get("ai_status","IA local")
 		if is_instance_valid(recipient):
-			recipient.text=("Para "+str(a.name).left(10)) if game.direct_chat else "Para vizinho"
-			recipient.tooltip_text="Clique para alternar entre seu personagem e outro habitante"
+			var partner=game.partner_name()
+			recipient.text=("Para "+str(a.name).left(10)) if game.direct_chat else (("Para "+partner.left(10)) if partner!="" else "Para vizinho")
+			recipient.tooltip_text="Clique para alternar entre seu personagem e o habitante escolhido"
 			if is_instance_valid(game.entry):
-				game.entry.placeholder_text="Fale com "+str(a.name) if game.direct_chat else "Fale com o vizinho"
-		text=("Você e "+str(a.name) if game.direct_chat else "Conversas no vale")+"\n\n"+text
+				game.entry.placeholder_text="Fale com "+str(a.name) if game.direct_chat else ("Fale com "+partner if partner!="" else "Fale com o vizinho")
+		var partner_title=game.partner_name()
+		text=("Você e "+str(a.name) if game.direct_chat else ("Você e "+partner_title if partner_title!="" else "Conversas no vale"))+"\n\n"+text
 	if tab=="Ciência":book.populate(game,a)
 	if tab in ["Diário","Memórias"]:
 		body.bbcode_enabled=true

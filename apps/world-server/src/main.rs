@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 mod advisor;
 mod delta;
 mod sim;
@@ -71,6 +72,8 @@ enum Request {
     },
     Talk {
         text: String,
+        #[serde(default)]
+        who: Option<usize>,
     },
     Work {
         action: String,
@@ -372,13 +375,18 @@ fn reply(
                 error = "Conversa indisponível.";
             }
         }
-        Request::Talk { text } => {
+        Request::Talk { text, who } => {
             if let Some(i) = me
                 && !demo
                 && w.people[i].hp > 0
                 && (1..=220).contains(&text.trim().chars().count())
             {
-                if let Err(msg) = w.speak(i, text.trim()) {
+                let spoken = if let Some(who) = who {
+                    w.speak_to(i, text.trim(), Some(who))
+                } else {
+                    w.speak(i, text.trim())
+                };
+                if let Err(msg) = spoken {
                     error = msg;
                 }
             } else {
@@ -798,12 +806,12 @@ fn main() {
                 req
             };
             let direct = matches!(&req, Request::SelfTalk { .. });
-            let chat = if allowed && let Request::Talk { text } | Request::SelfTalk { text } = &req
-            {
-                Some(text.trim().to_owned())
-            } else {
-                None
-            };
+            let chat =
+                if allowed && let Request::Talk { text, .. } | Request::SelfTalk { text } = &req {
+                    Some(text.trim().to_owned())
+                } else {
+                    None
+                };
             let owner_index = live.accounts.get(&session.key).copied();
             if let Request::Model { model } | Request::Create { model, .. } = &mut req {
                 if !allowed || !advisor.models.contains(model) {
