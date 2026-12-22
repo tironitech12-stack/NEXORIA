@@ -41,6 +41,8 @@ pub struct Life {
     pub outcomes: BTreeMap<String, (i8, usize)>,
     pub trial: Option<(String, usize, u64, u16)>,
     pub pact: Option<Pact>,
+    pub player_chat: VecDeque<String>,
+    pub player_name: Option<String>,
     pub visitor_name: Option<String>,
     pub archive: VecDeque<String>,
     pub identity: Identity,

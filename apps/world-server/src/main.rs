@@ -65,6 +65,7 @@ enum Request {
     Model {
         model: String,
     },
+    SelfTalk { text: String },
     Talk {
         text: String,
     },
@@ -353,6 +354,15 @@ fn reply(
             if !demo && let Some(i) = me {
                 w.people[i].model = model;
                 w.people[i].until = 0;
+            }
+        }
+        Request::SelfTalk { text } => {
+            if let Some(i) = me.filter(|&i| !demo && w.people[i].hp > 0)
+                && (1..=220).contains(&text.trim().chars().count())
+            {
+                w.player_advice(i, text.trim());
+            } else {
+                error = "Conversa indisponível.";
             }
         }
         Request::Talk { text } => {
@@ -691,7 +701,7 @@ fn main() {
             demo_on |= session.demo;
             dirty |= matches!(
                 req,
-                Request::Talk { .. }
+                Request::SelfTalk { .. } | Request::Talk { .. }
                     | Request::Create { .. }
                     | Request::Personality { .. }
                     | Request::Work { .. }
@@ -781,7 +791,8 @@ fn main() {
             } else {
                 req
             };
-            let chat = if allowed && let Request::Talk { text } = &req {
+            let direct = matches!(&req, Request::SelfTalk { .. });
+            let chat = if allowed && let Request::Talk { text } | Request::SelfTalk { text } = &req {
                 Some(text.trim().to_owned())
             } else {
                 None
@@ -806,7 +817,7 @@ fn main() {
                 && let Some(text) = chat
                 && let Some(i) = owner_index
             {
-                advisor.chat(&land, i, &text);
+                advisor.chat_to(&land, i, &text, direct);
             }
             packet["ai_unlock"] = json!(access.is_some());
             if connecting && !allowed {

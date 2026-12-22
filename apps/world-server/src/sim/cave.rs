@@ -17,6 +17,13 @@ pub fn blocked(tile: u8) -> bool {
     matches!(tile, 1 | 23 | 24) || tile == WALL || tile == POOL
 }
 
+pub(super) fn nearest_bank(pos: usize, tiles: &[u8]) -> usize {
+    (0..tiles.len())
+        .filter(|&q| !blocked(tiles[q]) && !is_cave(tiles[q]))
+        .min_by_key(|&q| distance(pos, q))
+        .unwrap_or(pos)
+}
+
 pub fn walk_cave(tile: u8) -> bool {
     matches!(tile, FLOOR | MOUTH | ORE | SHROOM | 80..=129)
 }
@@ -161,7 +168,12 @@ impl Land {
         for person in &mut self.people {
             settle_purse(person);
             person.energy = person.energy.max(0);
-            if person.pos < crate::sim::AREA && blocked(self.tiles[person.pos]) {
+            if person.pos < AREA && matches!(self.tiles[person.pos], 1 | 23) {
+                if !person.sails() {
+                    person.pos = nearest_bank(person.pos, &self.tiles);
+                    person.walk = None;
+                }
+            } else if person.pos < crate::sim::AREA && blocked(self.tiles[person.pos]) {
                 person.pos = MOUTH_POS;
             }
             if person.fire && person.fire_fuel == 0 {
@@ -482,6 +494,21 @@ mod tests {
                 a.action
             );
         }
+    }
+    #[test]
+    fn restore_keeps_raft_and_rescues_pedestrian() {
+        let mut w = Land::new(518, false);
+        w.add("Ana", 0, 0);
+        w.add("Bia", 0, 0);
+        let river = (0..AREA).find(|&p| w.tiles[p] == 1 &&
+            adjacent(p).any(|q| w.tiles[q] == 0)).unwrap();
+        w.people[0].pos = river;
+        w.people[1].pos = river;
+        w.people[0].goods.insert("Jangada".into(), 1);
+        w.restore();
+        assert_eq!(w.people[0].pos, river);
+        assert_eq!(distance(w.people[1].pos, river), 1);
+        assert!(!blocked(w.tiles[w.people[1].pos]));
     }
     #[test]
     fn restore_adds_cave_to_old_map() {

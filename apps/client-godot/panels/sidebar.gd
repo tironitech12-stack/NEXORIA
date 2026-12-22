@@ -7,6 +7,7 @@ var book
 var body
 var heading
 var sheet
+var recipient
 var signature
 var scroll
 var footer
@@ -65,7 +66,10 @@ func setup(c):
 			ribbon.add_theme_stylebox_override("normal",T.frame(T.RED,"c28348"))
 			ribbon.disabled=tab=="Memórias" and i<2
 	if chat:
-		signature=foot(T.label(self,"",12,0,240,30,T.GOLD),96)
+		signature=foot(T.label(self,"",127,0,125,30,T.GOLD),96)
+		if not c.demo:
+			recipient=foot(T.button(self,"",10,0,112,32,toggle_recipient),97)
+			recipient.add_theme_font_size_override("font_size",13)
 		if not c.demo and c.data.me.hp>0:
 			c.entry=foot(T.put(self,LineEdit.new(),11,0,183,46),60)
 			c.entry.placeholder_text="Fale com quem você chamou…"
@@ -89,6 +93,12 @@ func fit():
 	for f in feet:f[0].position.y=size.y-f[1]
 	queue_redraw()
 
+func toggle_recipient():
+	if game.data.get("chat_pending",false):return
+	game.direct_chat=not game.direct_chat
+	game.refresh()
+	if is_instance_valid(game.entry):game.entry.grab_focus()
+
 func send_letter():
 	game.talk(game.entry.text)
 
@@ -107,9 +117,14 @@ func _draw():
 
 func update_page(text,a):
 	if tab=="Conversa":
-		signature.text="— "+("IA local" if a.model=="" else a.model)
-		signature.tooltip_text=signature.text
-		text="Querido habitante,\n\n"+text
+		signature.text="IA local" if a.model=="" else a.model
+		signature.tooltip_text=game.data.get("ai_status","IA local")
+		if is_instance_valid(recipient):
+			recipient.text=("Para "+str(a.name).left(10)) if game.direct_chat else "Para vizinho"
+			recipient.tooltip_text="Clique para alternar entre seu personagem e outro habitante"
+			if is_instance_valid(game.entry):
+				game.entry.placeholder_text="Fale com "+str(a.name) if game.direct_chat else "Fale com o vizinho"
+		text=("Você e "+str(a.name) if game.direct_chat else "Conversas no vale")+"\n\n"+text
 	if tab=="Ciência":book.populate(game,a)
 	if tab in ["Diário","Memórias"]:
 		body.bbcode_enabled=true

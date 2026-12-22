@@ -351,6 +351,7 @@ impl Land {
             }
             a.burn_fuel(t);
             a.claims = claims;
+            let previous_pos = a.pos;
             let _sail = navigation::sailing(a.sails());
             if !a.adult {
                 a.act_child(t, &mut self.tiles, mother_pos);
@@ -365,6 +366,14 @@ impl Land {
                 a.research(t, &self.tiles);
             }
             drop(_sail);
+            if matches!(self.tiles[a.pos], 1 | 23) && !a.sails() {
+                a.pos = if cave::blocked(self.tiles[previous_pos]) {
+                    cave::nearest_bank(previous_pos, &self.tiles)
+                } else {
+                    previous_pos
+                };
+                a.walk = None;
+            }
             a.life.cause = cognition::motive(a);
             if a.hp <= 0 {
                 continue;
@@ -644,6 +653,21 @@ impl Land {
                 })
             })
             .collect()
+    }
+    pub fn player_advice(&mut self, i: usize, text: &str) {
+        // Reuse local dialogue rules with only the player's own conversation.
+        let a = &mut self.people[i];
+        std::mem::swap(&mut a.chat, &mut a.life.player_chat);
+        std::mem::swap(&mut a.life.visitor_name, &mut a.life.player_name);
+        let archive = std::mem::take(&mut a.life.archive);
+        self.converse(i, text);
+        self.advise_seek(i, text);
+        self.advise_dismantle(i, text);
+        let a = &mut self.people[i];
+        a.life.archive = archive;
+        std::mem::swap(&mut a.life.visitor_name, &mut a.life.player_name);
+        std::mem::swap(&mut a.chat, &mut a.life.player_chat);
+        a.life.player_chat.truncate(24);
     }
     pub fn converse(&mut self, i: usize, text: &str) {
         let company = self.company(i);
