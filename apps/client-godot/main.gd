@@ -191,6 +191,7 @@ var opening = preload("res://intro.gd").new()
 var pointer = preload("res://cursor.gd").new()
 const Land = preload("res://land.gd")
 var land = Land.new()
+var biomes = preload("res://biomes.gd").new() # BIOMA
 
 func _ready():
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
@@ -203,8 +204,10 @@ func _ready():
 		var side=24 if index>=preload("res://works.gd").NAMES.size()-3 else 32
 		texture.region=Rect2(index%16*32,index/16*32,side,side)
 		art["work_"+preload("res://works.gd").NAMES[index].to_lower()]=texture
+	biomes.load_art(art) # BIOMA
 	Land.pack(art)
 	land.setup(self)
+	biomes.setup(self) # BIOMA
 	add_child(land)
 	add_child(ui)
 	if FileAccess.file_exists("user://local.key"):
@@ -330,6 +333,7 @@ func _process(dt):
 		if smoke and elapsed>4 and screen=="world" and (data.me.action=="Testando amarras" or elapsed>17):
 			smoke=false
 			capture()
+	biomes.tick(dt) # BIOMA
 	queue_redraw()
 
 func capture():
@@ -371,7 +375,7 @@ func tree_name(i,tiles=null):
 	for d in [Vector2i.UP,Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT]:
 		if x+d.x>=-128 and x+d.x<=191 and y+d.y>=0 and y+d.y<640 and int(map[tile_id(x+d.x,y+d.y)])==1:
 			return "tree4"
-	return TREES[(i*17+i/64)%6]
+	return biomes.tree(i,x,y) # BIOMA: espécie pelo lugar
 
 func plant_name(i,k):
 	if k==2:return "berry" if (i*13)%3==0 else "fruit"
@@ -426,6 +430,7 @@ func _draw():
 	var near=Rect2(-offset/z,get_viewport_rect().size/z).grow(90)
 	land.sync(offset,z,near)
 	land.draw_moving(elapsed)
+	biomes.draw_low(self) # BIOMA: bichos do chão e da água, antes das figuras
 	draw_mineral_name()
 	var movers=[]
 	for i in data.animals.size():
@@ -480,6 +485,7 @@ func _draw():
 	if worker()==null or not underground(int(worker().pos)):draw_labor()
 	draw_action()
 	draw_bursts()
+	biomes.draw_high(self) # BIOMA: bichos no ar
 	draw_set_transform(Vector2.ZERO)
 	draw_names(offset,z)
 	if data.get("weather",[false])[0]:
@@ -495,6 +501,7 @@ func _draw():
 					draw_line(q,q+Vector2(side,1),Color(0.75,0.92,1,0.52*(1-ripple)),1)
 	var night=clampf(-sin((data.tick/1440.0+0.08)*TAU)*0.46,0,0.46)
 	draw_rect(get_viewport_rect(),Color(0.035,0.07,0.26,night))
+	biomes.draw_label(self) # BIOMA: nome do bicho ou da flor sob o mouse
 	draw_watch(offset,z)
 func covers(foot,people):
 	for at in people:
