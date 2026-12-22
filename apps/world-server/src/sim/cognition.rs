@@ -697,7 +697,7 @@ pub fn contact(a: &mut Person, b: &mut Person, t: usize) {
         && b.bag[0] == 0
     {
         a.bag[0] -= 1;
-        b.bag[0] += 1;
+        b.bag[0] = b.bag[0].saturating_add(1);
         a.note(t, &format!("Partilhei fruta com {}.", b.name));
         b.note(t, &format!("Recebi fruta de {}.", a.name))
     }
@@ -1046,7 +1046,7 @@ fn share_if_hungry(a: &mut Person, b: &mut Person, t: usize) {
     if b.life.intrigue && b.bag[0] <= 4 { return; }
     if a.hunger > 50 && a.bag[0] == 0 && b.bag[0] > 1 {
         b.bag[0] -= 1;
-        a.bag[0] += 1;
+        a.bag[0] = a.bag[0].saturating_add(1);
         b.note(t, &format!("Partilhei fruta com {}.", a.name));
         a.note(t, &format!("Recebi fruta de {}.", b.name));
     }

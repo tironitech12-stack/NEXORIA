@@ -381,8 +381,8 @@ impl Person {
                     && self.bag[2] <= 254 =>
             {
                 m[p] = 0;
-                self.bag[1] += 2;
-                self.bag[2] += 1;
+                self.bag[1] = self.bag[1].saturating_add(2);
+                self.bag[2] = self.bag[2].saturating_add(1);
                 self.dismantle = None;
                 "Desmontei a cabana antiga · +2 toras, +1 fibra."
             }
@@ -444,7 +444,7 @@ impl Person {
             }
             "Coletando" if m[p] == 3 && self.axe && self.bag[1] <= 253 => {
                 m[p] = 0;
-                self.bag[1] += 2;
+                self.bag[1] = self.bag[1].saturating_add(2);
                 *self.goods.entry("Lenha".into()).or_default() += 1;
                 "Derrubei uma árvore · +2 toras e +1 lenha."
             }
@@ -455,7 +455,7 @@ impl Person {
                     _ => 2,
                 };
                 m[p] = 0;
-                self.bag[j] += 1;
+                self.bag[j] = self.bag[j].saturating_add(1);
                 ["Colhi uma fruta.", "Recolhi uma tora.", "Coletei fibras."][j]
             }
             _ if self.action.starts_with("Construindo · ") && self.business.idea.is_some() => {
