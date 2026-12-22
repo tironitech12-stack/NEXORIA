@@ -103,6 +103,13 @@ func _ready():
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	for n in ["vale","tree0","tree1","tree2","tree3","tree4","tree5","stump","fruit","berry","stone","reed","fern","flower","mushroom","bush","hut","house","bench","depot","sawmill","shop","campfire","fireplace","furnace","animal0","animal1","animal2","animal3","animal4","animal5","person0","person1","person2","person3","cave","rock","ore","pool","glowshroom","crystal","ico_fruta","ico_tora","ico_fibra","ico_pedra","ico_tabua","ico_cabo","ico_carne","ico_couro","ico_lasca","ico_lenha","ico_metal","ico_minerio","ico_osso","ico_faca","ico_machado","ico_picareta","ico_lanca","ico_arco","ico_martelo","ico_agulha","ico_roupa","ico_moeda"]:
 		art[n]=load("res://art/"+n+".png")
+	var sheet=load("res://art/works.png")
+	for index in preload("res://works.gd").NAMES.size():
+		var texture=AtlasTexture.new()
+		texture.atlas=sheet
+		var side=24 if index>=preload("res://works.gd").NAMES.size()-3 else 32
+		texture.region=Rect2(index%16*32,index/16*32,side,side)
+		art["work_"+preload("res://works.gd").NAMES[index].to_lower()]=texture
 	add_child(ui)
 	if FileAccess.file_exists("user://local.key"):
 		key=FileAccess.get_file_as_string("user://local.key").strip_edges()
@@ -341,10 +348,13 @@ func _draw():
 			objects.append([p.y-2,p+Vector2((i%5)-2,2),deco,0.7])
 			continue
 		if k==22:
-			draw_rect(Rect2(p-Vector2(12,12),Vector2(24,24)),Color("8a5a32"))
-			draw_rect(Rect2(p-Vector2(10,8),Vector2(20,4)),Color("c48a4a"))
-			draw_rect(Rect2(p-Vector2(10,0),Vector2(20,4)),Color("a56d38"))
+			var corner=p-Vector2(12,12)
+			draw_texture(art["work_piso de ponte"],corner)
+			var row=floori(p.y/24)
+			if row==0 or data.tiles[i-64]!=22:draw_texture(art["work_borda norte"],corner)
+			if row==639 or data.tiles[i+64]!=22:draw_texture(art["work_borda sul"],corner)
 			continue
+		if k==21:continue
 		if k<2:continue
 		var n="fruit"
 		var s=0.88
@@ -370,10 +380,13 @@ func _draw():
 		var moving=p.distance_to(point(data.people[i][0]))>1
 		p.y-=abs(sin(elapsed*12))*2 if moving else 0.0
 		objects.append([p.y,p,"person"+str(int(data.people[i][1])),1.0,i,moving])
+	for c in data.get("creations",[]):
+		var base=point(int(c.pos))+Vector2(0,4)
+		if near.has_point(base):objects.append([base.y,base,creation_art(c),1.0])
 	objects.sort_custom(func(a,b):return a[0]<b[0])
 	for o in objects:
 		var alpha=1.0
-		if o[2].begins_with("tree") or o[2] in ["hut","house","depot","sawmill","shop","cave"]:
+		if o[2].begins_with("tree") or o[2].begins_with("work_") or o[2] in ["hut","house","depot","sawmill","shop","cave"]:
 			for i in data.people.size():
 				var diff=o[1]-positions.get(i,Vector2.ZERO)
 				if abs(diff.x)<22 and diff.y>=0 and diff.y<67:alpha=0.20
@@ -909,7 +922,7 @@ func world_from_screen(screen):
 
 func pick_building(world):
 	for c in data.get("creations",[]):
-		if Rect2(point(int(c.pos))-Vector2(12,23),Vector2(24,28)).has_point(world):return c
+		if Rect2(point(int(c.pos))-Vector2(16,28),Vector2(32,32)).has_point(world):return c
 	var best=null
 	for b in world_buildings():
 		var p=point(int(b.pos))
@@ -1013,27 +1026,15 @@ func chopping_tree(at):
 	if str(a.action)!="Coletando":return false
 	return at.distance_to(point(int(a.pos)))<8 and int(data.tiles[int(a.pos)])==3
 
-func draw_creation(c):
-	var p=point(int(c.pos))
-	var rows=["0110","1111","1111"]
-	match c.design.shape:
-		"fence":rows=["1001","1111","1001"]
-		"tower":rows=["1001","1111","0110","0110","1111"]
-	draw_rect(Rect2(p+Vector2(-11,1),Vector2(23,5)),Color(0.05,0.12,0.08,0.38))
-	for y in rows.size():
-		for x in 4:
-			if rows[y][x]=="0":continue
-			var q=p+Vector2(x*5-10,3-(rows.size()-y)*5)
-			draw_rect(Rect2(q,Vector2(6,6)),Color("392723"))
-			draw_rect(Rect2(q+Vector2.ONE,Vector2(4,4)),Color("b56a38") if (x+y)%2 else Color("94502e"))
-			draw_rect(Rect2(q+Vector2.ONE,Vector2(4,1)),Color("f2bd70"))
-			draw_rect(Rect2(q+Vector2(1,2),Vector2(1,2)),Color("d89049"))
+func creation_art(c):
+	var key="work_"+str(c.design.name).strip_edges().to_lower()
+	if art.has(key):return key
+	return {"tower":"work_outra torre","fence":"work_outra cerca"}.get(c.design.shape,"work_outro")
 
 func draw_works():
 	if data.get("tiles",[]).size()!=204800:return
 	var origin=((get_viewport_rect().size/2)-cam*zoom).round()
 	draw_set_transform(origin,0,Vector2(zoom,zoom))
-	for c in data.get("creations",[]):draw_creation(c)
 	var a=worker()
 	if a!=null and FX.busy(a) and (str(a.action).begins_with("Construindo") or str(a.action)=="Erguendo abrigo"):
 		var site=int(a.pos)
