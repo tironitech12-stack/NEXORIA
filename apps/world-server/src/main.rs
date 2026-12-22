@@ -814,7 +814,7 @@ fn main() {
                 packet["error"] =
                     json!("OpenAI indisponível. Confira o código e as sessões disponíveis.");
             }
-            if allowed || advisor.local_ready() {
+            if allowed || advisor.shared() {
                 packet["chat_pending"] = json!(advisor.pending());
                 packet["models"] = json!(advisor.models);
                 packet["ai_status"] = json!(advisor.status);

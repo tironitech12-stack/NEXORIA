@@ -32,6 +32,10 @@ impl Advisor {
     pub fn local_ready(&self) -> bool {
         !self.models.is_empty()
     }
+    /// Catálogo local que ainda não tem dono: só esse pode aparecer para quem não conectou nada.
+    pub fn shared(&self) -> bool {
+        self.owner.is_none() && self.local_ready()
+    }
     pub fn hosted(owner: String) -> Self {
         Self::worker(Some(owner), None)
     }
@@ -567,5 +571,20 @@ mod tests {
             "{:?}",
             world.people[0].log
         );
+    }
+}
+
+#[cfg(test)]
+mod catalog_tests {
+    use super::*;
+
+    #[test]
+    fn owned_catalog_is_not_shared() {
+        let mut a = Advisor::hosted("dono".into());
+        a.models = vec!["gpt-do-dono".into()];
+        assert!(a.allowed("dono") && !a.allowed("outro"));
+        assert!(!a.shared(), "a lista de quem conectou não vai para os outros");
+        a.owner = None;
+        assert!(a.shared(), "um catálogo local ainda sem dono continua visível");
     }
 }
