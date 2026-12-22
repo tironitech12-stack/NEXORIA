@@ -81,7 +81,7 @@ impl Advisor {
     pub fn chat(&mut self, w: &Land, owner: usize, text: &str) {
         let user = &w.people[owner];
         let i = if user.player {
-            let Some(target) = w.partner(owner).filter(|&j| !w.people[j].player) else {
+            let Some(target) = w.partner(owner) else {
                 return;
             };
             target
@@ -94,6 +94,19 @@ impl Advisor {
         }
         if self.chat_pending.is_some() {
             self.status = "Consulta em andamento · resposta local".into();
+            return;
+        }
+        if i != owner && a.player {
+            let Some(entry) = user.chat.front().filter(|line| line.ends_with(&format!("{}  ·  {text}", user.name))) else { return };
+            let task = json!({"guide":true,"actor":owner,"interlocutor":user.name,
+                "nome":user.name,"model":user.model,"chat":text,
+                "destinatario":a.name,"atividade_visivel":a.action});
+            if self.tx.try_send(task).is_ok() {
+                self.chat_pending = Some((entry.clone(), user.born));
+                self.status = format!("{} respondendo…", user.model);
+            } else {
+                self.status = "Fila ocupada · mensagem entregue ao jogador".into();
+            }
             return;
         }
         let Some(entry) = a.chat.front() else { return };
@@ -110,7 +123,7 @@ impl Advisor {
         let task = json!({"actor":i,"interlocutor":user.name,"projeto_livre":a.business.idea,"criações":a.business.creations.iter().rev().take(6).collect::<Vec<_>>(),"pomar_em_crescimento":a.life.garden.is_some(),"ferido":a.life.wound>0,"clientes_presentes":a.customer,"chat":text,"model":user.model,"personalidade":a.prompt,"nome":a.name,"setor":atlas_name(a.pos),"atividade":a.action,"motivo":a.life.cause,"saúde":a.hp,"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"saldo":a.coins,"preço":a.business.price,"frutas":a.bag[0],"madeira":a.bag[1],"fibras":a.bag[2],"pedras":a.stone,"descobertas":a.journal.learned,"itens":a.goods,"faca":a.knife,"machado":a.axe,"ferramentas":a.tools,"cabana":a.home.is_some(),"assoalho":a.floor,"eu":w.stance(i),"outros":w.company(i),"memórias":a.log.iter().take(8).collect::<Vec<_>>(),"lembranças":a.recall(text,1),"histórico":a.chat.iter().skip(1).take(5).collect::<Vec<_>>()});
         if self.tx.try_send(task).is_ok() {
             self.chat_pending = Some((entry.clone(), a.born));
-            self.status = format!("{} respondendo…", a.model);
+            self.status = format!("{} respondendo…", user.model);
         } else {
             self.status = "Fila ocupada · resposta local".into()
         }
@@ -195,9 +208,20 @@ impl Advisor {
                 if a.hp <= 0
                     || a.born != born
                     || task["nome"] != a.name
-                    || task["personalidade"] != a.prompt
+                    || (task["guide"] != true && task["personalidade"] != a.prompt)
                 {
                     self.status = "Resposta descartada · perfil alterado".into();
+                    continue;
+                }
+                if task["guide"] == true {
+                    if let Some(answer) = result.as_str().filter(|s| !s.trim().is_empty()) {
+                        if let Some(line) = a.chat.iter_mut().find(|l| **l == entry) {
+                            line.push_str(&format!("\nAssistente · {} · {}", a.model, answer.chars().take(700).collect::<String>()));
+                        }
+                        self.status = "Assistente respondeu".into();
+                    } else {
+                        self.status = format!("{} · mensagem entregue ao jogador", failure(&result));
+                    }
                     continue;
                 }
                 if a.dismantle.is_some() {
@@ -533,6 +557,16 @@ mod tests {
         advisor.update(&mut w, &accounts);
         assert!(w.people[0].chat[0].contains("Oi, Ana!"));
         assert_eq!(w.people[0].chat[0], w.people[1].chat[0]);
+        w.people[1].player = true;
+        w.speak(0, "oque ta fazendo").unwrap();
+        advisor.chat(&w, 0, "oque ta fazendo");
+        let task = jobs.try_recv().unwrap();
+        assert_eq!(task["guide"], true);
+        assert!(task.get("histórico").is_none());
+        out.send((task, json!("Bia está conversando."))).unwrap();
+        advisor.update(&mut w, &accounts);
+        assert!(w.people[0].chat[0].contains("Assistente · teste · Bia"));
+        assert!(!w.people[1].chat[0].contains("Assistente"));
     }
 
     #[test]

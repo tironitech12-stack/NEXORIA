@@ -1,6 +1,15 @@
 mod discovery;
 mod geography;
-pub const AREA: usize = 64 * 640;
+// Keep the original strip first so all saved tile and sector IDs remain valid.
+const STRIP: usize = 64 * 640;
+const WIDTH: usize = 320;
+pub const AREA: usize = WIDTH * 640;
+fn xy(p: usize) -> (usize, usize) {
+    ((p / STRIP + 2) % 5 * 64 + p % 64, p % STRIP / 64)
+}
+fn index(x: usize, y: usize) -> usize {
+    (x / 64 + 3) % 5 * STRIP + y * 64 + x % 64
+}
 pub(crate) mod atlas;
 mod catalog;
 mod cave;
@@ -1355,10 +1364,10 @@ impl Person {
         self.wait = self.duration
     }
     fn seek(&mut self, t: usize, m: &[u8], kind: u8, walk: &str, work: &str, d: u8) {
-        let mut goals = [false; crate::sim::AREA];
+        let mut goals = vec![false; crate::sim::AREA];
         // A hungry inhabitant can use either a known fruit or a reachable riverbank.
         let forage = kind == 2 && self.hunger >= 50 && !self.in_cave(m);
-        let mut banks = [false; crate::sim::AREA];
+        let mut banks = vec![false; crate::sim::AREA];
         if kind != 0 {
             let mut found = false;
             for (&q, &v) in &self.life.observed {

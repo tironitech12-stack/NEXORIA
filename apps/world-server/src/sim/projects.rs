@@ -41,8 +41,8 @@ fn art_size(kind: u8) -> (f32, f32, f32) {
 }
 fn sprite_rect(pos: usize, kind: u8) -> (f32, f32, f32, f32) {
     let (w, h, dy) = art_size(kind);
-    let cx = (pos % 64) as f32 * TILE + 12.0;
-    let cy = (pos / 64) as f32 * TILE + 12.0 + dy;
+    let cx = (xy(pos).0) as f32 * TILE + 12.0;
+    let cy = (xy(pos).1) as f32 * TILE + 12.0 + dy;
     (
         cx - w / 2.0 - GAP,
         cy - h - GAP,
@@ -72,10 +72,10 @@ pub fn spots(m: &[u8], extra: &[(usize, u8)]) -> Vec<(usize, u8)> {
 }
 // Largest padded sprite spans 80 pixels. Only nearby anchors can intersect.
 fn nearby<'a>(m: &'a [u8], extra: &'a [(usize,u8)], pos:usize) -> impl Iterator<Item=(usize,u8)> + 'a {
-    let x=pos%64;
-    let y=pos/64;
+    let x=xy(pos).0;
+    let y=xy(pos).1;
     (y.saturating_sub(4)..=(y+4).min(639)).flat_map(move |row| {
-        (x.saturating_sub(4)..=(x+4).min(63)).map(move |col| row*64+col)
+        (x.saturating_sub(4)..=(x+4).min(WIDTH-1)).map(move |col| index(col,row))
     }).filter_map(move |p| m.get(p).copied().filter(|&k| is_building(k)).map(|k|(p,k)))
     .chain(extra.iter().copied().filter(move |&(p,_)|p<m.len() && !is_building(m[p])))
 }
@@ -83,8 +83,8 @@ pub fn tile_taken(m: &[u8], extra: &[(usize, u8)], pos: usize) -> bool {
     if pos >= crate::sim::AREA {
         return true;
     }
-    let left = (pos % 64) as f32 * TILE;
-    let top = (pos / 64) as f32 * TILE;
+    let left = (xy(pos).0) as f32 * TILE;
+    let top = (xy(pos).1) as f32 * TILE;
     let right = left + TILE;
     let bottom = top + TILE;
     nearby(m, extra, pos).any(|(q, k)| {
