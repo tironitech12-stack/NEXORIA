@@ -1,4 +1,4 @@
-"""Masters do album NEXORIA vol. 1 para distribuicao (Spotify e outros): WAV 44,1 kHz / 16 bits.
+"""Masters do Nexoria Album Soundtrack para distribuicao (Spotify e outros): WAV 44,1 kHz / 16 bits.
 Uso (na raiz): PYTHONPATH=backups/album/lib python tools/music/album_master.py <pasta dos WAV do FL> <saida>
 A pasta precisa ter menu_Insert N.wav (menu_midi.mid) e novas_Insert N.wav (novas.mid), exportados do FL
 com 'Split mixer tracks'. Faixas em laco tocam inteiras, repetem o corpo uma vez e somem; as que
@@ -13,9 +13,9 @@ import menu_midi
 import mix
 import novas_midi
 
-ALBUM = [("menu", "Coração do Vale"), ("dia", "Manhã no Vale"), ("trilha", "Trilha"), ("vila", "Vila"),
-         ("riacho", "Riacho"), ("misterio", "Lugar Misterioso"), ("abismo", "Abismo"), ("teia", "Teia"),
-         ("boss_lobo", "Corrida do Lobo")]
+ALBUM = [("menu", "Nexoria"), ("dia", "Um novo começo"), ("trilha", "Um bom lugar para descansar"),
+         ("vila", "Retomando a vida parada"), ("riacho", "A suavidade e tranquilidade"), ("misterio", "O inesperado"),
+         ("abismo", "Onde os morcegos cantam"), ("teia", "Armadilha"), ("boss_lobo", "Moinhos de vento")]
 LIFT = 3.0  # o jogo fica abaixo do resto do som; o album sobe 3 dB, mantendo a diferenca entre as faixas
 FADE = 10.0
 
