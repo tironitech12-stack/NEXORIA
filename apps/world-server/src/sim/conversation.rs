@@ -6,7 +6,7 @@ impl Person {
     pub fn talk(&mut self, msg: &str, t: usize) {
         if !self.adult && !self.parents.is_empty() {
             let reply = self.child_reply();
-            self.chat.push_front(format!(
+            self.hear(format!(
                 "{:02}:{:02}  Você  ·  {msg}\n{}  ·  IA local  ·  {reply}",
                 t / 60 % 24,
                 t % 60,
@@ -21,18 +21,12 @@ impl Person {
             .creation_request(msg)
             .or_else(|| self.recognize(msg))
             .unwrap_or_else(|| self.answer(&folded, previous.as_deref(), t));
-        self.chat.push_front(format!(
+        self.hear(format!(
             "{:02}:{:02}  Você  ·  {msg}\n{}  ·  IA local  ·  {reply}",
             t / 60 % 24,
             t % 60,
             self.name
         ));
-        if self.chat.len() > 24
-            && let Some(old) = self.chat.pop_back()
-        {
-            self.life.archive.push_front(old);
-            self.life.archive.truncate(200);
-        }
         self.note(t, "Recebi um conselho.")
     }
 

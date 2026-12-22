@@ -68,6 +68,89 @@ const TREES=["tree0","tree1","tree2","tree3","tree4","tree5"]
 var cam := Vector2(660,780)
 var zoom := 2.35
 var follow := true
+var watched := -1
+var letter := {}
+var headlines := []
+var activity_log := []
+
+func camera_id():
+	return watched if watched>=0 else int(data.id)
+
+func watch_person(who):
+	if who<0 or who>=data.people.size() or not data.people[who][2]:return
+	if watched!=who:activity_log.clear()
+	watched=who
+	if activity_log.is_empty() and who<data.get("folk",[]).size():record_activity(data.tick,data.folk[who].action)
+	follow=true
+	cam=positions.get(who,point(int(data.people[who][0])))
+	zoom=maxf(zoom,1.8)
+
+func record_activity(tick,action):
+	activity_log.push_front("%02d:%02d   %s"%[int(tick)/60%24,int(tick)%60,action])
+	if activity_log.size()>5:activity_log.pop_back()
+
+func within_earshot(packet,who):
+	# Godot decodifica números JSON como float. Os índices da interface são int.
+	for other in packet.get("audible",[]):
+		if int(other)==who:return true
+	return false
+
+func update_valley(packet):
+	var folk=packet.get("folk",[])
+	var old=data.get("folk",[])
+	for i in mini(old.size(),folk.size()):
+		var a=folk[i]
+		var b=old[i]
+		if a.name!=b.name:continue
+		if i==watched and a.action!=b.action:record_activity(packet.tick,a.action)
+		var event=""
+		if b.alive and not a.alive:event="faleceu"
+		elif a.ally!=b.ally:
+			if a.ally!="":event="fez um acordo com "+a.ally
+			elif b.ally!="":event="encerrou o acordo com "+b.ally
+		elif a.get("specialty","")!="" and a.specialty!=b.get("specialty",""):event="se especializou em "+a.specialty
+		elif a.get("sales",0)>b.get("sales",0):event="vendeu tábuas"
+		if event!="":
+			headlines.push_front("D%d · %02d:%02d   %s %s"%[int(packet.tick)/1440+1,int(packet.tick)/60%24,int(packet.tick)%60,a.name,event])
+			if headlines.size()>6:headlines.pop_back()
+	if watched>=0 and (watched>=packet.people.size() or not packet.people[watched][2]):
+		watched=-1
+		follow=true
+	if letter.is_empty():return
+	var who=letter.who
+	if packet.id!=letter.owner or who>=packet.people.size() or not packet.people[who][2] or packet.me==null or packet.me.hp<=0 or packet.people[who][3]!=letter.person:
+		letter={}
+		if is_instance_valid(hud):hud.toast("Mensagem cancelada. Destinatário indisponível.")
+	elif within_earshot(packet,who) and not packet.get("chat_pending",false) and not packet.get("paused",false):
+		send({"op":"Talk","who":who,"text":letter.text})
+		letter={}
+	elif packet.me.get("hail_who")==who:
+		letter.confirmed=true
+	elif (letter.get("confirmed",false) or packet.error!="" or packet.tick>letter.tick+12) and not within_earshot(packet,who):
+		if is_instance_valid(entry) and entry.text=="" and chat_who==who and not direct_chat:entry.text=letter.text
+		letter={}
+		if is_instance_valid(hud):hud.toast("Aproximação interrompida. Mensagem não enviada.")
+
+func draw_watch(offset,z):
+	var id=watched if watched>=0 else inspect_who
+	if id<0 or id>=data.people.size() or not data.people[id][2]:return
+	var feet=offset+positions.get(id,point(int(data.people[id][0])))*z
+	var gold=Color("ffda70")
+	var ink=Color("10282b")
+	var radius=clampf(11*z,12,44)+sin(elapsed*4)*2
+	draw_arc(feet,radius,0,TAU,48,ink,6,true)
+	draw_arc(feet,radius,0,TAU,48,gold,3,true)
+	var tip=feet-Vector2(0,39*z+5)
+	draw_colored_polygon(PackedVector2Array([tip,tip+Vector2(-7,-9),tip+Vector2(7,-9)]),gold)
+	var label=str(data.people[id][3])
+	if id<data.get("folk",[]).size():label+="  ·  "+str(data.folk[id].action)
+	var font=ThemeDB.fallback_font
+	var width=minf(font.get_string_size(label,0,-1,15).x+24,get_viewport_rect().size.x-18)
+	var box=Rect2(tip-Vector2(width/2,38),Vector2(width,28))
+	draw_rect(box,ink)
+	draw_rect(box,gold,false,1)
+	draw_string(font,box.position+Vector2(10,19),label,0,width-20,15,gold)
+
 var screen := "menu"
 var decision_log := true
 var direct_chat := true
@@ -216,6 +299,7 @@ func _process(dt):
 				timer=pace(packet)
 				track(packet)
 				watch_world(packet)
+				update_valley(packet)
 				data=packet
 				Custom.sync(self,packet)
 				if packet.error!="":
@@ -242,7 +326,7 @@ func _process(dt):
 			var p=point(data.people[i][0] if i<data.people.size() else data.animals[i-data.people.size()])
 			positions[i]=positions.get(i,p).lerp(p,minf(1,dt*9))
 		if screen=="world" and follow and data.id!=null:
-			cam=positions[int(data.id)].lerp(cam,exp(-dt*7))
+			cam=positions[camera_id()].lerp(cam,exp(-dt*7))
 		if smoke and elapsed>4 and screen=="world" and (data.me.action=="Testando amarras" or elapsed>17):
 			smoke=false
 			capture()
@@ -337,6 +421,7 @@ func _draw():
 	if inside_view():
 		land.visible=false
 		draw_interior(offset,z)
+		draw_watch(offset,z)
 		return
 	var near=Rect2(-offset/z,get_viewport_rect().size/z).grow(90)
 	land.sync(offset,z,near)
@@ -410,6 +495,7 @@ func _draw():
 					draw_line(q,q+Vector2(side,1),Color(0.75,0.92,1,0.52*(1-ripple)),1)
 	var night=clampf(-sin((data.tick/1440.0+0.08)*TAU)*0.46,0,0.46)
 	draw_rect(get_viewport_rect(),Color(0.035,0.07,0.26,night))
+	draw_watch(offset,z)
 func covers(foot,people):
 	for at in people:
 		if abs(foot.x-at.x)<22 and foot.y>=at.y and foot.y-at.y<67:return true
@@ -481,6 +567,10 @@ func field(x,y,w,hint):
 	return e
 
 func back():
+	watched=-1
+	chat_who=-1
+	letter={}
+	headlines.clear()
 	inspect_pos=-1
 	inspect_who=-1
 	screen="menu"
@@ -554,6 +644,7 @@ func build():
 		refresh()
 
 func observe(direction):
+	watched=-1
 	subject=posmod(subject+direction,12)
 	data.me=data.subjects[subject]
 	data.id=subject
@@ -576,7 +667,17 @@ func talk(s):
 			send({"op":"SelfTalk","text":s})
 		else:
 			var msg={"op":"Talk","text":s}
-			if chat_who>=0:msg.who=chat_who
+			if chat_who>=0:
+				msg.who=chat_who
+				if not letter.is_empty():
+					hud.toast("Aguarde a entrega da mensagem anterior.")
+					return
+				if data.has("audible") and not within_earshot(data,chat_who):
+					letter={"who":chat_who,"text":s,"person":partner_name(),"owner":data.id,"tick":data.tick}
+					send({"op":"Hail","who":chat_who})
+					entry.clear()
+					hud.toast("Mensagem guardada até o encontro.")
+					return
 			send(msg)
 		if is_instance_valid(entry):
 			entry.clear()
@@ -591,8 +692,12 @@ func refresh():
 		"Conversa":
 			var partner=partner_name()
 			var messages=(a.life.get("player_chat",[]) if direct_chat else a.chat).duplicate()
-			if not direct_chat and partner!="":
-				messages=messages.filter(func(line):return str(line).contains(partner))
+			if not direct_chat and chat_who>=0 and a.has("chat_peers"):
+				var peers=a.get("chat_peers",[])
+				var thread=[]
+				for k in mini(messages.size(),peers.size()):
+					if peers[k]!=null and peers[k]==chat_who:thread.append(messages[k])
+				messages=thread
 			if data.get("chat_pending",false) and not messages.is_empty():
 				messages[0]=messages[0].get_slice("\n",0)+"\nAguardando resposta de "+a.model+"…"
 			if demo:
@@ -608,6 +713,8 @@ func refresh():
 					text="Clique em um habitante para conversar."
 			else:
 				text="\n\n".join(messages)
+			if not direct_chat and not letter.is_empty() and letter.who==chat_who:
+				text="Aguardando o encontro · "+str(letter.text)+"\n\n"+text
 		"Memórias":text=Life.memories(a)
 		"Diário":
 			var entries=a.life.get("decisions",[]) if decision_log else a.log
@@ -641,7 +748,7 @@ func refresh():
 			for tool in a.tools:text+="\n\n"+tool+" · fabricação aprendida"
 			text+=Life.knowledge(a)
 		"Relações":
-			text=relations_text(a)
+			text=(("Notícias do vale\n"+"\n".join(headlines)+"\n\n") if not headlines.is_empty() else "")+relations_text(a)
 	if tab!="":hud.sidebar.update_page(text,a)
 	if inspect_pos>=0 or inspect_who>=0:fill_inspect()
 
@@ -672,7 +779,7 @@ func cell_name(p):
 	return ["","l","ll","oo","o"][int(p)/40960]+"%s%d"%[char(97+(int(p)%64)/8),int(p)%40960/512+1]
 
 func relations_text(a):
-	var lines=["Vínculos no vale",""]
+	var lines=["Busque por nome, ação, ofício ou setor. Selecione para acompanhar. Use Voltar para retornar ao seu personagem.","","Vínculos no vale",""]
 	if a.ties.size():
 		lines.append("Encontros e confiança")
 		if a.life.partners.size():lines.append("Parcerias · "+", ".join(a.life.partners))
@@ -750,7 +857,7 @@ func underground(i):
 	return (tile>=14 and tile<=19) or tile>=80
 
 func inside_view():
-	return screen=="world" and follow and data.get("me")!=null and data.get("id")!=null and data.me.hp>0 and underground(int(data.me.pos))
+	return screen=="world" and follow and data.get("me")!=null and data.get("id")!=null and data.me.hp>0 and underground(int(data.people[camera_id()][0]))
 
 var cave_shade:GradientTexture2D
 
@@ -758,8 +865,8 @@ func draw_interior(offset,z):
 	draw_set_transform(Vector2.ZERO)
 	draw_rect(get_viewport_rect(),Color("060911"))
 	draw_set_transform(offset,0,Vector2(z,z))
-	var here=int(data.me.pos)
-	var center=positions.get(int(data.id),point(here))
+	var here=int(data.people[camera_id()][0])
+	var center=positions.get(camera_id(),point(here))
 	var things=[]
 	for row in range(maxi(0,here/64-9),mini(640,here/64+10)):
 		for col in range(maxi(0,here%64-9),mini(64,here%64+10)):
@@ -885,6 +992,8 @@ func map_view():
 	zoom=0.39
 
 func recenter():
+	watched=-1
+	if inspect_who>=0:close_inspect()
 	if data.get("me")!=null and underground(int(data.me.pos)):
 		cam=positions.get(int(data.id),point(int(data.me.pos)))
 	follow=true
@@ -984,6 +1093,9 @@ func person_brief(person):
 	var mind=str(person.get("mind","")).strip_edges()
 	var why=str(person.get("cause","")).strip_edges()
 	var lines=["Fazendo · "+(doing if doing!="" else "observando o vale")]
+	if person.get("role")!=null:lines.append("Minha parte · "+str(person.role))
+	if person.get("specialty","")!="":lines.append("Ofício · "+person.specialty)
+	if person.get("cell","")!="":lines.append("Setor · "+str(person.cell))
 	lines.append("Objetivo · "+(goal if goal!="" else "ainda escolhendo o próximo passo"))
 	if why!="":
 		lines.append("Por quê · "+why)
@@ -1016,7 +1128,10 @@ func fill_inspect():
 			close_inspect()
 			return
 		inspect_title.text=str(person.get("name","Habitante"))
-		inspect_body.text=person_brief(person)
+		var brief=person_brief(person)
+		if watched==inspect_who and not activity_log.is_empty():
+			brief+="\n\nAtividades recentes\n"+"\n".join(activity_log)
+		if inspect_body.text!=brief:inspect_body.text=brief
 		return
 	if inspect_pos<0:return
 	for c in data.get("creations",[]):
@@ -1068,6 +1183,7 @@ func draw_names(offset,z):
 		if not Rect2(-offset/z,get_viewport_rect().size/z).grow(40).has_point(p):continue
 		var feet=offset+p*z
 		person_hits.append([i,feet])
+		if i==(watched if watched>=0 else inspect_who):continue
 		var name=str(data.people[i][3])
 		var width=font.get_string_size(name,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
 		var at=feet+Vector2(-width/2.0,-36.0*z-4.0)
@@ -1115,6 +1231,7 @@ func step_dir(dx,dy):
 	var pos=int(data.me.pos)
 	var x=clampi(tile_x(pos)+dx,-128,191)
 	var y=clampi(pos%STRIP_SIZE/64+dy,0,639)
+	watched=-1
 	walk_to(tile_id(x,y))
 	follow=true
 
@@ -1130,9 +1247,8 @@ func click_candidates(screen):
 
 func show_person(who):
 	var person=data.people[who]
-	if person[2]:
-		follow=false
-		cam=positions.get(who,point(int(person[0])))
+	if person[2]:watch_person(who)
+	else:watched=-1
 	inspect_who=who
 	inspect_pos=-1
 	tab=""
@@ -1152,6 +1268,7 @@ func inspect_click(screen):
 			break
 	if who>=0:
 		inspect_lock_until=Time.get_ticks_msec()+900
+		watched=-1
 		inspect_who=who
 		inspect_pos=-1
 		if data.get("id")==null or who!=int(data.id):
@@ -1163,6 +1280,7 @@ func inspect_click(screen):
 	var hit=pick_building(world)
 	if hit==null:
 		if inspect_pos>=0 or inspect_who>=0:close_inspect()
+		watched=-1
 		walk_to(tile_at(world))
 		follow=true
 		return

@@ -184,7 +184,10 @@ impl Life {
         *n = n.saturating_add(1);
         self.joy = (self.joy + 9).min(100);
         self.confidence = (self.confidence + 3).min(100);
-        if *n >= 4 && field != "Coleta" {
+        let experience = *n;
+        if experience >= 4 && field != "Coleta"
+            && experience > self.skills.get(&self.specialty).copied().unwrap_or(0)
+        {
             self.specialty = field.into()
         }
     }

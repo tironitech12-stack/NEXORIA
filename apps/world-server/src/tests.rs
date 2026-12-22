@@ -482,6 +482,13 @@ fn talk_goes_to_chosen_person() {
             .all(|line| !line.contains("Como vai?"))
     );
     assert_eq!(w.people[me].hail, w.people[chosen].name);
+    assert_eq!(w.people[me].chat_peers[0], Some(chosen));
+    assert_eq!(w.people[chosen].chat_peers[0], Some(me));
+    let packet: serde_json::Value = serde_json::from_str(&talked).unwrap();
+    assert!(packet["audible"].as_array().unwrap().contains(&serde_json::json!(chosen)));
+    let peers = w.people[me].chat_peers.clone();
+    w.player_advice(me, "Oi");
+    assert_eq!(w.people[me].chat_peers, peers);
 }
 #[test]
 fn opposite_partners_raise_a_child() {

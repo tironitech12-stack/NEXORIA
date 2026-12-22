@@ -362,6 +362,7 @@ func toast(message):
 
 func _process(_delta):
 	if not visible or game.screen!="world" or game.data.get("me")==null:return
+	cameras[2].text="Voltar" if game.watched>=0 else "Seguir"
 	var connected=game.ready_ws and not game.data.get("paused",false) and game.status.text==""
 	dot.color=Color("a2d94e" if connected else "ef5349")
 	dot.tooltip_text="Conectado" if connected else (game.status.text if game.status.text!="" else "Sem conexão ou simulação pausada")

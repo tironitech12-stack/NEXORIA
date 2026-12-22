@@ -131,6 +131,13 @@ impl Land {
             .collect();
         turns.sort_unstable();
         let start = *cursor;
+        // Anchor each call to the next free resident, even when other models have pending replies.
+        let anchor = (0..n).map(|k| (start + k) % n).find(|&i| {
+            let a = &self.people[i];
+            free(a, self.tick) && a.life.dialogue.as_ref().is_none_or(|d| d.listener == i)
+        });
+        let Some(anchor) = anchor else { return group };
+        let model = &self.people[anchor].model;
         for (priority, i) in turns
             .into_iter()
             .take(5)
@@ -140,12 +147,17 @@ impl Land {
             if !priority {
                 *cursor = (i + 1) % n;
             }
-            if self.people[i].life.dialogue.is_some() && !priority {
+            if self.people[i].life.dialogue.is_some() && !priority && i != anchor {
                 continue;
             }
-            if !free(&self.people[i], self.tick)
-                || (self.people[i].player && !self.people[i].model.is_empty())
-            {
+            if !free(&self.people[i], self.tick) || group.iter().any(|row: &Value| row["id"] == i) {
+                continue;
+            }
+            if &self.people[i].model != model {
+                if !priority {
+                    *cursor = i;
+                    break;
+                }
                 continue;
             }
             let near = {
@@ -270,8 +282,17 @@ impl Land {
                 format!("Dia {} em {}: {}", t / 1440 + 1, atlas::pos_name(*p), clip(event, 140))
             }).collect::<Vec<_>>(),
             "memorias": a.log.iter().take(32).map(|s| clip(s, 180)).collect::<Vec<_>>(),
-            "lembrancas": a.log.iter().take(32).map(|s| clip(s, 180)).collect::<Vec<_>>(),
-            "arquivo": a.life.archive.iter().take(16).map(|s| clip(s, 180)).collect::<Vec<_>>(),
+            "arquivo": ({
+                let mut past = a.life.archive.iter().take(100).collect::<Vec<_>>();
+                past.sort_by_cached_key(|line| {
+                    let lower = line.to_lowercase();
+                    let emotional = ["trai", "perdi", "ajud", "promet", "medo", "morreu"].iter().any(|w| lower.contains(w));
+                    let relevant = a.life.pact.as_ref().is_some_and(|p| line.contains(&p.with))
+                        || a.life.partners.iter().any(|name| line.contains(name));
+                    std::cmp::Reverse(2 * relevant as u8 + emotional as u8)
+                });
+                past.into_iter().take(8).map(|s| clip(s, 160)).collect::<Vec<_>>()
+            }),
             "decisoes": a.life.decisions.iter().take(24).map(|s| clip(s, 180)).collect::<Vec<_>>(),
             "ultima_decisao": a.life.decisions.front(),
             "conversas": a.chat.iter().take(12).map(|s| clip(s, 220)).collect::<Vec<_>>(),
@@ -515,7 +536,12 @@ mod tests {
             .life
             .archive
             .push_front("Bia pediu ajuda para o abrigo.".into());
+        for i in 0..12 {
+            w.people[0].life.archive.push_front(format!("Dia {i} no vale"));
+        }
         let ctx = w.mind_context(0);
+        assert!(ctx.get("lembrancas").is_none());
+        assert_eq!(ctx["arquivo"].as_array().unwrap().len(), 8);
         assert_eq!(ctx["parcerias"][0], "Bia");
         assert_eq!(ctx["plano_curto"], "Pescar para guardar comida");
         assert_eq!(ctx["plano_longo"], "Ter reserva para o inverno");

@@ -702,7 +702,7 @@ pub fn contact(a: &mut Person, b: &mut Person, t: usize) {
         b.note(t, &format!("Recebi fruta de {}.", a.name))
     }
 }
-pub fn greet(a: &mut Person, b: &mut Person, t: usize) {
+pub fn greet(a: &mut Person, b: &mut Person, t: usize, i: usize, j: usize) {
     if (a.player && !a.manual.is_empty()) || (b.player && !b.manual.is_empty()) {
         return;
     }
@@ -744,8 +744,8 @@ pub fn greet(a: &mut Person, b: &mut Person, t: usize) {
         "{stamp}  {}  ·  {open_a}\n{}  ·  {open_b}\n{}  ·  {need_a}\n{}  ·  {need_b}",
         a.name, b.name, a.name, b.name
     );
-    a.hear(talk.clone());
-    b.hear(talk);
+    a.hear_from(Some(j), talk.clone());
+    b.hear_from(Some(i), talk);
     a.note(
         t,
         &format!("Conversei com {}. Eu: {open_a} {need_a}", b.name),
@@ -919,16 +919,19 @@ fn propose(a: &Person, b: &Person) -> Plan {
         };
     }
     if lean_a == "construir" || lean_b == "construir" {
-        let name = catalog::choose(if lean_a == "construir" { a } else { b }, 1);
+        let builder_a = lean_a == "construir" && (lean_b != "construir"
+            || a.life.skills.get("Construção").copied().unwrap_or(0)
+                >= b.life.skills.get("Construção").copied().unwrap_or(0));
+        let name = catalog::choose(if builder_a { a } else { b }, 1);
         if let Some(name) = name {
             return Plan {
                 task: format!("construir {name} juntos"),
-                goal_a: if lean_a == "construir" {
+                goal_a: if builder_a {
                     "construir"
                 } else {
                     "madeira"
                 },
-                goal_b: if lean_b == "construir" {
+                goal_b: if !builder_a {
                     "construir"
                 } else {
                     "madeira"
@@ -993,6 +996,11 @@ fn work_name(person: &Person) -> Option<String> {
         .or_else(|| person.business.idea.as_ref().map(|idea| idea.name.clone()))
 }
 fn accepts(person: &Person, other: &Person, plan: &Plan) -> bool {
+    if person.life.betrayed.as_ref() == Some(&other.name)
+        && person.trust.get(&other.name).copied().unwrap_or(0) < 6
+    {
+        return false;
+    }
     if let Some(pact) = &person.life.pact
         && pact.with != other.name
         && pact.until > 0
@@ -1056,6 +1064,27 @@ fn share_if_hungry(a: &mut Person, b: &mut Person, t: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rebuilding_trust_after_betrayal() {
+        let mut a = Person::default();
+        let b = Person { name: "Bia".into(), ..Default::default() };
+        a.life.betrayed = Some(b.name.clone());
+        let plan = propose(&a, &b);
+        assert!(!accepts(&a, &b, &plan));
+        a.trust.insert(b.name.clone(), 6);
+        assert!(accepts(&a, &b, &plan));
+    }
+
+    #[test]
+    fn specialty_follows_strongest_skill() {
+        let mut a = Person::default();
+        for _ in 0..5 { a.life.practice("Pescando", true); }
+        for _ in 0..4 { a.life.practice("Extraindo minério", true); }
+        assert_eq!(a.life.specialty, "Pesca");
+        for _ in 0..2 { a.life.practice("Extraindo minério", true); }
+        assert_eq!(a.life.specialty, "Mineração");
+    }
+
     #[test]
     fn local_learning() {
         let mut a = Person {

@@ -14,6 +14,8 @@ var footer
 var feet=[]
 var search
 var found
+var roster=false
+var last_hits=[]
 var top=54
 
 func setup(c):
@@ -37,13 +39,19 @@ func setup(c):
 	footer=99 if chat else (54 if person or journal else 10)
 	if tab=="Relações":
 		top=94
-		search=T.put(self,LineEdit.new(),8,52,248,38)
-		search.placeholder_text="Pesquisar personagem… (F)"
+		search=T.put(self,LineEdit.new(),8,52,181,38)
+		var all_people=T.button(self,"Todos",192,52,64,38,func():
+			roster=not roster
+			search.clear()
+			look_for(""))
+		all_people.add_theme_font_size_override("font_size",14)
+		all_people.tooltip_text="Mostrar ou ocultar a lista de habitantes"
+		search.placeholder_text="Buscar no vale (F)"
 		search.max_length=40
 		search.clear_button_enabled=true
 		search.text_changed.connect(look_for)
 		search.text_submitted.connect(func(_t):
-			if found.get_child_count()>0 and found.get_child(0) is Button:found.get_child(0).pressed.emit())
+			if found.visible and found.get_child_count()>0 and found.get_child(0) is Button:found.get_child(0).pressed.emit())
 	sheet=T.put(self,Panel.new(),8,top,248,100)
 	sheet.add_theme_stylebox_override("panel",T.frame(T.PAPER,"c59760"))
 	if journal:sheet.draw.connect(lines)
@@ -77,9 +85,11 @@ func setup(c):
 	if inspect:
 		c.inspect_title=heading
 		c.inspect_body=body
-		if c.inspect_who>=0 and c.data.get("id")!=null and c.inspect_who!=int(c.data.id) and not c.demo:
+		if c.inspect_who>=0 and c.data.people[c.inspect_who][2]:
+			var can_talk=c.data.get("id")!=null and c.inspect_who!=int(c.data.id) and not c.demo
 			footer=54
-			foot(T.button(self,"Conversar",10,0,244,38,c.hail.bind(c.inspect_who)),46)
+			foot(T.button(self,"Acompanhar",10,0,126 if can_talk else 244,38,c.watch_person.bind(c.inspect_who)),46)
+			if can_talk:foot(T.button(self,"Conversar",140,0,114,38,c.hail.bind(c.inspect_who)),46)
 	if journal:
 		var labels=["Recentes","Anteriores","Memórias" if tab=="Diário" else "Diário"]
 		for i in 3:
@@ -124,38 +134,49 @@ static func plain(text):
 	return s
 
 func look_for(text):
-	for old in found.get_children():
-		found.remove_child(old)
-		old.queue_free()
 	var wanted=plain(text)
-	found.visible=wanted!=""
-	body.visible=wanted==""
-	scroll.scroll_vertical=0
-	if wanted=="":return
+	if wanted!="":roster=false
+	found.visible=wanted!="" or roster
+	body.visible=not found.visible
+	if not found.visible:
+		last_hits=[]
+		scroll.scroll_vertical=0
+		return
 	var people=game.data.get("people",[])
 	var folk=game.data.get("folk",[])
 	var hits=[]
 	for i in people.size():
 		var name=plain(people[i][3])
+		if roster and not people[i][2]:continue
 		if wanted in name:hits.append([0 if name.begins_with(wanted) else 1,name,i])
+		elif i<folk.size() and people[i][2] and wanted in plain("%s setor %s %s"%[folk[i].action,folk[i].cell,folk[i].get("specialty","")]):hits.append([2,name,i])
 	hits.sort()
+	if last_hits==[wanted,hits]:return
+	var reset=last_hits.is_empty() or last_hits[0]!=wanted
+	last_hits=[wanted,hits]
+	if reset:scroll.scroll_vertical=0
+	for old in found.get_children():
+		found.remove_child(old)
+		old.queue_free()
 	for hit in hits:
 		var i=hit[2]
 		var alive=bool(people[i][2])
 		var place="Falecido"
 		if alive:place="Setor "+str(folk[i].get("cell","?")) if i<folk.size() else "No vale"
 		var b=Button.new()
-		b.text="%s\n%s"%[people[i][3],place]
+		b.text="%s · %s"%[people[i][3],place]
+		if alive and i<folk.size():b.text+="\n"+str(folk[i].action)
+		b.set_meta("person",i)
 		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
 		b.clip_text=true
 		b.icon=game.Custom.avatar(game,people[i][1],people[i][4],int(people[i][5]) if people[i].size()>5 else 0)
 		b.custom_minimum_size=Vector2(216,52)
-		b.tooltip_text="Mostrar no mapa" if alive else "Ver quem foi"
+		b.tooltip_text="Acompanhar no mapa" if alive else "Ver quem foi"
 		b.pressed.connect(game.show_person.bind(i))
 		found.add_child(b)
 	if hits.is_empty():
 		var none=Label.new()
-		none.text="Ninguém com esse nome."
+		none.text="Nenhum resultado."
 		none.add_theme_color_override("font_color",Color(T.WOOD))
 		found.add_child(none)
 
@@ -191,6 +212,14 @@ func _draw():
 				draw_rect(Rect2(x,y,2,5),Color(T.GOLD))
 
 func update_page(text,a):
+	if is_instance_valid(search) and found.visible:
+		look_for(search.text)
+		for item in found.get_children():
+			if not item.has_meta("person"):continue
+			var i=item.get_meta("person")
+			if i>=game.data.get("folk",[]).size():continue
+			var p=game.data.folk[i]
+			item.text=("%s · Setor %s\n%s"%[p.name,p.cell,p.action]) if p.alive else str(p.name)+" · Falecido"
 	if tab=="Conversa":
 		signature.text="IA local" if a.model=="" else a.model
 		signature.tooltip_text=game.data.get("ai_status","IA local")

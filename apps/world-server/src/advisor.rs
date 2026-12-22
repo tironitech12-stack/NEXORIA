@@ -65,7 +65,7 @@ impl Collective {
                     self.pending = None;
                     let n = w.enact(&task, &result);
                     self.status = if n > 0 {
-                        format!("{} · {n} decisões no último grupo", self.model)
+                        format!("{} · {n} decisões no último grupo", task["model"].as_str().unwrap_or(&self.model))
                     } else {
                         format!("IA local · HTTP {} · 0 decisões", result["http"])
                     };
@@ -93,10 +93,11 @@ impl Collective {
         if group.is_empty() {
             return false;
         }
-        if !matches!(db.execute("INSERT INTO world_round VALUES(1,unixepoch(),?1) ON CONFLICT(id) DO UPDATE SET sent=excluded.sent,cursor=excluded.cursor WHERE excluded.sent>=world_round.sent+15",[cursor]),Ok(1)){return false}
+        if !matches!(db.execute("INSERT INTO world_round VALUES(1,unixepoch(),?1) ON CONFLICT(id) DO UPDATE SET sent=excluded.sent,cursor=excluded.cursor WHERE excluded.sent>=world_round.sent+60",[cursor]),Ok(1)){return false}
         self.cursor = cursor;
-        self.next = Instant::now() + Duration::from_secs(15);
-        let task = json!({"model":self.model,"vale":w.vale_context(),"grupo":group});
+        self.next = Instant::now() + Duration::from_secs(60);
+        let model = &w.people[group[0]["id"].as_u64().unwrap() as usize].model;
+        let task = json!({"model":model,"vale":w.vale_context(),"grupo":group});
         let (tx, rx) = mpsc::sync_channel(1);
         self.pending = Some(rx);
         self.status = format!("{} · consultando o grupo", self.model);
@@ -632,7 +633,7 @@ impl Advisor {
                         && p.walk.is_none()
                         && p.hail_who.is_none()))
         };
-        let owner_due = w.people[owner].player
+        let owner_due = !hosted_world && w.people[owner].player
             && autonomous(owner)
             && self.next_owner.is_none_or(|time| Instant::now() >= time)
             && w.people[owner].life.pact.is_none()
