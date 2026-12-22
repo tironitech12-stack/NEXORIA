@@ -1,5 +1,6 @@
 extends Panel
 const T=preload("res://theme.gd")
+const Touch=preload("res://touch.gd")
 const TABS=["Conversa","Diário","Pessoa","Ciência","Relações","Menu"]
 const KEYS=[KEY_C,KEY_D,KEY_P,KEY_S,KEY_R,KEY_ESCAPE]
 var choices=[]
@@ -15,6 +16,7 @@ func setup(game):
 		var pic=T.picture(b,T.icon(i),0,0,26,26)
 		var hint=T.label(b,key,0,2,30,18,T.GOLD,14)
 		hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+		hint.visible=not Touch.on() # sem teclado físico, a letra do atalho só atrapalha
 		var caption=T.label(b,title,0,0,90,20,T.CREAM,15)
 		caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		choices.append(b)

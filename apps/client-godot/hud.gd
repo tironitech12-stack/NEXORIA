@@ -1,5 +1,6 @@
 extends Control
 const T=preload("res://theme.gd")
+const Touch=preload("res://touch.gd")
 const Dock=preload("res://dock.gd")
 const Inventory=preload("res://inventory.gd")
 const Fold=preload("res://panels/fold.gd")
@@ -165,11 +166,16 @@ func adjust_zoom(factor):
 func layout(animate=false):
 	# O viewport é esticado: escala o HUD para que 1 px do layout nunca seja menor que
 	# 1 px real da janela (em 900x420 o viewport vira 1543x720 e o texto sumiria).
-	var viewport_size=get_viewport_rect().size
+	# No celular o HUD fica dentro da área segura (recorte da câmera e barras).
+	var area=Touch.safe(self)
+	var viewport_size=area.size
+	position=area.position
 	var real=get_viewport().get_final_transform().get_scale().x
-	if OS.has_feature("web") or OS.has_feature("mobile"):real/=maxf(1,DisplayServer.screen_get_scale())
+	if Touch.on():real/=Touch.density()
+	elif OS.has_feature("web"):real/=maxf(1,DisplayServer.screen_get_scale())
 	var factor=maxf(clampf(viewport_size.x/1280.0,1.0,1.2),1.0/maxf(real,.01))
-	factor=minf(factor,minf(viewport_size.x/860.0,viewport_size.y/400.0))
+	var least=Vector2(750,370) if Touch.on() else Vector2(860,400)
+	factor=minf(factor,minf(viewport_size.x/least.x,viewport_size.y/least.y))
 	scale=Vector2.ONE*factor
 	size=viewport_size/factor
 	# Letras desenhadas no tamanho real da tela, senão ficam borradas ao ampliar.
@@ -374,7 +380,7 @@ func _process(_delta):
 		var p=game.positions.get(int(game.data.id),game.point(a.pos))
 		if a.wait>0 and (a.action=="Extraindo minério" or (a.action=="Coletando" and int(game.data.tiles[int(a.pos)]) in [3,4,17])):
 			p=game.point(int(a.pos))+Vector2(-23,0)
-		balloon.position=(size/2+(p-game.cam)*game.zoom/scale.x-Vector2(127,30*game.zoom/scale.x+96)).round()
+		balloon.position=((get_viewport_rect().size/2-position)/scale.x+(p-game.cam)*game.zoom/scale.x-Vector2(127,30*game.zoom/scale.x+96)).round()
 		balloon.modulate.a=1 if reduced else clampf((deadline-game.elapsed)/.16,0,1)
 
 func shortcut(event):
