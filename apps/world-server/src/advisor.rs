@@ -65,7 +65,7 @@ impl Collective {
                     self.pending = None;
                     let n = w.enact(&task, &result);
                     self.status = if n > 0 {
-                        format!("{} · {n} decisões no último grupo", self.model)
+                        format!("{} · {n} decisões no último grupo", task["model"].as_str().unwrap_or(&self.model))
                     } else {
                         format!("IA local · HTTP {} · 0 decisões", result["http"])
                     };
@@ -93,10 +93,11 @@ impl Collective {
         if group.is_empty() {
             return false;
         }
-        if !matches!(db.execute("INSERT INTO world_round VALUES(1,unixepoch(),?1) ON CONFLICT(id) DO UPDATE SET sent=excluded.sent,cursor=excluded.cursor WHERE excluded.sent>=world_round.sent+15",[cursor]),Ok(1)){return false}
+        if !matches!(db.execute("INSERT INTO world_round VALUES(1,unixepoch(),?1) ON CONFLICT(id) DO UPDATE SET sent=excluded.sent,cursor=excluded.cursor WHERE excluded.sent>=world_round.sent+60",[cursor]),Ok(1)){return false}
         self.cursor = cursor;
-        self.next = Instant::now() + Duration::from_secs(15);
-        let task = json!({"model":self.model,"grupo":group});
+        self.next = Instant::now() + Duration::from_secs(60);
+        let model = &w.people[group[0]["id"].as_u64().unwrap() as usize].model;
+        let task = json!({"model":model,"vale":w.vale_context(),"grupo":group});
         let (tx, rx) = mpsc::sync_channel(1);
         self.pending = Some(rx);
         self.status = format!("{} · consultando o grupo", self.model);
@@ -253,12 +254,12 @@ impl Advisor {
         {
             return;
         }
-        let mut task = json!({"actor":i,"interlocutor":user.name,"projeto_livre":a.business.idea,"criações":a.business.creations.iter().rev().take(6).collect::<Vec<_>>(),"pomar_em_crescimento":a.life.garden.is_some(),"ferido":a.life.wound>0,"clientes_presentes":a.customer,"chat":text,"model":user.model,"personalidade":a.prompt,"nome":a.name,"setor":atlas_name(a.pos),"atividade":a.action,"motivo":a.life.cause,"saúde":a.hp,"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"saldo":a.coins,"preço":a.business.price,"frutas":a.bag[0],"madeira":a.bag[1],"fibras":a.bag[2],"pedras":a.stone,"descobertas":a.journal.learned,"itens":a.goods,"faca":a.knife,"machado":a.axe,"ferramentas":a.tools,"cabana":a.home.is_some(),"assoalho":a.floor,"eu":w.stance(i),"outros":w.company(i),"memórias":a.log.iter().take(8).collect::<Vec<_>>(),"lembranças":a.recall(text,1),"histórico":a.chat.iter().skip(1).take(5).collect::<Vec<_>>()});
+        let mut task = json!({"actor":i,"interlocutor":user.name,"projeto_livre":a.business.idea,"criações":a.business.creations.iter().rev().take(6).collect::<Vec<_>>(),"pomar_em_crescimento":a.life.garden.is_some(),"ferido":a.life.wound>0,"clientes_presentes":a.customer,"chat":text,"model":user.model,"personalidade":a.prompt,"nome":a.name,"setor":atlas_name(a.pos),"atividade":a.action,"motivo":a.life.cause,"saúde":a.hp,"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"saldo":a.coins,"preço":a.business.price,"frutas":a.bag[0],"madeira":a.bag[1],"fibras":a.bag[2],"pedras":a.stone,"descobertas":a.journal.learned,"itens":a.goods,"faca":a.knife,"machado":a.axe,"ferramentas":a.tools,"cabana":a.home.is_some(),"assoalho":a.floor,"eu":w.stance(i),"outros":w.company(i),"memórias":a.log.iter().take(32).collect::<Vec<_>>(),"lembranças":a.recall(text,1),"histórico":a.chat.iter().skip(1).take(8).collect::<Vec<_>>(),"contexto":w.mind_context(i),"vale":w.vale_context()});
         if direct {
             task["jogador"] = json!(true);
             task["nome_jogador"] = json!(a.life.player_name);
             task["interlocutor"] = json!("jogador");
-            task["histórico"] = json!(history.iter().skip(1).take(5).collect::<Vec<_>>());
+            task["histórico"] = json!(history.iter().skip(1).take(12).collect::<Vec<_>>());
             task["sentimento"] = json!(a.life.feeling());
             task["modo_manual"] = json!(a.manual);
             task["parado_pelo_jogador"] = json!(a.life.explicit_stop);
@@ -266,9 +267,25 @@ impl Advisor {
             task["dor"] = json!(a.life.pain);
             task["sono"] = json!(a.life.sleep);
             task["doente"] = json!(a.sick);
-            for key in ["memórias", "lembranças", "outros", "eu"] {
-                task.as_object_mut().unwrap().remove(key);
+            task["eu"] = w.stance(i);
+            task["outros"] = json!(w.company(i));
+            task["memórias"] = json!(a.log.iter().take(32).collect::<Vec<_>>());
+            task["lembranças"] = a.recall(text, 1);
+            let mut contexto = w.mind_context(i);
+            if let Some(obj) = contexto.as_object_mut() {
+                obj.insert(
+                    "conversas".into(),
+                    json!(
+                        a.life
+                            .player_chat
+                            .iter()
+                            .take(12)
+                            .map(|s| s.chars().take(220).collect::<String>())
+                            .collect::<Vec<_>>()
+                    ),
+                );
             }
+            task["contexto"] = contexto;
         }
         if self.tx.try_send(task).is_ok() {
             self.chat_pending = Some((entry.clone(), a.born));
@@ -616,7 +633,7 @@ impl Advisor {
                         && p.walk.is_none()
                         && p.hail_who.is_none()))
         };
-        let owner_due = w.people[owner].player
+        let owner_due = !hosted_world && w.people[owner].player
             && autonomous(owner)
             && self.next_owner.is_none_or(|time| Instant::now() >= time)
             && w.people[owner].life.pact.is_none()
@@ -655,6 +672,8 @@ impl Advisor {
                     "personalidade": a.prompt,
                     "plano_local": plan,
                     "eu": w.stance(i),
+                    "contexto": w.mind_context(i),
+                    "vale": w.vale_context(),
                     "ele": {
                         "nome": b.name,
                         "personalidade": b.prompt,
@@ -662,7 +681,10 @@ impl Advisor {
                         "abrigo": b.home.is_some(),
                         "madeira": b.bag[1],
                         "fome": b.hunger,
-                        "sede": b.thirst
+                        "sede": b.thirst,
+                        "parcerias": b.life.partners,
+                        "plano_curto": b.life.short_plan,
+                        "ambicao": b.life.ambition
                     },
                     "outros": w.company(i),
                     "lembranças": a.recall(&plan, 0)
@@ -716,7 +738,9 @@ impl Advisor {
                             .map(|(_, msg)| msg)
                     })
                     .collect();
-                let task = json!({"conselhos_do_jogador":advice,"actor":actor,"born":a.born,"until":a.until,"focus":a.focus,"projeto_livre":a.business.idea,"criações":a.business.creations.iter().rev().take(6).collect::<Vec<_>>(),"model":user.model,"personalidade":a.prompt,"nome":a.name,"setor":atlas_name(a.pos),"pomar_em_crescimento":a.life.garden.is_some(),"machado":a.axe,"ferido":a.life.wound>0,"dia":w.tick/1440+1,"hora":w.tick%1440/60,"saúde":a.hp,"atividade":a.action,"lembranças":a.recall(&a.action,0),"última_prioridade":a.focus,"memórias":a.log.iter().take(8).collect::<Vec<_>>(),"abrigo":a.home.is_some(),"fornalha":a.furnace.is_some(),"combustível":a.furnace_fuel,"obras":a.business.sites.len(),"pedras":a.stone,"frutas":a.bag[0],"clientes_presentes":a.customer,"perfil":a.profile,"curiosidade":a.traits[3],"cautela":a.traits[4],"estoque":a.traits[5],"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"madeira":a.bag[1],"descobertas":a.journal.learned,"itens":a.goods,"ferramentas":a.tools,"eu":w.stance(actor),"outros":w.company(actor)});
+                let mut task = json!({"conselhos_do_jogador":advice,"actor":actor,"born":a.born,"until":a.until,"focus":a.focus,"projeto_livre":a.business.idea,"criações":a.business.creations.iter().rev().take(6).collect::<Vec<_>>(),"model":user.model,"personalidade":a.prompt,"nome":a.name,"setor":atlas_name(a.pos),"pomar_em_crescimento":a.life.garden.is_some(),"machado":a.axe,"ferido":a.life.wound>0,"dia":w.tick/1440+1,"hora":w.tick%1440/60,"saúde":a.hp,"atividade":a.action,"lembranças":a.recall(&a.action,0),"última_prioridade":a.focus,"memórias":a.log.iter().take(32).collect::<Vec<_>>(),"abrigo":a.home.is_some(),"fornalha":a.furnace.is_some(),"combustível":a.furnace_fuel,"obras":a.business.sites.len(),"pedras":a.stone,"frutas":a.bag[0],"clientes_presentes":a.customer,"perfil":a.profile,"curiosidade":a.traits[3],"cautela":a.traits[4],"estoque":a.traits[5],"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"madeira":a.bag[1],"descobertas":a.journal.learned,"itens":a.goods,"ferramentas":a.tools,"eu":w.stance(actor),"outros":w.company(actor)});
+                task["contexto"] = w.mind_context(actor);
+                task["vale"] = w.vale_context();
                 if self.tx.try_send(task).is_ok() {
                     if owner_due {
                         self.next_owner = Some(Instant::now() + Duration::from_secs(60));

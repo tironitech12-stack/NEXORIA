@@ -6,6 +6,20 @@ mod tests {
     use super::*;
     use serde_json::json;
     #[test]
+    fn automatic_players_share_rounds_without_mixing_models() {
+        let mut w = Land::new(518, false);
+        for (name, model) in [("Iara", "a"), ("Ana", "b"), ("Bento", "a")] {
+            w.add(name, 0, 0);
+            w.people.last_mut().unwrap().model = model.into();
+        }
+        w.people[1].player = true;
+        let mut cursor = 0;
+        assert_eq!(w.round(&mut cursor).len(), 1);
+        assert_eq!(w.round(&mut cursor)[0]["id"], 1);
+        w.people[1].manual = "parar".into();
+        assert!(w.round(&mut cursor).iter().all(|v| v["id"] != 1));
+    }
+    #[test]
     fn population_and_turns() {
         let mut w = Land::new(518, false);
         w.settle_fifty();
@@ -182,7 +196,7 @@ impl Land {
         }
         let msg = format!("{} · {}", self.people[i].name, line);
         for x in [i, j] {
-            self.people[x].hear(msg.clone());
+            self.people[x].hear_from(Some(if x == i { j } else { i }), msg.clone());
             self.people[x].life.last_line = msg.clone();
             self.people[x].life.dialogue = None;
         }

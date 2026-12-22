@@ -314,6 +314,7 @@ pub struct Enterprise {
     pub sales: u32,
     pub purchases: u32,
     pub offers: u8,
+    pub demand: u8,
     pub ledger: VecDeque<String>,
     pub plot: Option<usize>,
     pub order: Option<usize>,

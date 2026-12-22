@@ -56,6 +56,8 @@ pub struct Person {
     pub action: String,
     pub log: VecDeque<String>,
     pub chat: VecDeque<String>,
+    #[serde(default)]
+    pub chat_peers: VecDeque<Option<usize>>,
     pub ties: BTreeMap<String, u32>,
     pub born: usize,
     pub sick: bool,
@@ -390,9 +392,10 @@ impl Land {
                 a.energy = (a.energy - 1).max(0);
             }
             let pos = a.pos;
-            for b in before
+            for (j, b) in before
                 .iter_mut()
-                .filter(|b| b.hp > 0 && dialogue::audible(&self.tiles, pos, b.pos))
+                .enumerate()
+                .filter(|(_, b)| b.hp > 0 && dialogue::audible(&self.tiles, pos, b.pos))
             {
                 if !a.ties.contains_key(&b.name) {
                     a.note(t, &format!("Conheci {}.", b.name));
@@ -409,7 +412,7 @@ impl Land {
                     && b.life.dialogue.is_none()
                     && std::env::var_os("NEXORIA_WORLD_MODEL").is_none()
                 {
-                    cognition::greet(a, b, t);
+                    cognition::greet(a, b, t, i, j);
                 }
                 if t.is_multiple_of(3) {
                     trade(a, b, t);
@@ -624,6 +627,9 @@ impl Land {
                     "cell": atlas::pos_name(a.pos),
                     "alive": a.hp > 0,
                     "action": a.action,
+                    "specialty": a.life.specialty,
+                    "role": a.life.pact.as_ref().map(|p| &p.goal),
+                    "sales": a.business.sales,
                     "focus": a.focus,
                     "cause": a.life.cause,
                     "ambition": a.life.ambition,
@@ -684,11 +690,13 @@ impl Land {
         std::mem::swap(&mut a.chat, &mut a.life.player_chat);
         std::mem::swap(&mut a.life.visitor_name, &mut a.life.player_name);
         let archive = std::mem::take(&mut a.life.archive);
+        let peers = std::mem::take(&mut a.chat_peers);
         self.converse(i, text);
         self.advise_seek(i, text);
         self.advise_dismantle(i, text);
         let a = &mut self.people[i];
         a.life.archive = archive;
+        a.chat_peers = peers;
         std::mem::swap(&mut a.life.visitor_name, &mut a.life.player_name);
         std::mem::swap(&mut a.chat, &mut a.life.player_chat);
         a.life.player_chat.truncate(24);
@@ -723,8 +731,8 @@ impl Land {
         let name = self.people[i].name.clone();
         let stamp = format!("{:02}:{:02}", tick / 60 % 24, tick % 60);
         let talk = format!("{stamp}  {name}  ·  {line}\n{other}  ·  {reply}");
-        self.people[i].hear(talk.clone());
-        self.people[j].hear(talk);
+        self.people[i].hear_from(Some(j), talk.clone());
+        self.people[j].hear_from(Some(i), talk);
         if !agreed {
             self.people[i].life.pact = None;
             self.people[j].life.pact = None;
@@ -818,6 +826,12 @@ impl Person {
         self.log.truncate(150)
     }
     pub(crate) fn hear(&mut self, line: String) {
+        self.hear_from(None, line);
+    }
+    pub(crate) fn hear_from(&mut self, peer: Option<usize>, line: String) {
+        self.chat_peers.resize(self.chat.len().min(24), None);
+        self.chat_peers.push_front(peer);
+        self.chat_peers.truncate(24);
         self.chat.push_front(line);
         if self.chat.len() > 24
             && let Some(old) = self.chat.pop_back()

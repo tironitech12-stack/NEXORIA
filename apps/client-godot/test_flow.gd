@@ -92,20 +92,43 @@ func run():
 			who=i
 			break
 	assert(who>=0)
+	game.show_tab("Relações")
+	var panel=game.hud.sidebar
+	panel.roster=true
+	panel.look_for("")
+	assert(panel.found.get_child_count()>0)
+	panel.look_for(game.data.folk[who].action)
+	assert(panel.found.get_children().any(func(item):return item.get_meta("person",-1)==who))
+	panel.look_for(game.data.people[who][3])
+	assert(panel.found.visible and panel.found.get_child_count()>0)
+	panel.found.get_child(0).pressed.emit()
+	await process_frame
+	assert(game.watched==who and game.follow and game.inspect_who==who)
+	assert(game.camera_id()==who and game.activity_log.size()==1)
+	var pos=int(game.data.people[who][0])
+	var original=game.data.tiles[pos]
+	game.data.tiles[pos]=15
+	assert(game.inside_view())
+	await process_frame
+	game.data.tiles[pos]=original
+	game.recenter()
+	assert(game.watched==-1 and game.camera_id()==int(game.data.id))
+	print("TRACK OK")
 	game.hail(who)
-	for i in 24:
-		await create_timer(0.25).timeout
-		if str(game.data.me.get("hail",""))!="":
-			break
-	if game.tab!="Conversa":
-		game.show_tab("Conversa")
+	assert(game.tab=="Conversa")
 	game.talk("Onde tem água?")
-	for i in 16:
+	if not game.within_earshot(game.data,who):assert(game.letter.who==who)
+	for i in 48:
 		await create_timer(0.25).timeout
 		var chat="\n".join(game.data.me.chat)
-		if chat.contains("rio"):
+		if chat.contains("Onde tem água?"):
 			break
-	assert("\n".join(game.data.me.chat).contains("rio"))
+	print("DELIVERY ", game.data.tick, " ",game.data.me.action," ", game.data.error)
+	assert(game.letter.is_empty())
+	assert("\n".join(game.data.me.chat).contains("Onde tem água?"))
+	assert(game.body.text.contains("rio"))
+	assert(game.data.me.chat_peers[0]==who)
+	print("CHAT OK")
 	for tab in ["Pessoa","Ciência","Relações","Diário","Memórias"]:
 		game.show_tab(tab)
 		await process_frame

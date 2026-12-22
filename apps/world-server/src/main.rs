@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 mod advisor;
 mod delta;
 mod sim;
@@ -71,6 +72,8 @@ enum Request {
     },
     Talk {
         text: String,
+        #[serde(default)]
+        who: Option<usize>,
     },
     Work {
         action: String,
@@ -372,13 +375,18 @@ fn reply(
                 error = "Conversa indisponível.";
             }
         }
-        Request::Talk { text } => {
+        Request::Talk { text, who } => {
             if let Some(i) = me
                 && !demo
                 && w.people[i].hp > 0
                 && (1..=220).contains(&text.trim().chars().count())
             {
-                if let Err(msg) = w.speak(i, text.trim()) {
+                let spoken = if let Some(who) = who {
+                    w.speak_to(i, text.trim(), Some(who))
+                } else {
+                    w.speak(i, text.trim())
+                };
+                if let Err(msg) = spoken {
                     error = msg;
                 }
             } else {
@@ -440,7 +448,8 @@ fn reply(
         .iter()
         .flat_map(|a| a.business.creations.iter())
         .collect();
-    let mut view = json!({"civilization":w.civilization(),"creations":creations,"v":1,"weather":life::weather(w.tick),"subjects":demo.then_some(&w.people),"error":error,"tick":w.tick,"depth":me.and_then(|i|w.depth.get(&w.people[i].pos)).copied().unwrap_or(0),"tiles":w.tiles,"animals":w.animals,"animal_kinds":w.animal_kinds,"people":public,"buildings":w.buildings,"folk":w.folk(),"me":me.map(|i|&w.people[i]),"id":me,"demo":demo,"seed":w.seed,"room":room,"sector":me.map(|i| atlas::pos_name(w.people[i].pos))});
+    let audible = me.map(|i| (0..w.people.len()).filter(|&j| w.can_hear(i,j)).collect::<Vec<_>>()).unwrap_or_default();
+    let mut view = json!({"audible":audible,"civilization":w.civilization(),"creations":creations,"v":1,"weather":life::weather(w.tick),"subjects":demo.then_some(&w.people),"error":error,"tick":w.tick,"depth":me.and_then(|i|w.depth.get(&w.people[i].pos)).copied().unwrap_or(0),"tiles":w.tiles,"animals":w.animals,"animal_kinds":w.animal_kinds,"people":public,"buildings":w.buildings,"folk":w.folk(),"me":me.map(|i|&w.people[i]),"id":me,"demo":demo,"seed":w.seed,"room":room,"sector":me.map(|i| atlas::pos_name(w.people[i].pos))});
     if let Some(l) = view
         .get_mut("me")
         .and_then(|a| a.get_mut("life"))
@@ -798,12 +807,12 @@ fn main() {
                 req
             };
             let direct = matches!(&req, Request::SelfTalk { .. });
-            let chat = if allowed && let Request::Talk { text } | Request::SelfTalk { text } = &req
-            {
-                Some(text.trim().to_owned())
-            } else {
-                None
-            };
+            let chat =
+                if allowed && let Request::Talk { text, .. } | Request::SelfTalk { text } = &req {
+                    Some(text.trim().to_owned())
+                } else {
+                    None
+                };
             let owner_index = live.accounts.get(&session.key).copied();
             if let Request::Model { model } | Request::Create { model, .. } = &mut req {
                 if !allowed || !advisor.models.contains(model) {

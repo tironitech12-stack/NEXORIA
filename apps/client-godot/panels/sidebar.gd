@@ -13,6 +13,11 @@ var signature
 var scroll
 var footer
 var feet=[]
+var search
+var found
+var roster=false
+var last_hits=[]
+var top=54
 
 func setup(c):
 	game=c
@@ -42,7 +47,22 @@ func setup(c):
 		if Touch.on():toggle.position.x=78
 	elif journal:T.picture(banner,T.icon(6),136,3,34,34)
 	footer=99 if chat else (54 if person or journal else 10)
-	sheet=T.put(self,Panel.new(),8,54,248,100)
+	if tab=="Relações":
+		top=94
+		search=T.put(self,LineEdit.new(),8,52,181,38)
+		var all_people=T.button(self,"Todos",192,52,64,38,func():
+			roster=not roster
+			search.clear()
+			look_for(""))
+		all_people.add_theme_font_size_override("font_size",14)
+		all_people.tooltip_text="Mostrar ou ocultar a lista de habitantes"
+		search.placeholder_text="Buscar no vale (F)"
+		search.max_length=40
+		search.clear_button_enabled=true
+		search.text_changed.connect(look_for)
+		search.text_submitted.connect(func(_t):
+			if found.visible and found.get_child_count()>0 and found.get_child(0) is Button:found.get_child(0).pressed.emit())
+	sheet=T.put(self,Panel.new(),8,top,248,100)
 	sheet.add_theme_stylebox_override("panel",T.frame(T.PAPER,"c59760"))
 	if journal:sheet.draw.connect(lines)
 	scroll=T.put(sheet,ScrollContainer.new(),8,6,232,88)
@@ -55,6 +75,10 @@ func setup(c):
 		pic.custom_minimum_size.y=66
 		stack.add_child(preload("res://wardrobe.gd").entry(c))
 		foot(T.button(self,"Editar IA e personalidade",10,0,244,38,edit_ai),46).disabled=c.demo
+	if search!=null:
+		found=VBoxContainer.new()
+		found.hide()
+		stack.add_child(found)
 	if tab=="Ciência":
 		book=Book.new()
 		stack.add_child(book)
@@ -71,9 +95,11 @@ func setup(c):
 	if inspect:
 		c.inspect_title=heading
 		c.inspect_body=body
-		if c.inspect_who>=0 and c.data.get("id")!=null and c.inspect_who!=int(c.data.id) and not c.demo:
+		if c.inspect_who>=0 and c.data.people[c.inspect_who][2]:
+			var can_talk=c.data.get("id")!=null and c.inspect_who!=int(c.data.id) and not c.demo
 			footer=54
-			foot(T.button(self,"Conversar",10,0,244,38,c.hail.bind(c.inspect_who)),46)
+			foot(T.button(self,"Acompanhar",10,0,126 if can_talk else 244,38,c.watch_person.bind(c.inspect_who)),46)
+			if can_talk:foot(T.button(self,"Conversar",140,0,114,38,c.hail.bind(c.inspect_who)),46)
 	if journal:
 		var labels=["Recentes","Anteriores","Memórias" if tab=="Diário" else "Diário"]
 		for i in 3:
@@ -89,7 +115,7 @@ func setup(c):
 			recipient.add_theme_font_size_override("font_size",13)
 		if not c.demo and c.data.me.hp>0:
 			c.entry=foot(T.put(self,LineEdit.new(),11,0,183,46),60)
-			c.entry.placeholder_text="Fale com quem você chamou…"
+			c.entry.placeholder_text="Fale com "+c.partner_name() if c.partner_name()!="" else "Fale com quem você chamou…"
 			c.entry.max_length=220
 			c.entry.text_submitted.connect(c.talk)
 			var seal=foot(T.button(self,"",199,0,53,48,send_letter,"Enviar"),61)
@@ -106,10 +132,64 @@ func foot(node,up):
 
 func fit():
 	# Acompanha a altura do painel: a folha estica e o rodapé fica embaixo.
-	sheet.size.y=maxf(40,size.y-54-footer)
+	sheet.size.y=maxf(40,size.y-top-footer)
 	scroll.size.y=sheet.size.y-12
 	for f in feet:f[0].position.y=size.y-f[1]
 	queue_redraw()
+
+static func plain(text):
+	var s=str(text).strip_edges().to_lower()
+	var with="áàâãäéèêëíìîïóòôõöúùûüçñ"
+	var bare="aaaaaeeeeiiiiooooouuuucn"
+	for i in with.length():s=s.replace(with[i],bare[i])
+	return s
+
+func look_for(text):
+	var wanted=plain(text)
+	if wanted!="":roster=false
+	found.visible=wanted!="" or roster
+	body.visible=not found.visible
+	if not found.visible:
+		last_hits=[]
+		scroll.scroll_vertical=0
+		return
+	var people=game.data.get("people",[])
+	var folk=game.data.get("folk",[])
+	var hits=[]
+	for i in people.size():
+		var name=plain(people[i][3])
+		if roster and not people[i][2]:continue
+		if wanted in name:hits.append([0 if name.begins_with(wanted) else 1,name,i])
+		elif i<folk.size() and people[i][2] and wanted in plain("%s setor %s %s"%[folk[i].action,folk[i].cell,folk[i].get("specialty","")]):hits.append([2,name,i])
+	hits.sort()
+	if last_hits==[wanted,hits]:return
+	var reset=last_hits.is_empty() or last_hits[0]!=wanted
+	last_hits=[wanted,hits]
+	if reset:scroll.scroll_vertical=0
+	for old in found.get_children():
+		found.remove_child(old)
+		old.queue_free()
+	for hit in hits:
+		var i=hit[2]
+		var alive=bool(people[i][2])
+		var place="Falecido"
+		if alive:place="Setor "+str(folk[i].get("cell","?")) if i<folk.size() else "No vale"
+		var b=Button.new()
+		b.text="%s · %s"%[people[i][3],place]
+		if alive and i<folk.size():b.text+="\n"+str(folk[i].action)
+		b.set_meta("person",i)
+		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
+		b.clip_text=true
+		b.icon=game.Custom.avatar(game,people[i][1],people[i][4],int(people[i][5]) if people[i].size()>5 else 0)
+		b.custom_minimum_size=Vector2(216,52)
+		b.tooltip_text="Acompanhar no mapa" if alive else "Ver quem foi"
+		b.pressed.connect(game.show_person.bind(i))
+		found.add_child(b)
+	if hits.is_empty():
+		var none=Label.new()
+		none.text="Nenhum resultado."
+		none.add_theme_color_override("font_color",Color(T.WOOD))
+		found.add_child(none)
 
 func toggle_log():
 	game.decision_log=not game.decision_log
@@ -120,6 +200,9 @@ func toggle_log():
 func toggle_recipient():
 	if game.data.get("chat_pending",false):return
 	game.direct_chat=not game.direct_chat
+	if not game.direct_chat and game.chat_who>=0:
+		game.hail(game.chat_who)
+		return
 	game.refresh()
 	if is_instance_valid(game.entry):game.entry.grab_focus()
 
@@ -140,15 +223,25 @@ func _draw():
 				draw_rect(Rect2(x,y,2,5),Color(T.GOLD))
 
 func update_page(text,a):
+	if is_instance_valid(search) and found.visible:
+		look_for(search.text)
+		for item in found.get_children():
+			if not item.has_meta("person"):continue
+			var i=item.get_meta("person")
+			if i>=game.data.get("folk",[]).size():continue
+			var p=game.data.folk[i]
+			item.text=("%s · Setor %s\n%s"%[p.name,p.cell,p.action]) if p.alive else str(p.name)+" · Falecido"
 	if tab=="Conversa":
 		signature.text="IA local" if a.model=="" else a.model
 		signature.tooltip_text=game.data.get("ai_status","IA local")
 		if is_instance_valid(recipient):
-			recipient.text=("Para "+str(a.name).left(10)) if game.direct_chat else "Para vizinho"
-			recipient.tooltip_text="Clique para alternar entre seu personagem e outro habitante"
+			var partner=game.partner_name()
+			recipient.text=("Para "+str(a.name).left(10)) if game.direct_chat else (("Para "+partner.left(10)) if partner!="" else "Para vizinho")
+			recipient.tooltip_text="Clique para alternar entre seu personagem e o habitante escolhido"
 			if is_instance_valid(game.entry):
-				game.entry.placeholder_text="Fale com "+str(a.name) if game.direct_chat else "Fale com o vizinho"
-		text=("Você e "+str(a.name) if game.direct_chat else "Conversas no vale")+"\n\n"+text
+				game.entry.placeholder_text="Fale com "+str(a.name) if game.direct_chat else ("Fale com "+partner if partner!="" else "Fale com o vizinho")
+		var partner_title=game.partner_name()
+		text=("Você e "+str(a.name) if game.direct_chat else ("Você e "+partner_title if partner_title!="" else "Conversas no vale"))+"\n\n"+text
 	if tab=="Ciência":book.populate(game,a)
 	if tab in ["Diário","Memórias"]:
 		body.bbcode_enabled=true

@@ -134,6 +134,14 @@ impl Land {
         Ok(())
     }
     pub fn speak(&mut self, i: usize, text: &str) -> Result<(), &'static str> {
+        self.speak_to(i, text, None)
+    }
+    pub fn speak_to(
+        &mut self,
+        i: usize,
+        text: &str,
+        target: Option<usize>,
+    ) -> Result<(), &'static str> {
         if !self.people.get(i).is_some_and(|p| p.player) {
             self.converse(i, text);
             self.advise_seek(i, text);
@@ -148,11 +156,25 @@ impl Land {
             self.people[i].note(self.tick, &format!("Vou até {seek}."));
             return Ok(());
         }
-        let who = self.partner(i).or_else(|| self.nearest_person(i, 2));
+        let chosen =
+            target.filter(|&who| who != i && self.people.get(who).is_some_and(|p| p.hp > 0));
+        if target.is_some() && chosen.is_none() {
+            return Err("Destinatário indisponível.");
+        }
+        let pending = self.people[i]
+            .hail_who
+            .filter(|&who| who != i && self.people.get(who).is_some_and(|p| p.hp > 0));
+        let who = chosen
+            .or(pending)
+            .or_else(|| self.partner(i))
+            .or_else(|| self.nearest_person(i, 2));
         let Some(who) = who else {
             return Err("Aproxime-se e chame alguém para conversar.");
         };
         if !self.can_hear(i, who) {
+            if chosen.is_some() || pending.is_some() {
+                self.hail(i, who)?;
+            }
             return Err("Chegue mais perto para conversar.");
         }
         if self.people[i].hail != self.people[who].name {
@@ -163,6 +185,9 @@ impl Land {
             return Ok(());
         }
         self.converse(who, text);
+        if let Some(peer) = self.people[who].chat_peers.front_mut() {
+            *peer = Some(i);
+        }
         self.advise_seek(who, text);
         self.advise_dismantle(who, text);
         self.apply_lead(i, who, text);
@@ -170,7 +195,7 @@ impl Land {
         if let Some(entry) = self.people[who].chat.front().cloned() {
             let npc_name = self.people[who].name.clone();
             let player = &mut self.people[i];
-            player.hear(entry);
+            player.hear_from(Some(who), entry);
             player.action = format!("Conversando com {npc_name}");
         }
         Ok(())
@@ -184,8 +209,8 @@ impl Land {
             tick / 60 % 24,
             tick % 60
         );
-        self.people[i].hear(line.clone());
-        self.people[who].hear(line);
+        self.people[i].hear_from(Some(who), line.clone());
+        self.people[who].hear_from(Some(i), line);
         self.people[i].note(tick, &format!("Falei com {listener}: {text}"));
         self.people[who].note(tick, &format!("{speaker} me disse: {text}"));
         self.people[i].action = format!("Conversando com {listener}");
@@ -195,6 +220,12 @@ impl Land {
         self.people[who].until = tick + 28;
     }
     pub fn partner(&self, i: usize) -> Option<usize> {
+        if let Some(who) = self.people.get(i)?.hail_who
+            && who != i
+            && self.people.get(who).is_some_and(|p| p.hp > 0)
+        {
+            return Some(who);
+        }
         let name = self.people.get(i)?.hail.as_str();
         if name.is_empty() {
             return None;
@@ -233,7 +264,7 @@ impl Land {
                 npc.action = format!("Conversando com {player_name}");
                 npc.note(tick, &format!("{player_name} chamou minha atenção."));
                 if other_player {
-                    npc.hear(format!(
+                    npc.hear_from(Some(i), format!(
                         "{:02}:{:02}  {player_name}  ·  te chamou para conversar.",
                         tick / 60 % 24,
                         tick % 60
@@ -262,7 +293,7 @@ impl Land {
         player.hail_who = None;
         player.walk = None;
         player.action = format!("Conversando com {npc_name}");
-        player.chat.push_front(format!(
+        player.hear_from(Some(who), format!(
             "{:02}:{:02}  {npc_name}  ·  IA local  ·  {reply}",
             tick / 60 % 24,
             tick % 60

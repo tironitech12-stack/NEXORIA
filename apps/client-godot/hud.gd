@@ -368,6 +368,7 @@ func toast(message):
 
 func _process(_delta):
 	if not visible or game.screen!="world" or game.data.get("me")==null:return
+	cameras[2].text="Voltar" if game.watched>=0 else "Seguir"
 	var connected=game.ready_ws and not game.data.get("paused",false) and game.status.text==""
 	dot.color=Color("a2d94e" if connected else "ef5349")
 	dot.tooltip_text="Conectado" if connected else (game.status.text if game.status.text!="" else "Sem conexão ou simulação pausada")
@@ -394,6 +395,11 @@ func shortcut(event):
 	if get_viewport().gui_get_focus_owner() is LineEdit:return false
 	if event.keycode==KEY_A and not game.demo and game.data.me!=null and game.data.me.hp>0:
 		show_work()
+		return true
+	if event.keycode==KEY_F:
+		show()
+		if game.tab!="Relações" or folds.side.folded():choose("Relações")
+		if is_instance_valid(sidebar) and sidebar.search!=null:sidebar.search.grab_focus.call_deferred()
 		return true
 	if event.keycode==KEY_H:
 		visible=not visible

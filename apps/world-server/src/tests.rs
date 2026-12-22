@@ -64,6 +64,7 @@ fn private_state() {
         id,
         Request::Talk {
             text: "Faça um abrigo".into(),
+            who: None,
         },
         "LOCAL",
     );
@@ -373,6 +374,7 @@ fn playable_character_talks_and_leads() {
         session("cc"),
         Request::Talk {
             text: "Onde tem água?".into(),
+            who: None,
         },
         "LOCAL",
     );
@@ -386,6 +388,7 @@ fn playable_character_talks_and_leads() {
         session("cc"),
         Request::Talk {
             text: "Siga-me".into(),
+            who: None,
         },
         "LOCAL",
     );
@@ -399,6 +402,93 @@ fn playable_character_talks_and_leads() {
         "LOCAL",
     );
     assert_eq!(w.people[me].walk, Some(dest));
+}
+#[test]
+fn talk_goes_to_chosen_person() {
+    let mut w = Land::new(518, false);
+    let mut ids = BTreeMap::new();
+    let created = reply(
+        &mut w,
+        &mut ids,
+        session("dd"),
+        Request::Create {
+            name: "Otto".into(),
+            look: 1,
+            traits: [1; 6],
+            model: String::new(),
+            prompt: String::new(),
+            profile: 0,
+            identity: Default::default(),
+            sex: 1,
+            style: Default::default(),
+        },
+        "LOCAL",
+    );
+    let view: serde_json::Value = serde_json::from_str(&created).unwrap();
+    let me = view["id"].as_u64().unwrap() as usize;
+    let nearby = w.people.iter().position(|p| !p.player && p.hp > 0).unwrap();
+    let chosen = w
+        .people
+        .iter()
+        .enumerate()
+        .find(|(i, p)| *i != nearby && !p.player && p.hp > 0)
+        .map(|(i, _)| i)
+        .unwrap();
+    w.people[me].pos = w.people[nearby].pos;
+    w.people[chosen].pos = w.people[me].pos + 64 * 8;
+    let far = reply(
+        &mut w,
+        &mut ids,
+        session("dd"),
+        Request::Talk {
+            text: "Como vai?".into(),
+            who: Some(chosen),
+        },
+        "LOCAL",
+    );
+    assert!(far.contains("Chegue mais perto") || far.contains("conversar"));
+    assert!(
+        w.people[nearby]
+            .chat
+            .iter()
+            .all(|line| !line.contains("Como vai?"))
+    );
+    assert_eq!(w.people[me].hail_who, Some(chosen));
+    w.people[me].pos = w.people[chosen].pos;
+    let talked = reply(
+        &mut w,
+        &mut ids,
+        session("dd"),
+        Request::Talk {
+            text: "Como vai?".into(),
+            who: Some(chosen),
+        },
+        "LOCAL",
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&talked).unwrap()["error"],
+        ""
+    );
+    assert!(
+        w.people[chosen]
+            .chat
+            .iter()
+            .any(|line| line.contains("Como vai?"))
+    );
+    assert!(
+        w.people[nearby]
+            .chat
+            .iter()
+            .all(|line| !line.contains("Como vai?"))
+    );
+    assert_eq!(w.people[me].hail, w.people[chosen].name);
+    assert_eq!(w.people[me].chat_peers[0], Some(chosen));
+    assert_eq!(w.people[chosen].chat_peers[0], Some(me));
+    let packet: serde_json::Value = serde_json::from_str(&talked).unwrap();
+    assert!(packet["audible"].as_array().unwrap().contains(&serde_json::json!(chosen)));
+    let peers = w.people[me].chat_peers.clone();
+    w.player_advice(me, "Oi");
+    assert_eq!(w.people[me].chat_peers, peers);
 }
 #[test]
 fn opposite_partners_raise_a_child() {
