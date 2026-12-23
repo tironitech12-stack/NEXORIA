@@ -136,7 +136,7 @@ impl Advisor {
     pub fn new() -> Self {
         let owner = std::env::var("NEXORIA_OWNER")
             .ok()
-            .filter(|_| std::env::var_os("OPENAI_API_KEY").is_some());
+            .filter(|_| has_key("OPENAI_API_KEY") || has_key("TYPESAFE_API_KEY"));
         Self::worker(owner, None)
     }
     pub fn can_connect(&self, key: &str) -> bool {
