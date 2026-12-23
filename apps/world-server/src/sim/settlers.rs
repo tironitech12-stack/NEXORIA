@@ -153,6 +153,15 @@ impl Land {
             if !free(&self.people[i], self.tick) || group.iter().any(|row: &Value| row["id"] == i) {
                 continue;
             }
+            // Conversa privada com jogador nunca divide o pedido com outra pessoa.
+            let private = |k: usize| !self.people[k].life.player_chat.is_empty();
+            if i != anchor && (private(i) || private(anchor)) {
+                if !priority {
+                    *cursor = i;
+                    break;
+                }
+                continue;
+            }
             if &self.people[i].model != model {
                 if !priority {
                     *cursor = i;
@@ -531,6 +540,23 @@ impl Land {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn private_chat_is_consulted_alone() {
+        let mut w = Land::new(518, false);
+        for n in ["Ana", "Davi", "Lia", "Noa"] {
+            w.add(n, 0, 0);
+        }
+        w.people[1].life.player_chat.push_front("Você  ·  guarde este segredo".into());
+        let (mut cursor, mut seen) = (0, std::collections::BTreeSet::new());
+        for _ in 0..6 {
+            let group = w.round(&mut cursor);
+            let alone = group.iter().any(|r| r["id"] == 1);
+            assert!(!alone || group.len() == 1);
+            assert!(alone || !json!(group).to_string().contains("guarde este segredo"));
+            seen.extend(group.iter().map(|r| r["id"].as_u64().unwrap()));
+        }
+        assert_eq!(seen.len(), 4);
+    }
     #[test]
     fn decision_context_keeps_memory_and_partnerships() {
         let mut w = Land::new(518, false);
