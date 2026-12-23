@@ -232,7 +232,7 @@ impl Save {
                 if local.accounts.contains_key(&key) || idx >= room.land.people.len() {
                     continue;
                 }
-                if local.land.people.len() >= MAX_PEOPLE {
+                if local.land.full() {
                     break;
                 }
                 let person = room.land.people[idx].clone();
@@ -300,7 +300,7 @@ fn reply(
                 error = e
             } else if demo || me.is_some_and(|i| w.people[i].hp > 0) {
                 error = "Já existe uma vida ativa."
-            } else if w.people.len() >= MAX_PEOPLE {
+            } else if w.full() {
                 error = "O vale já está cheio."
             } else if profile > 2
                 || look > 3

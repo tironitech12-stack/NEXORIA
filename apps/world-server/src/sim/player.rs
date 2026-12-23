@@ -22,7 +22,6 @@ const VOCATIONS: [&str; 8] = [
     "Gosto de construir, fabricar ferramentas e aprender metalurgia com parceiros.",
     "Quero caçar e proteger meus amigos. Sou reservado e desconfio de estranhos.",
 ];
-const VALE_CAP: usize = crate::MAX_PEOPLE;
 const LEAD_TRUST: u8 = 8;
 
 pub fn sex_from_name(name: &str) -> u8 {
@@ -58,7 +57,7 @@ impl Land {
             return;
         }
         for (i, (name, sex, profile, look)) in FOLK.iter().enumerate() {
-            if self.people.len() >= VALE_CAP {
+            if self.full() {
                 break;
             }
             if self
