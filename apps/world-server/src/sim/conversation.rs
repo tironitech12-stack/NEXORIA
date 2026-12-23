@@ -743,18 +743,27 @@ impl Person {
     }
 
     fn reply_memory(&self, s: &str) -> String {
-        let hit = self.life.milestones.iter().find(|(_, _, text)| {
-            let folded = fold(text);
-            s.split_whitespace()
-                .filter(|w| w.len() > 3)
-                .any(|w| folded.contains(w))
-        });
-        if let Some((_, pos, text)) = hit.or_else(|| self.life.milestones.front()) {
+        // Só o próprio jogador ouve o que comprometeria a pessoa.
+        let safe = |line: &str| self.player || !schemes::guide::private(line);
+        let hit = self
+            .life
+            .milestones
+            .iter()
+            .filter(|m| safe(&m.2))
+            .find(|(_, _, text)| {
+                let folded = fold(text);
+                s.split_whitespace()
+                    .filter(|w| w.len() > 3)
+                    .any(|w| folded.contains(w))
+            });
+        if let Some((_, pos, text)) =
+            hit.or_else(|| self.life.milestones.iter().find(|m| safe(&m.2)))
+        {
             format!("Lembro disto, na célula {}: {text}", atlas::pos_name(*pos))
         } else if let Some(event) = self
             .log
             .iter()
-            .find(|line| !line.contains("Recebi um conselho"))
+            .find(|line| !line.contains("Recebi um conselho") && safe(line))
         {
             format!("Do diário recente: {event}")
         } else {

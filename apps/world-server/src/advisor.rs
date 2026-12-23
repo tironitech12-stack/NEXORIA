@@ -1,4 +1,5 @@
 use super::*;
+use crate::sim::schemes::guide;
 use serde_json::Value;
 pub struct Collective {
     model: String,
@@ -266,7 +267,27 @@ impl Advisor {
             return;
         }
         let mut task = json!({"actor":i,"interlocutor":user.name,"projeto_livre":a.business.idea,"criações":a.business.creations.iter().rev().take(6).collect::<Vec<_>>(),"pomar_em_crescimento":a.life.garden.is_some(),"ferido":a.life.wound>0,"clientes_presentes":a.customer,"chat":text,"model":user.model,"personalidade":a.prompt,"nome":a.name,"setor":atlas_name(a.pos),"atividade":a.action,"motivo":a.life.cause,"saúde":a.hp,"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"saldo":a.coins,"preço":a.business.price,"frutas":a.bag[0],"madeira":a.bag[1],"fibras":a.bag[2],"pedras":a.stone,"descobertas":a.journal.learned,"itens":a.goods,"faca":a.knife,"machado":a.axe,"ferramentas":a.tools,"cabana":a.home.is_some(),"assoalho":a.floor,"eu":w.stance(i),"outros":w.company(i),"memórias":a.log.iter().take(32).collect::<Vec<_>>(),"lembranças":a.recall(text,1),"histórico":a.chat.iter().skip(1).take(8).collect::<Vec<_>>(),"contexto":w.mind_context(i),"vale":w.vale_context()});
+        if !direct {
+            // Conversa com terceiro: o que comprometeria a pessoa não sai da cabeça dela, e o que
+            // outro jogador disse a ela em particular também não.
+            guide::discreet(&mut task);
+            let own = |k: &usize| a.chat_peers.get(*k).copied().flatten() == Some(owner);
+            let talk: Vec<_> = (1..a.chat.len())
+                .filter(own)
+                .take(8)
+                .map(|k| &a.chat[k])
+                .collect();
+            task["contexto"]["conversas"] = json!(talk);
+            task["histórico"] = json!(talk);
+            task["chat"] = json!(text);
+            task["personalidade"] = json!(a.prompt);
+        }
+        if guide::concerns(w, i, text) {
+            // A pessoa já pesou o conselho (ou decidiu o que contar): o modelo só dá a voz.
+            task["postura"] = json!(entry.split_once("IA local  ·  ").map(|v| v.1));
+        }
         if direct {
+            task["tramas_proprias"] = json!(w.confession(i));
             task["jogador"] = json!(true);
             task["nome_jogador"] = json!(a.life.player_name);
             task["interlocutor"] = json!("jogador");
@@ -595,6 +616,7 @@ impl Advisor {
                                 ),
                             );
                         }
+                        w.heed(i, &task, &result, task["model"].as_str().unwrap_or("IA"));
                         self.status = format!(
                             "{} · {} decidiu {goal}",
                             w.people[owner].model, w.people[i].name
@@ -673,6 +695,11 @@ impl Advisor {
                 Some((i, j, pact.with.clone(), pact.task.clone()))
             });
             if let Some((i, j, other, plan)) = pending {
+                // O modelo também escreve a fala do outro: ele não pode saber das tramas de `i`.
+                let mut contexto = w.mind_context(i);
+                let mut lembrancas = w.people[i].recall(&plan, 0);
+                guide::discreet(&mut contexto);
+                guide::discreet(&mut lembrancas);
                 let a = &w.people[i];
                 let b = &w.people[j];
                 let task = json!({
@@ -684,7 +711,7 @@ impl Advisor {
                     "personalidade": a.prompt,
                     "plano_local": plan,
                     "eu": w.stance(i),
-                    "contexto": w.mind_context(i),
+                    "contexto": contexto,
                     "vale": w.vale_context(),
                     "ele": {
                         "nome": b.name,
@@ -699,7 +726,7 @@ impl Advisor {
                         "ambicao": b.life.ambition
                     },
                     "outros": w.company(i),
-                    "lembranças": a.recall(&plan, 0)
+                    "lembranças": lembrancas
                 });
                 if self.tx.try_send(task).is_ok() {
                     if let Some(pact) = w.people[i].life.pact.as_mut() {
@@ -753,6 +780,11 @@ impl Advisor {
                 let mut task = json!({"conselhos_do_jogador":advice,"actor":actor,"born":a.born,"until":a.until,"focus":a.focus,"projeto_livre":a.business.idea,"criações":a.business.creations.iter().rev().take(6).collect::<Vec<_>>(),"model":user.model,"personalidade":a.prompt,"nome":a.name,"setor":atlas_name(a.pos),"pomar_em_crescimento":a.life.garden.is_some(),"machado":a.axe,"ferido":a.life.wound>0,"dia":w.tick/1440+1,"hora":w.tick%1440/60,"saúde":a.hp,"atividade":a.action,"lembranças":a.recall(&a.action,0),"última_prioridade":a.focus,"memórias":a.log.iter().take(32).collect::<Vec<_>>(),"abrigo":a.home.is_some(),"fornalha":a.furnace.is_some(),"combustível":a.furnace_fuel,"obras":a.business.sites.len(),"pedras":a.stone,"frutas":a.bag[0],"clientes_presentes":a.customer,"perfil":a.profile,"curiosidade":a.traits[3],"cautela":a.traits[4],"estoque":a.traits[5],"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"madeira":a.bag[1],"descobertas":a.journal.learned,"itens":a.goods,"ferramentas":a.tools,"eu":w.stance(actor),"outros":w.company(actor)});
                 task["contexto"] = w.mind_context(actor);
                 task["vale"] = w.vale_context();
+                if let (Some(row), Value::Object(plot)) =
+                    (task.as_object_mut(), w.plot_context(actor))
+                {
+                    row.extend(plot);
+                }
                 if self.tx.try_send(task).is_ok() {
                     if owner_due {
                         self.next_owner = Some(Instant::now() + Duration::from_secs(60));
@@ -1017,6 +1049,64 @@ mod tests {
         advisor.update(&mut w, &accounts);
         assert!(w.people[1].chat[0].contains("Vamos!"));
         assert_eq!(w.people[1].chat[0], w.people[2].chat[0]);
+    }
+
+    #[test]
+    fn plots_reach_the_mind_but_not_other_players() {
+        let mut w = Land::new(518, false);
+        for name in ["Ana", "Bia", "Caio"] {
+            w.add(name, 0, 0);
+        }
+        for i in [0, 2] {
+            w.people[i].player = true;
+            w.people[i].model = "teste".into();
+        }
+        let accounts = BTreeMap::from([("owner".into(), 0)]);
+        let (tx, jobs) = mpsc::sync_channel(1);
+        let (out, rx) = mpsc::channel();
+        let mut advisor = Advisor {
+            models: vec!["teste".into()],
+            status: String::new(),
+            owner: Some("owner".into()),
+            tx,
+            rx,
+            next: Instant::now(),
+            next_owner: None,
+            next_council: Instant::now(),
+            cursor: 0,
+            chat_pending: None,
+        };
+        w.tick = 30;
+        w.player_advice(0, "não roube a Bia");
+        advisor.update(&mut w, &accounts);
+        let task = jobs.try_recv().unwrap();
+        assert_eq!(task["nome"], "Ana");
+        assert!(task["possibilidades"].is_array());
+        assert_eq!(
+            task["conselhos_sobre_tramas"][0]["conselho"],
+            "não roubar Bia"
+        );
+        out.send((task, json!({"acao":"pescar","trama":"nada"})))
+            .unwrap();
+        advisor.update(&mut w, &accounts);
+        assert_eq!(w.people[0].focus, "pescar");
+        assert_eq!(w.people[0].life.shade.minded, 30);
+        while jobs.try_recv().is_ok() {}
+        // Caio aconselha Bia; Ana conversa com ela depois e o modelo não pode saber.
+        w.people[1].pos = w.people[0].pos;
+        w.people[2].pos = w.people[0].pos;
+        w.speak_to(2, "roube o ouro da Ana", Some(1)).unwrap();
+        w.people[1].trace(30, "Tramei roubar · Ana · ouro");
+        w.speak_to(0, "Olá", Some(1)).unwrap();
+        advisor.chat_to(&w, 0, "Olá", false);
+        let task = jobs.try_recv().unwrap().to_string();
+        assert!(task.contains("Bia") && !task.contains("ouro"), "{task}");
+        advisor.chat_pending = None;
+        w.speak_to(0, "o que você está tramando?", Some(1)).unwrap();
+        advisor.chat_to(&w, 0, "o que você está tramando?", false);
+        let task = jobs.try_recv().unwrap();
+        assert!(task["postura"].is_string() && task["tramas_proprias"].is_null());
+        assert!(!task.to_string().contains("ouro"));
     }
 
     #[test]

@@ -145,14 +145,18 @@ impl Land {
         target: Option<usize>,
     ) -> Result<(), &'static str> {
         if !self.people.get(i).is_some_and(|p| p.player) {
-            self.converse(i, text);
-            self.advise_seek(i, text);
-            self.advise_dismantle(i, text);
+            if !self.converse(i, text) {
+                self.advise_seek(i, text);
+                self.advise_dismantle(i, text);
+            }
             return Ok(());
         }
         let seeking = self.people[i].seek.clone();
-        self.advise_seek(i, text);
-        self.advise_dismantle(i, text);
+        // "Chame a Lia para o seu bando" é conselho a quem ouve, não ordem para quem fala.
+        if !schemes::guide::concerns(self, i, text) {
+            self.advise_seek(i, text);
+            self.advise_dismantle(i, text);
+        }
         if !self.people[i].seek.is_empty() && self.people[i].seek != seeking {
             let seek = self.people[i].seek.clone();
             self.people[i].note(self.tick, &format!("Vou até {seek}."));
@@ -186,13 +190,15 @@ impl Land {
             self.relay_speech(i, who, text);
             return Ok(());
         }
-        self.converse(who, text);
+        let plotted = self.converse(who, text);
         if let Some(peer) = self.people[who].chat_peers.front_mut() {
             *peer = Some(i);
         }
-        self.advise_seek(who, text);
-        self.advise_dismantle(who, text);
-        self.apply_lead(i, who, text);
+        if !plotted {
+            self.advise_seek(who, text);
+            self.advise_dismantle(who, text);
+            self.apply_lead(i, who, text);
+        }
         self.bump_trust(who, &self.people[i].name.clone(), 2);
         if let Some(entry) = self.people[who].chat.front().cloned() {
             let npc_name = self.people[who].name.clone();

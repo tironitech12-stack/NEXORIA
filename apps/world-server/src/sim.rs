@@ -701,9 +701,10 @@ impl Land {
         std::mem::swap(&mut a.life.visitor_name, &mut a.life.player_name);
         let archive = std::mem::take(&mut a.life.archive);
         let peers = std::mem::take(&mut a.chat_peers);
-        self.converse(i, text);
-        self.advise_seek(i, text);
-        self.advise_dismantle(i, text);
+        if !self.converse(i, text) {
+            self.advise_seek(i, text);
+            self.advise_dismantle(i, text);
+        }
         let a = &mut self.people[i];
         a.life.archive = archive;
         a.chat_peers = peers;
@@ -711,10 +712,15 @@ impl Land {
         std::mem::swap(&mut a.chat, &mut a.life.player_chat);
         a.life.player_chat.truncate(24);
     }
-    pub fn converse(&mut self, i: usize, text: &str) {
+    /// Devolve true se a fala era sobre tramas: aí o conselho já foi pesado e respondido.
+    pub fn converse(&mut self, i: usize, text: &str) -> bool {
+        if schemes::guide::hint(self, i, text) {
+            return true;
+        }
         let company = self.company(i);
         self.people[i].company = company;
         self.people[i].talk(text, self.tick);
+        false
     }
     #[allow(clippy::too_many_arguments)]
     pub fn apply_council(
