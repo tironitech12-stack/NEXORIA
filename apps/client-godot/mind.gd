@@ -27,6 +27,12 @@ func local_connection():
 	var url=game.server_url()
 	return host in ["127.0.0.1","localhost"] and origin.begins_with("http://"+host+":") and url.begins_with("ws://")
 
+# O código só sai do aparelho por HTTPS (ou fica neste computador).
+func needs_code():
+	var url=str(game.server_url())
+	var safe=url.begins_with("wss://") or url.begins_with("ws://127.0.0.1:") or url.begins_with("ws://localhost:")
+	return safe and game.data.get("ai_unlock",false) and game.data.get("models",[]).is_empty()
+
 func add(control,x,y,w,h):
 	control.position=Vector2(x,y)
 	control.size=Vector2(w,h)
@@ -60,10 +66,10 @@ func open(c,in_world):
 	if not local_connection() and not hosted:
 		text_label("Modelos do servidor",24,16)
 		text_label("O acesso ao GPT requer HTTPS e configuração da OpenAI no servidor.",24,52)
-	elif hosted:
+	elif hosted and not needs_code():
 		text_label("Escolha o modelo quando quiser. Todos no vale pensam com um modelo.",24,16)
 	else:
-		text_label("IA do computador ou OpenAI   ·   a chave paga fica só nesta sessão.",24,16)
+		text_label("OpenAI · Use o código privado do servidor. Nunca digite sua chave API." if hosted else "IA do computador ou OpenAI   ·   a chave paga fica só nesta sessão.",24,16)
 		secret.secret=true
 		secret.max_length=512
 		secret.editable=true
@@ -71,10 +77,10 @@ func open(c,in_world):
 		secret.context_menu_enabled=true
 		secret.middle_mouse_paste_enabled=true
 		secret.select_all_on_focus=true
-		secret.placeholder_text="Chave da API OpenAI, se for usar GPT"
+		secret.placeholder_text="Código privado do servidor" if hosted else "Chave da API OpenAI, se for usar GPT"
 		add(secret,24,48,400,40)
 		button("Colar",430,48,104,paste_code)
-		button("Consultar modelos",542,48,175,connect_key)
+		button("Desbloquear" if hosted else "Consultar modelos",542,48,175,connect_key)
 		secret.text_submitted.connect(func(_s):connect_key())
 		secret.grab_focus.call_deferred()
 		install_web_paste()
@@ -257,7 +263,7 @@ func fill():
 		if model_id!="gpt-6-luna":options.append(model_id)
 	for id in options:
 		if id!="" and not search.text.strip_edges().is_empty() and not id.to_lower().contains(search.text.strip_edges().to_lower()):continue
-		var i=items.add_item("IA local" if id=="" else id)
+		var i=items.add_item("IA local" if id=="" else (id+"   ·   escolhe as ações (não conversa)" if id.begins_with("jev-") else id))
 		if id!="" and not catalog.has(id):
 			items.set_item_text(i,id+"   ·   indisponível")
 			items.set_item_disabled(i,true)

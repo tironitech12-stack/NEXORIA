@@ -55,7 +55,6 @@ enum Request {
     },
     CreateRoom {},
     Unlock {
-        #[allow(dead_code)]
         token: String,
     },
     Connect {
@@ -700,7 +699,16 @@ fn main() {
     let mut demo_on = false;
     // Desktop and browser have separate identities and independent billing sessions.
     let public_ai = env_flag("NEXORIA_PUBLIC")
-        && std::env::var("OPENAI_API_KEY").is_ok_and(|k| !k.trim().is_empty());
+        && (advisor::has_key("OPENAI_API_KEY") || advisor::has_key("TYPESAFE_API_KEY"));
+    // A public server never spends its owner's key on strangers unless told to:
+    // NEXORIA_AI_CODE asks for a private code, NEXORIA_AI_OPEN=1 opens it to anyone.
+    let ai_open = public_ai && env_flag("NEXORIA_AI_OPEN");
+    let access = std::env::var("NEXORIA_AI_CODE").ok().filter(|code| {
+        public_ai
+            && !ai_open
+            && (24..=128).contains(&code.len())
+            && code.bytes().all(|b| b.is_ascii_graphic())
+    });
     let mut advisors = vec![(advisor::Advisor::new(), None::<Instant>)];
     // Keep speech on the server until the exact tick when both people can hear each other.
     let mut approaching = BTreeMap::<usize, (usize, String)>::new();
@@ -788,7 +796,9 @@ fn main() {
             let live = rooms.get_mut(&room_code).unwrap();
             let mut slot = advisors.iter().position(|(a, _)| a.allowed(&session.key));
             let connecting = matches!(&req, Request::Connect { .. } | Request::Unlock { .. });
-            if public_ai && slot.is_none() {
+            let unlocked = matches!(&req, Request::Unlock { token } if access.as_ref() == Some(token));
+            // With a code, only two profiles per server run (slot 0 is the local one).
+            if slot.is_none() && (ai_open || unlocked && advisors.len() < 3) {
                 slot = Some(advisors.len());
                 advisors.push((advisor::Advisor::hosted(session.key.clone()), None));
             }
@@ -893,13 +903,23 @@ fn main() {
             packet["queued_for"] =
                 json!(owner_index.and_then(|i| approaching.get(&i).map(|v| v.0)));
             packet["ai_public"] = json!(public_ai);
-            packet["ai_unlock"] = json!(false);
-            if connecting && !allowed && !public_ai {
+            packet["ai_unlock"] = json!(access.is_some());
+            if connecting && !allowed && !ai_open {
                 packet["ai_denied"] = json!(true);
-                packet["error"] = json!("OpenAI indisponível neste servidor.");
+                packet["error"] = json!(if access.is_some() {
+                    "OpenAI indisponível. Confira o código e as sessões disponíveis."
+                } else {
+                    "OpenAI indisponível neste servidor."
+                });
             }
             packet["world_ai"] = json!(collective.status);
-            if allowed || advisor.shared() {
+            if public_ai && !allowed {
+                packet["ai_status"] = json!(if access.is_some() {
+                    "Digite o código privado para usar o GPT."
+                } else {
+                    "GPT fechado neste servidor · IA local"
+                });
+            } else if allowed || advisor.shared() {
                 packet["chat_pending"] = json!(advisor.pending());
                 packet["models"] = json!(advisor.models);
                 packet["ai_status"] = json!(advisor.status);

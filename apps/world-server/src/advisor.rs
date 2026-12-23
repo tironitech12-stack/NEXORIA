@@ -27,7 +27,12 @@ impl Collective {
         }
     }
     pub fn update(&mut self, w: &mut Land, db: &Connection) -> bool {
-        if self.model.is_empty() || std::env::var_os("OPENAI_API_KEY").is_none() {
+        let key = if self.model.starts_with("jev-") {
+            "TYPESAFE_API_KEY"
+        } else {
+            "OPENAI_API_KEY"
+        };
+        if self.model.is_empty() || std::env::var_os(key).is_none() {
             return false;
         }
         for a in &mut w.people {
@@ -161,9 +166,8 @@ impl Advisor {
         let mut status = "IA local".to_string();
         if owner.is_some()
             || ollama_up()
-            || std::env::var("OPENAI_API_KEY")
-                .ok()
-                .is_some_and(|k| !k.trim().is_empty())
+            || has_key("OPENAI_API_KEY")
+            || has_key("TYPESAFE_API_KEY")
         {
             status = "Consultando modelos…".into();
             thread::spawn(move || {
@@ -214,6 +218,10 @@ impl Advisor {
         };
         let a = &w.people[i];
         if user.model.is_empty() || !self.models.contains(&user.model) {
+            return;
+        }
+        if user.model.starts_with("jev-") {
+            self.status = "Jev decide as ações · a conversa usa a IA local".into();
             return;
         }
         if self.chat_pending.is_some() {
@@ -762,6 +770,10 @@ impl Advisor {
 fn atlas_name(pos: usize) -> String {
     crate::sim::atlas::pos_name(pos)
 }
+pub fn has_key(name: &str) -> bool {
+    std::env::var(name).is_ok_and(|k| !k.trim().is_empty())
+}
+
 fn ollama_up() -> bool {
     std::net::TcpStream::connect_timeout(
         &std::net::SocketAddr::from(([127, 0, 0, 1], 11434)),
