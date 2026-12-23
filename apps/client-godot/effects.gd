@@ -177,56 +177,29 @@ static func raft(c,base,moving):
 		c.draw_rect(Rect2(base+Vector2(x,-7),Vector2(3,13)),Color("583e23"))
 		c.draw_rect(Rect2(base+Vector2(x+1,-7),Vector2(1,12)),Color("edcf85"))
 
-static func person(c,p,i,moving):
-	var look=c.data.people[i]
-	var sex=int(look[5]) if look.size()>5 else 0
-	var tex=c.Custom.avatar(c,look[1],look[4],sex)
-	var a=c.data.subjects[i] if c.demo else (c.data.me if c.data.id==i else null)
-	var t=c.elapsed
-	var phase=t*15+i
-	var work=busy(a) and (not moving or int(a.get("wait",0))>0)
-	var act=str(a.action) if work else ""
-	var lift=swing(cycle(t))
-	var base=p.round()
-	if int(c.data.tiles[int(look[0])]) in [1,23]:
-		raft(c,base,moving)
-		c.draw_texture_rect_region(tex,Rect2(base+Vector2(-10,-31),Vector2(20,29)),Rect2(0,0,20,29))
-		return
-	if work and (act=="Extraindo minério" or (act=="Coletando" and int(c.data.tiles[int(a.pos)]) in [3,4,17])):
-		base=c.point(int(a.pos))+Vector2(-23,0)
-	c.draw_line(base+Vector2(-6,0),base+Vector2(6,0),Color("102b2677"),3)
-	if moving and not work:
-		for side in [-1,1]:
-			var stride=round(sin(phase)*side*2)
-			var x=3 if side<0 else 10
-			c.draw_texture_rect_region(tex,Rect2(base+Vector2(x-10+stride,-6-minf(0,stride)),Vector2(7,6)),Rect2(x,23,7,6))
-			c.draw_line(base+Vector2(side*5,-12),base+Vector2(side*6-stride,-8),Color("d79763"),2)
-			var dust=fposmod(phase/TAU+side*0.25,1)
-			var wet=c.data.get("weather",[false])[0]
-			for j in 3:
-				var foot=base+Vector2(side*(3+dust*(3+j*2)),-sin(dust*PI)*(2+j))
-				c.draw_rect(Rect2(foot.round(),Vector2(2,1)),Color(Color("9ce7f5") if wet else Color("edcc89"),0.68*(1-dust)))
-		c.draw_texture_rect_region(tex,Rect2(base+Vector2(-10,-29),Vector2(20,23)),Rect2(0,0,20,23))
-	else:
-		var bend=round(lift*3) if work else 0
-		var lean=round(lift*4-1) if work else 0
-		c.draw_texture_rect_region(tex,Rect2(base+Vector2(-10,-7),Vector2(20,7)),Rect2(0,22,20,7))
-		c.draw_texture_rect_region(tex,Rect2(base+Vector2(-10+lean,-29+bend),Vector2(20,22)),Rect2(0,0,20,22))
-	if not work:return
-	perform(c,a,base,act,lift,t)
-	var item=hand_item(a,c.data.tiles)
-	if item in ["Fruta","Fibra","Tora","Pedra","Tábua","Metal","Minério","Agulha de osso"]:
-		c.draw_texture_rect(c.art[c.ICONS[item]],Rect2(base+Vector2(7,-15+lift*3),Vector2(10,10)),false)
-
-static func cycle(t):
+static func cycle(t:float)->float:
 	return fposmod(t*1.52,1.0)
 
-static func swing(u):
-	if u<0.35:return lerpf(0.28,0.0,smoothstep(0,0.35,u))
-	if u<0.56:return pow((u-0.35)/0.21,2)
-	return 1.0-0.72*smoothstep(0.63,1,u)
+# Golpe por ferramenta: antecipação (vai um pouco além do repouso), queda rápida até o
+# impacto em u=0.56 e recuo próprio: o machado crava, a picareta quica, o martelo repica,
+# a enxada puxa a terra. 0 = no alto, 1 = no alvo.
+static func swing(u:float,tool="")->float:
+	if u<0.4:return lerpf(0.28,-0.12,smoothstep(0,0.34,u))
+	if u<0.56:return lerpf(-0.12,1.0,pow((u-0.4)/0.16,2.2))
+	var after=(u-0.56)/0.44
+	match tool:
+		"pick":return lerpf(1.0-0.3*exp(-after*5)*absf(sin(after*11)),0.28,smoothstep(0.45,1,after))
+		"hammer":return lerpf(1.0-0.42*exp(-after*4.5)*absf(sin(after*9)),0.28,smoothstep(0.6,1,after))
+		"hoe":return lerpf(1.0,0.28,smoothstep(0.5,1,after))
+	return lerpf(1.0+0.05*exp(-after*9)*sin(after*52),0.28,smoothstep(0.3,1,after))
 
-static func burst(c,p,u,col,hot=false):
+static func tool_of(act,kind):
+	if kind==3 or act=="Rachando lenha":return "axe"
+	if kind in [4,17] or act in ["Extraindo minério","Lascando pedras"]:return "pick"
+	if act=="Plantando sementes":return "hoe"
+	return "hammer"
+
+static func burst(c:Node2D,p:Vector2,u:float,col:Color,hot=false):
 	if u<0 or u>=1:return
 	if u<0.22:
 		for axis in [Vector2.RIGHT,Vector2.DOWN]:
@@ -237,17 +210,69 @@ static func burst(c,p,u,col,hot=false):
 		var tail=v.normalized()*4 if hot else Vector2.from_angle(j+u*8)*3
 		c.draw_line(q.round(),(q+tail).round(),Color(col.lightened(0.17*(j%3)),1-u*u),1 if hot else 2)
 
-static func handle(c,p,q):
+static func handle(c:Node2D,p:Vector2,q:Vector2):
 	c.draw_line(p,q,Color("42281c"),4)
 	c.draw_line(p,q,Color("cd8844"),2)
 
-static func arm(c,b,h):
-	var elbow=(b+h)*0.5+Vector2(-1,3)
-	c.draw_line(b,elbow,Color("79432a"),4)
-	c.draw_line(elbow,h,Color("efa96c"),3)
-	c.draw_circle(h,2,Color("ffcb8c"))
+# Círculo pequeno a partir de uma textura: draw_circle monta um polígono de 64 lados a cada chamada.
+static var disc:ImageTexture
+static func dot(c:Node2D,p:Vector2,r:float,col:Color):
+	if disc==null:
+		var img=Image.create(16,16,false,Image.FORMAT_RGBA8)
+		for y in 16:
+			for x in 16:
+				if Vector2(x-7.5,y-7.5).length()<8:img.set_pixel(x,y,Color.WHITE)
+		disc=ImageTexture.create_from_image(img)
+	c.draw_texture_rect(disc,Rect2(p-Vector2(r,r),Vector2(r,r)*2),false,col)
 
-static func perform(c,a,base,act,lift,t):
+# Cabeças de ferramenta prontas em malha (contorno, metal e fio): uma chamada em vez de três polígonos.
+const HEADS={
+	"axe":[Vector2(-2,-3),Vector2(2,-3),Vector2(3,1),Vector2(5,6),Vector2(0,7),Vector2(-5,6),Vector2(-2,1)],
+	"pick":[Vector2(-4,-8),Vector2(2,-3),Vector2(2,3),Vector2(-4,8),Vector2(-1,2),Vector2(-1,-2)],
+	"hammer":[Vector2(-3,-4),Vector2(3,-4),Vector2(3,4),Vector2(-3,4)],
+	"blade":[Vector2(0,0),Vector2(3,0),Vector2(1,6),Vector2(-3,5)],
+}
+static var meshes={}
+static func head_mesh(tool)->ArrayMesh:
+	if meshes.has(tool):return meshes[tool]
+	var shape=PackedVector2Array(HEADS[tool])
+	var layers=[]
+	if tool!="blade":
+		for ring in Geometry2D.offset_polygon(shape,0.65):layers.append([ring,Color("28363e")])
+	layers.append([shape,Color("91a8b6")])
+	var a=shape[2]
+	var b=shape[3]
+	var side=(b-a).normalized().orthogonal()*(0.75 if tool=="blade" else 1.0)
+	layers.append([PackedVector2Array([a-side,b-side,b+side,a+side]),Color("fffde8")])
+	meshes[tool]=mesh_of(layers)
+	return meshes[tool]
+
+# Junta polígonos [pontos, cor] numa malha só.
+static func mesh_of(layers)->ArrayMesh:
+	var points=PackedVector2Array()
+	var colors=PackedColorArray()
+	for layer in layers:
+		for k in Geometry2D.triangulate_polygon(layer[0]):
+			points.append(layer[0][k])
+			colors.append(layer[1])
+	var data=[]
+	data.resize(Mesh.ARRAY_MAX)
+	data[Mesh.ARRAY_VERTEX]=points
+	data[Mesh.ARRAY_COLOR]=colors
+	var mesh=ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
+	return mesh
+
+# Cor da pele de quem está sendo desenhado (motion.gd ajusta antes de chamar).
+static var flesh=Color("efa96c")
+
+static func arm(c:Node2D,b:Vector2,h:Vector2):
+	var elbow=(b+h)*0.5+Vector2(-1,3)
+	c.draw_line(b,elbow,flesh.darkened(0.5),4)
+	c.draw_line(elbow,h,flesh,3)
+	dot(c,h,2,flesh.lightened(0.2))
+
+static func perform(c,a,base:Vector2,act:String,lift:float,t:float):
 	var u=cycle(t)
 	var age=(u-0.56)/0.44
 	var kind=int(c.data.tiles[int(a.pos)]) if act=="Coletando" else -1
@@ -275,31 +300,23 @@ static func perform(c,a,base,act,lift,t):
 			c.draw_rect(Rect2(anvil-Vector2(8,0),Vector2(16,5)),Color("444658") if hot else Color("754626"))
 			c.draw_line(anvil-Vector2(9,0),anvil+Vector2(9,0),Color("a6b2ba") if hot else GOLD,2)
 			if hot:
-				c.draw_circle(anvil,9,Color(1,0.32,0.04,0.16))
+				dot(c,anvil,9,Color(1,0.32,0.04,0.16))
 				c.draw_line(anvil-Vector2(4,2),anvil+Vector2(4,-2),Color("ff9e32"),3)
 		if u>0.39 and u<0.6:
 			for j in 3:
-				c.draw_arc(grip,length+2-j*2,angle-1.25*lift,angle,12,Color(1,0.94,0.72,0.55-j*0.15),1.5)
+				c.draw_arc(grip,length+2-j*2,angle-1.25*lift,angle,8,Color(1,0.94,0.72,0.55-j*0.15),1.5)
 		handle(c,grip-d*5,head+d*2)
 		arm(c,shoulder,grip)
 		arm(c,shoulder-Vector2(6,0),grip+d*4)
-		var shape=[Vector2(-3,-4),Vector2(3,-4),Vector2(3,4),Vector2(-3,4)]
-		if axe:shape=[Vector2(-2,-3),Vector2(2,-3),Vector2(3,1),Vector2(5,6),Vector2(0,7),Vector2(-5,6),Vector2(-2,1)]
-		if pick:shape=[Vector2(-4,-8),Vector2(2,-3),Vector2(2,3),Vector2(-4,8),Vector2(-1,2),Vector2(-1,-2)]
-		var pts=PackedVector2Array()
-		for v in shape:pts.append(head+d*v.x+n*v.y)
-		c.draw_colored_polygon(pts,Color("91a8b6"))
-		pts.append(pts[0])
-		c.draw_polyline(pts,Color("28363e"),1.3)
-		c.draw_line(pts[2],pts[3],Color("fffde8"),2)
+		c.draw_mesh(head_mesh("axe" if axe else "pick" if pick else "hammer"),null,Transform2D(d,n,head))
 		var impact=base+Vector2(24,-10) if axe else base+Vector2(20,-3)
 		burst(c,impact,age,Color("ce8945") if axe or wood else Color("8ca4af") if pick else Color("ff961e"),hot)
 		if pick:burst(c,impact,age*1.6,GOLD,true)
-	elif act in ["Desdobrando tora","Talhando cabos","Preparando caça"] or act.begins_with("Fabricando") or kind in [5,7,8]:
-		var knife=act in ["Talhando cabos","Preparando caça"] or kind>0
+	elif act in ["Desdobrando tora","Talhando cabos"] or act.begins_with("Preparando") or act.begins_with("Fabricando") or kind in [5,7,8]:
+		var knife=act=="Talhando cabos" or act.begins_with("Preparando") or kind>0
 		var slide=0.5-0.5*cos(TAU*u)
 		var h=base+Vector2(4+slide*10,-12+slide*4)
-		var color=Color("87be49") if kind>0 else Color("c56847") if act=="Preparando caça" else Color("d69750")
+		var color=Color("87be49") if kind>0 else Color("c56847") if act.begins_with("Preparando") else Color("d69750")
 		c.draw_line(base+Vector2(7,-3),base+Vector2(27,-3),color.darkened(0.4),6)
 		c.draw_line(base+Vector2(7,-5),base+Vector2(27,-5),color,2)
 		var end=h+Vector2(10 if knife else 16,5)
@@ -339,7 +356,7 @@ static func perform(c,a,base,act,lift,t):
 			c.draw_string(ThemeDB.fallback_font,base+Vector2(6+f*9,-21-f*14),"z",0,-1,9+int(f*4),Color(0.8,0.96,1,1-f))
 	elif act.begins_with("Bebendo") or act=="Lavando-se":
 		arm(c,shoulder,hand)
-		c.draw_circle(hand,2,Color("b8f4ff"))
+		dot(c,hand,2,Color("b8f4ff"))
 		c.draw_arc(base+Vector2(8,0),3+u*7,0,PI,12,Color(0.6,0.96,1,1-u),1)
 		burst(c,base+Vector2(8,0),age,Color("60cfea"),true)
 	elif act.begins_with("Acendendo") or act.begins_with("Alimentando"):
@@ -347,10 +364,34 @@ static func perform(c,a,base,act,lift,t):
 		handle(c,hand,hand+Vector2(9,5))
 		flame(c,hand+Vector2(9,5),lift*0.4)
 	elif act=="Plantando sementes":
-		hand.y+=lift*11
-		arm(c,shoulder,hand)
-		burst(c,base+Vector2(10,-1),age,Color("956033"))
-		for j in 3:c.draw_circle(base+Vector2(6+j*4,-2),1.3,GOLD)
+		if a.get("hoe",false):
+			# Enxada da vila: bate na terra e puxa em direção aos pés.
+			var pull=smoothstep(0,0.5,age)*(1-smoothstep(0.5,1,age))*7
+			var grip=base+Vector2(6+2*lift-pull*0.5,-16+5*lift)
+			var d=Vector2.from_angle(lerpf(-1.9,0.42,lift))
+			var head=grip+d*17-Vector2(pull*0.5,0)
+			handle(c,grip-d*7,head)
+			arm(c,shoulder,grip)
+			arm(c,shoulder-Vector2(6,0),grip-d*5)
+			c.draw_mesh(head_mesh("blade"),null,Transform2D(0,head))
+			burst(c,base+Vector2(18,-1),age*1.3,Color("956033"))
+		else:
+			hand.y+=lift*11
+			arm(c,shoulder,hand)
+			burst(c,base+Vector2(10,-1),age,Color("956033"))
+		for j in 3:dot(c,base+Vector2(6+j*4,-2),1.3,GOLD)
+	elif act=="Pescando":
+		# Linha e boia: a vara cede de leve com o puxão da água.
+		var dip=sin(t*2.3)*1.2+maxf(0,sin(t*0.9))*1.5
+		var grip=base+Vector2(8,-12)
+		var tip=grip+Vector2(15,-12+dip)
+		arm(c,shoulder,grip)
+		arm(c,shoulder-Vector2(6,0),grip-Vector2(3,-2))
+		c.draw_polyline(PackedVector2Array([grip-Vector2(4,-3),grip+Vector2(7,-7+dip*0.2),tip]),Color("8a5a2c"),2)
+		var float_at=base+Vector2(27,-1+sin(t*2.3)*0.8)
+		c.draw_polyline(PackedVector2Array([tip,(tip+float_at)*0.5+Vector2(-1.5,2),float_at]),Color(1,1,1,0.65),0.7)
+		dot(c,float_at,1.6,Color("e2523a"))
+		c.draw_arc(float_at+Vector2(0,1),2+3*fposmod(t*0.6,1),0,PI,8,Color(0.75,0.95,1,0.6*(1-fposmod(t*0.6,1))),0.8)
 	elif act.begins_with("Costurando") or act.begins_with("Fazendo") or act=="Testando amarras":
 		c.draw_rect(Rect2(base+Vector2(5,-8),Vector2(12,7)),Color("a85a32"))
 		arm(c,shoulder,hand)
@@ -363,7 +404,7 @@ static func perform(c,a,base,act,lift,t):
 	elif act.begins_with("Comendo") or kind>=0:
 		hand=base+Vector2(10-lift*6,-9-lift*6)
 		arm(c,shoulder,hand)
-		c.draw_circle(hand,3,Color("d94330"))
+		dot(c,hand,3,Color("d94330"))
 		c.draw_line(hand+Vector2(0,-2),hand+Vector2(3,-5),Color("a9d456"),2)
 
 static func sparks(c,origin,t):
