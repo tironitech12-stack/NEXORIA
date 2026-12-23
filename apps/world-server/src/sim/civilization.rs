@@ -201,6 +201,10 @@ impl Village {
         self.history
             .push_back(format!("Dia {} · {msg}", t / 1440 + 1));
     }
+    #[cfg(test)]
+    pub(super) fn status_line(&self) -> &str {
+        &self.status
+    }
     pub(super) fn collect(&mut self, coins: u32) {
         self.tax += coins;
     }
@@ -216,6 +220,9 @@ impl Village {
             }
         }
         self.stock.insert("Pão".into(), 90);
+        if era > 0 {
+            self.stock.insert("Fornalha".into(), 1);
+        }
         for (item, from) in [("Tijolo", 1), ("Aço", 2), ("Energia", 3), ("Vidro", 3)] {
             if era >= from {
                 self.stock.insert(item.into(), 24);
@@ -468,7 +475,7 @@ impl Land {
         self.village.status = format!("{} · coleta de {k}", a.name);
         true
     }
-    fn ecology(&mut self) {
+    pub(super) fn ecology(&mut self) {
         let t = self.tick;
         if !t.is_multiple_of(120) {
             return;

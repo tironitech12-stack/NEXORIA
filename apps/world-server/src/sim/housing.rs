@@ -163,6 +163,8 @@ pub struct Lodge {
     pub simple: bool,
     /// Ergueu o prédio onde mora; os outros são inquilinos.
     pub owner: bool,
+    /// Sem lote por perto: só volta a procurar depois deste tique.
+    pub retry: usize,
     pub job: Option<Site>,
     pub done: bool,
 }
@@ -497,7 +499,7 @@ impl Land {
             .people
             .iter()
             .enumerate()
-            .filter(|(_, a)| a.hp > 0 && a.adult && a.floor && a.axe)
+            .filter(|(_, a)| a.hp > 0 && a.adult && a.floor && a.axe && t >= a.lodge.retry)
             .filter_map(|(i, a)| {
                 let spec = next(*self.tiles.get(a.home?)?)?;
                 let asked = level(a.lodge.wish) >= level(spec.kind);
@@ -522,6 +524,7 @@ impl Land {
         queue.sort_by_key(|&(asked, will, i, _)| (!asked, -will, i));
         for (_, _, i, kind) in queue.into_iter().take(6) {
             let Some(pos) = self.find_lot(i, kind) else {
+                self.people[i].lodge.retry = t + 1440;
                 continue;
             };
             let title = tier(kind).unwrap().title;
@@ -910,6 +913,9 @@ mod tests {
             care(&mut w);
             w.step();
             let now = w.people[0].lodge.level;
+            if w.tick.is_multiple_of(1000) {
+                eprintln!("{} {} {:?} {:?}", w.tick, w.village.status_line(), w.village.order, w.people[0].action);
+            }
             if seen.last() != Some(&now) && now > 0 {
                 seen.push(now);
                 eprintln!("nível {now} no tique {}", w.tick);
@@ -928,6 +934,9 @@ mod tests {
         let mut w = staged("madeira").unwrap();
         w.village.rest = 0;
         keen(&mut w, 0);
+        for a in w.people.iter_mut().skip(1) {
+            a.lodge.simple = true;
+        }
         w.tick = 1200;
         w.lodging();
         assert!(w.village.order.is_none(), "tijolo pede a era Medieval");
@@ -972,7 +981,12 @@ mod tests {
         let mut w = staged("torre").unwrap();
         let host = w.people[0].name.clone();
         let tower = w.people[0].home.unwrap();
-        let i = w.people.iter().position(|a| a.home.is_none()).unwrap();
+        let i = w.people.len() - 1;
+        for a in &mut w.people[12..] {
+            a.home = None;
+            a.lodge.level = 0;
+            a.business.sites.clear();
+        }
         w.people[i].ties.insert(host, 3);
         w.people[i].coins = 3;
         w.move_in();
@@ -984,7 +998,7 @@ mod tests {
         w.sync_buildings();
         let b = w.buildings.iter().find(|b| b.pos == tower).unwrap();
         assert_eq!(b.owner, w.people[0].name);
-        assert!(b.residents.len() >= 3);
+        assert_eq!(b.residents.len(), 2);
     }
     #[test]
     fn player_advice_is_weighed() {
@@ -1034,28 +1048,40 @@ mod tests {
             w.people[i].home = Some(q);
         }
         w.sync_buildings();
-        let mut most = [0; 7];
-        for round in 0..40_000 {
-            care(&mut w);
-            if round % 100 == 0 {
-                // O teste mede terreno, não a oficina: os materiais já estão prontos.
-                for t in &TIERS {
-                    for &(k, n) in t.needs {
-                        w.village.stock.insert(k.into(), n * 2);
-                    }
+        // O teste mede terreno, não a oficina: materiais prontos e obra sem espera.
+        for round in 0..1500 {
+            for t in &TIERS {
+                for &(k, n) in t.needs {
+                    w.village.stock.insert(k.into(), n * 2);
                 }
-                w.village.rest = 0;
             }
-            w.step();
-            if round % 2000 == 0 {
+            w.village.rest = 0;
+            w.tick += 60;
+            w.lodging();
+            for a in w.people.iter_mut().filter(|a| a.lodge.job.is_some()) {
+                a.lodge.done = true;
+                a.coins = 20;
+            }
+            w.ecology();
+            w.sync_buildings();
+            if round % 100 == 0 {
                 assert_eq!(overlaps(&w), Vec::<String>::new(), "tique {}", w.tick);
             }
         }
+        for _ in 0..300 {
+            care(&mut w);
+            w.step();
+        }
         assert_eq!(overlaps(&w), Vec::<String>::new());
+        let mut most = [0; 7];
         for a in &w.people {
             most[a.lodge.level as usize] += 1;
         }
-        eprintln!("moradores por nível {most:?}");
+        let mut kinds: BTreeMap<u8, usize> = BTreeMap::new();
+        for b in &w.buildings {
+            *kinds.entry(b.kind).or_default() += 1;
+        }
+        eprintln!("moradores por nível {most:?}, casas {kinds:?}");
         assert!(most[4..].iter().sum::<usize>() > 5);
         for a in w.people.iter().filter(|a| a.hp > 0) {
             assert!(

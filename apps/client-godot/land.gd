@@ -4,7 +4,8 @@ extends Node2D
 const SIZE := 16
 const BUDGET_MS := 8.0
 const SPARE := 2
-const SOLID := ["hut", "house", "depot", "sawmill", "shop", "cave"]
+const Homes = preload("res://homes.gd")
+const SOLID := ["casa_tijolo", "casa_moderna", "predio_baixo", "predio_alto", "hut", "house", "depot", "sawmill", "shop", "cave"]
 
 class Chunk extends Node2D:
 	var land
@@ -285,7 +286,7 @@ func place(c: Chunk, i: int, k: int, p: Vector2, row: int, tiles: Array):
 		n = game.plant_name(i, k)
 	elif k == 4:
 		n = "stone"
-	elif k == 6 or (k >= 9 and k <= 13):
+	elif k == 6 or (k >= 9 and k <= 13) or Homes.has(k):
 		n = game.building_art(k)
 		s = game.building_scale(k)
 	add(c, row, n, p, s, i)
