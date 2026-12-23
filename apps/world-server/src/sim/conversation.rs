@@ -744,7 +744,9 @@ impl Person {
 
     fn reply_memory(&self, s: &str) -> String {
         // Só o próprio jogador ouve o que comprometeria a pessoa.
-        let safe = |line: &str| self.player || !schemes::guide::private(line);
+        let safe = |line: &str| {
+            !line.contains(schemes::SECRET) && (self.player || !schemes::guide::private(line))
+        };
         let hit = self
             .life
             .milestones

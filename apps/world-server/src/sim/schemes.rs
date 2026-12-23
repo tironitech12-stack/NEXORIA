@@ -17,6 +17,9 @@ mod power;
 mod temper;
 pub(crate) use temper::Temper;
 
+/// Marca de tudo que a pessoa esconde. Linha com isto nunca sai da cabeça dela, seja qual for o texto.
+pub(crate) const SECRET: &str = "Em segredo · ";
+
 /// Catálogo: id usado no save, na IA e na tela; frase que explica a escolha para a IA.
 pub(crate) const ACTS: [(&str, &str); 16] = [
     ("roubar", "pegar algo dessa pessoa sem que ela veja"),
@@ -93,6 +96,8 @@ pub struct Shade {
     /// Medo por pessoa, 0..=100. Quem teme cede, foge ou se cala.
     pub dread: BTreeMap<String, u8>,
     pub secrets: VecDeque<Secret>,
+    /// Quem esta pessoa percebeu olhando quando fez algo que esconde: nome -> tick.
+    pub seen_by: BTreeMap<String, usize>,
     pub tips: VecDeque<Tip>,
     /// Bando a que pertence (chave em `Chronicle::gangs`), vazio se nenhum.
     pub gang: String,
@@ -104,6 +109,10 @@ pub struct Shade {
     pub slain_by: String,
     /// Próximo tick em que volta a considerar uma trama.
     pub next: usize,
+    /// Recurso que o bando desta pessoa domina agora. Mantido por `power::upkeep`.
+    pub hold: String,
+    /// Quanto o preço sobe por causa de um monopólio (0..=3). Mantido por `power::upkeep`.
+    pub squeeze: u8,
     /// Último tick em que um modelo externo decidiu por ela; por um tempo o sorteio local espera.
     pub minded: usize,
 }
@@ -115,6 +124,8 @@ pub struct Gang {
     /// Recurso dominado: "madeira", "comida", "minério"... vazio se nenhum.
     pub grip: String,
     pub vault: u32,
+    /// Tributo pago em mercadoria: quase ninguém tem moeda no começo do vale.
+    pub stash: BTreeMap<String, u32>,
     pub since: usize,
 }
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
@@ -212,10 +223,15 @@ impl Land {
         };
         self.begin(i, c, by)
     }
+    /// Anota na memória algo que a pessoa não contaria a ninguém.
+    pub(crate) fn confide(&mut self, i: usize, text: &str) {
+        let t = self.tick;
+        self.people[i].note(t, &format!("{SECRET}{text}"));
+    }
     pub(crate) fn begin(&mut self, i: usize, c: Chance, by: &str) -> bool {
         let (t, target) = (self.tick, self.people[c.target].name.clone());
         let a = &mut self.people[i];
-        a.trace(t, &format!("Tramei {} · {target} · {}", c.act, c.why));
+        a.trace(t, &format!("{SECRET}Tramei {} · {target} · {}", c.act, c.why));
         a.life.shade.scheme = Some(Scheme {
             act: c.act.into(),
             target,
@@ -253,7 +269,9 @@ impl Land {
         if first {
             return;
         }
-        let all = self.chances(i);
+        // Peso 1 é possível, mas só acontece com conselho ou decisão de um modelo externo.
+        let mut all = self.chances(i);
+        all.retain(|c| c.weight > 1);
         let total: usize = all.iter().map(|c| c.weight as usize).sum();
         // Peso de não fazer nada: gente comum quase sempre segue a vida.
         let mut roll = chaos(self.seed ^ 0x5eed, t, i) % (total + 160);
@@ -291,7 +309,19 @@ impl Land {
         if self.people[i].action.starts_with("Fugindo") {
             return;
         }
-        if distance(self.people[i].pos, self.people[j].pos) > 1 {
+        // Fome, sede e sono vêm antes da trama: solta a caminhada e deixa a vida agir.
+        if !self.people[i].guide_ready() {
+            let a = &mut self.people[i];
+            if a.seek == s.target {
+                a.seek.clear();
+                a.seek_cell = None;
+                a.focus.clear();
+                a.until = t;
+            }
+            return;
+        }
+        // `seek_friend` para a 2 casas; exigir menos deixaria a pessoa parada até desistir.
+        if distance(self.people[i].pos, self.people[j].pos) > 2 {
             // Reaproveita a caminhada até uma pessoa (`guide_seeks`).
             let a = &mut self.people[i];
             a.seek = s.target;

@@ -77,7 +77,15 @@ pub(super) fn quote_board(a: &Person) -> (u8, String) {
     if a.life.identity.points[3] >= 4 {
         reasons.push("comparei o trabalho da serraria com o que posso pedir");
     }
-    let price = price.clamp(1, 6) as u8;
+    let squeeze = a.life.shade.squeeze as i32;
+    if a.life.shade.hold == "madeira" {
+        price += squeeze;
+        reasons.push("a madeira daqui passa pela minha mão");
+    } else if squeeze > 0 {
+        price += squeeze;
+        reasons.push("alguém segurou a madeira e ela sumiu do mercado");
+    }
+    let price = price.clamp(1, 6 + squeeze) as u8;
     if reasons.is_empty() {
         reasons.push("usei o trabalho da tábua como base");
     }
@@ -98,13 +106,13 @@ fn join_reasons(reasons: &[&str]) -> String {
 }
 
 pub(super) fn notice_shops(w: &mut Land) {
-    let shops: Vec<(usize, String, u8, u8)> = w
+    let shops: Vec<(usize, String, u8, usize)> = w
         .people
         .iter()
         .filter(|p| p.hp > 0 && p.has_shop() && p.business.price > 0)
         .filter_map(|p| {
             p.shop_pos()
-                .map(|pos| (pos, p.name.clone(), p.business.price, p.business.offers))
+                .map(|pos| (pos, p.name.clone(), p.business.price, corner(p) as usize - 1))
         })
         .collect();
     if shops.is_empty() {
@@ -120,9 +128,13 @@ pub(super) fn notice_shops(w: &mut Land) {
         }
         let Some((pos, _, price, _)) = shops
             .iter()
-            .filter(|(_, name, _, _)| name != &a.name)
-            .min_by_key(|(pos, _, _, _)| distance(a.pos, *pos))
+            // Boicote: ninguém compra de quem odeia. E anda mais para fugir de monopólio.
+            .filter(|(_, name, _, _)| {
+                name != &a.name && a.life.shade.grudge.get(name).copied().unwrap_or(0) < 40
+            })
+            .min_by_key(|(pos, _, _, extra)| distance(a.pos, *pos) + extra * 30)
         else {
+            a.business.order = None;
             continue;
         };
         a.business.seen_price = *price;
@@ -215,17 +227,24 @@ impl Person {
     }
 }
 
+/// Quanto cada unidade custa a mais na mão de quem domina o recurso (1 = sem monopólio).
+fn corner(a: &Person) -> u8 {
+    1 + if a.life.shade.hold.is_empty() { 0 } else { a.life.shade.squeeze }
+}
 pub(super) fn trade(a: &mut Person, b: &mut Person, t: usize) {
-    if a.bag[0] > 0
+    let same = !a.life.shade.gang.is_empty() && a.life.shade.gang == b.life.shade.gang;
+    let ask = |p: &Person, item| if p.life.shade.hold == item && !same { corner(p) } else { 1 };
+    let (logs, fruit) = (ask(a, "comida"), ask(b, "madeira"));
+    if a.bag[0] >= fruit
         && b.bag[0] == 0
-        && b.bag[1] > 0
+        && b.bag[1] >= logs
         && a.bag[1] == 0
         && (b.hunger > a.hunger || (b.bag[1] > 1 && a.hunger < 45))
     {
-        a.bag[0] -= 1;
-        b.bag[0] = b.bag[0].saturating_add(1);
-        b.bag[1] -= 1;
-        a.bag[1] = a.bag[1].saturating_add(1);
+        a.bag[0] -= fruit;
+        b.bag[0] = b.bag[0].saturating_add(fruit);
+        b.bag[1] -= logs;
+        a.bag[1] = a.bag[1].saturating_add(logs);
         a.note(t, &format!("Dei fruta a {} por madeira.", b.name));
         b.note(t, &format!("Troquei madeira por fruta com {}.", a.name));
         *a.ties.entry(b.name.clone()).or_default() += 1;
