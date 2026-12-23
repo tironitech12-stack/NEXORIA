@@ -190,6 +190,8 @@ const PROFILES=["Inventivo","Cauteloso","Coletor"]
 var music = preload("res://music.gd").new()
 var opening = preload("res://intro.gd").new()
 var pointer = preload("res://cursor.gd").new()
+const Touch=preload("res://touch.gd")
+var touch # camada de toque, só no celular
 const Land = preload("res://land.gd")
 var land = Land.new()
 var ambient = preload("res://ambient.gd").new() # AMBIENTE
@@ -210,6 +212,10 @@ func _ready():
 	land.setup(self)
 	add_child(land)
 	add_child(ui)
+	if Touch.on():
+		touch=Touch.new()
+		add_child(touch)
+		touch.setup(self)
 	if FileAccess.file_exists("user://local.key"):
 		key=FileAccess.get_file_as_string("user://local.key").strip_edges()
 	if key.length()!=64:
@@ -225,6 +231,7 @@ func _ready():
 	opening.fullscreen_requested.connect(toggle_window)
 	add_child(opening)
 	add_child(pointer)
+	if touch!=null:touch.dress_menu()
 	ambient.setup(self) # AMBIENTE
 	build()
 	connect_local()
@@ -239,12 +246,14 @@ func server_url():
 		return ("wss://" if https else "ws://")+host
 	if OS.has_environment("NEXORIA_WS"):
 		return OS.get_environment("NEXORIA_WS")
+	if Touch.on():return Touch.server()
 	return "ws://127.0.0.1:17343" if OS.has_environment("NEXORIA_TEST") else "ws://127.0.0.1:17342"
 
 func connect_local():
 	ws=WebSocketPeer.new()
 	ws.inbound_buffer_size=16777216
-	ws.connect_to_url(server_url())
+	var url=server_url()
+	if url!="":ws.connect_to_url(url)
 	ready_ws=false
 	state={}
 	rev=0
@@ -1241,6 +1250,7 @@ func step_dir(dx,dy):
 	follow=true
 
 func click_candidates(screen):
+	if Touch.on():return [screen] # o toque já chega nas unidades certas
 	var pts=[screen,get_viewport().get_mouse_position()]
 	var view=get_viewport_rect().size
 	var win=Vector2(DisplayServer.window_get_size())

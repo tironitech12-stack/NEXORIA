@@ -4,6 +4,7 @@ const T=preload("res://theme.gd")
 const Pixels=preload("res://pixels.gd")
 const Files=preload("res://files.gd")
 const Custom=preload("res://custom.gd")
+const Touch=preload("res://touch.gd")
 const CELL=19
 const MAP_ZOOM=2.35
 const TOOLS=["Lápis","Borracha","Balde","Conta-gotas"]
@@ -33,6 +34,7 @@ var undo
 var redo
 var mirror
 var sample=ImageTexture.new()
+var shelf_at=Vector2(690,38)
 
 func open(c,parent,start,sex,callback):
 	game=c
@@ -97,9 +99,24 @@ func open(c,parent,start,sex,callback):
 	note.vertical_alignment=VERTICAL_ALIGNMENT_TOP
 	T.button(root,"Cancelar",690,551,110,38,queue_free)
 	Custom.gild(T.button(root,"Usar este boneco",806,551,138,38,finish))
+	if Touch.on():stack_columns()
 	say("Escolha um modelo e use como está, ou pinte por cima.")
 	refresh()
 	popup_centered()
+
+# No celular a terceira coluna desce para baixo do desenho: a tela rola e nada encolhe.
+func stack_columns():
+	size=Vector2i(682,966)
+	root.size=size
+	root.get_child(0).size=size
+	for node in root.get_children():
+		if node.position.x>=690:
+			node.position+=Vector2(-674,602) if node.position.y<270 else Vector2(-274,366)
+		elif node.position.x>=416 and node.position.y>=350:node.position.y+=18
+	for i in swatches.size():
+		swatches[i].position.y=244+i/5*42
+		swatches[i].size.y=40
+	shelf_at=Vector2(16,640)
 
 func say(text):
 	note.text=text
@@ -140,14 +157,14 @@ func fill_shelf():
 	for b in thumbs:b.queue_free()
 	thumbs.clear()
 	for i in 2:
-		var b=T.button(root,Custom.GENDERS[i],690+i*129,38,125,34,func():
+		var b=T.button(root,Custom.GENDERS[i],shelf_at.x+i*129,shelf_at.y,125,34,func():
 			shelf=i
 			fill_shelf())
 		if i==shelf:Custom.gild(b)
 		thumbs.append(b)
 	for i in 8:
 		var tex=Custom.texture(game,"%s%d"%["hm"[shelf],i+1])
-		var b=T.button(root,"",690+i%4*64,80+i/4*92,62,88,choose.bind(tex,i),Custom.MODELS[shelf][i])
+		var b=T.button(root,"",shelf_at.x+i%4*64,shelf_at.y+42+i/4*92,62,88,choose.bind(tex,i),Custom.MODELS[shelf][i])
 		b.accessibility_name=Custom.MODELS[shelf][i]
 		T.picture(b,tex,1,0,60,87)
 		thumbs.append(b)
