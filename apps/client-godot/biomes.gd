@@ -582,7 +582,18 @@ func wind() -> float:
 		return clampf(float(wind_source.call()), -1, 1)
 	return sin(clock * .31) * .5 + sin(clock * .83 + 1.7) * .3 + (.35 if raining() else 0.0)
 
+# O vento é o do ambient.gd, quando ele está no jogo.
+var linked := false
+func link_ambient():
+	linked = true
+	var ambient = game.get("ambient")
+	if ambient == null:
+		return
+	wind_source = func(): return ambient.breeze / 30.0
+
 func tick(dt: float):
+	if not linked:
+		link_ambient()
 	if game.screen != "world" or game.data.is_empty() or game.data.get("tiles", []).size() != 204800:
 		return
 	var started := Time.get_ticks_usec()
@@ -624,7 +635,14 @@ func bloom_tree(n: String):
 		return
 	if not trees.has(n):
 		trees[n] = tex.region
-	tex.region = trees[n] if season in [0, 3] else game.art.tree2.region
+	var bloom := season in [0, 3]
+	tex.region = trees[n] if bloom else game.art.tree2.region
+	# As folhas que o ambient.gd solta desta árvore: pétalas na florada, verdes no resto do ano.
+	var ambient = game.get("ambient")
+	if ambient != null:
+		var petals := [Color("f7c638"), Color("ffe169"), Color("e3a126")] if n == "tree6" else [Color("e67fb0"), Color("f8a9cb"), Color("c75690")]
+		ambient.palettes[n] = petals if bloom else ambient.palette("tree2")
+		ambient.palettes["copa " + n] = petals if bloom else ambient.foliage("tree2")
 
 func watch_works():
 	if turn % 20 != 0:
