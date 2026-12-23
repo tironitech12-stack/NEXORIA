@@ -44,9 +44,10 @@ pub(super) fn chances(w: &Land, i: usize, temper: &Temper) -> Vec<Chance> {
     drafts.extend(gang::chances(w, i, temper, &near));
     drafts.extend(whisper::chances(w, i, temper, &near));
     for d in &mut drafts {
+        // Possibilidade real nunca some: com peso 1, só o conselho do jogador a faz crescer.
         d.weight -= distance(w.people[i].pos, w.people[d.target].pos) as i32 / 8;
+        d.weight = d.weight.max(1);
     }
-    drafts.retain(|d| d.weight > 0);
     drafts.sort_by_key(|d| std::cmp::Reverse(d.weight));
     // Dois alvos por ato bastam; o conselho do jogador mantém o alvo que ele citou.
     let tips = &w.people[i].life.shade.tips;
@@ -55,7 +56,7 @@ pub(super) fn chances(w: &Land, i: usize, temper: &Temper) -> Vec<Chance> {
         let same = kept.iter().filter(|c| c.act == d.act).count();
         let tipped = tips
             .iter()
-            .any(|tip| tip.act == d.act && tip.target == w.people[d.target].name);
+            .any(|tip| tip.target == w.people[d.target].name);
         if same < 2 || tipped {
             kept.push(Chance {
                 act: d.act,

@@ -447,6 +447,7 @@ impl Land {
         }
     }
     pub(super) fn settlement(&mut self) {
+        let living = self.living();
         let t = self.tick;
         self.ecology();
         self.ensure_landmarks();
@@ -477,7 +478,7 @@ impl Land {
         }
         if t.is_multiple_of(1440)
             && pop < 3
-            && self.people.len() < super::super::MAX_PEOPLE / 2
+            && living < super::super::MAX_PEOPLE / 2
             && members.iter().any(|&i| self.people[i].stage() >= 1)
         {
             let name = format!("Migrante {}", self.people.len() + 1);
@@ -548,7 +549,7 @@ impl Land {
                 }
             }
             if v.era >= 1
-                && self.people.len() + v.families.iter().filter(|f| !f.adult).count()
+                && living + v.families.iter().filter(|f| !f.adult).count()
                     < super::super::MAX_PEOPLE / 2
             {
                 let pair = members
@@ -579,7 +580,7 @@ impl Land {
                 .families
                 .iter_mut()
                 .find(|f| !f.adult && t >= f.born + 18 * 365 * 1440)
-                && self.people.len() < super::super::MAX_PEOPLE / 2
+                && living < super::super::MAX_PEOPLE / 2
             {
                 f.adult = true;
                 let [x, y] = f.parents;

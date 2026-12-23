@@ -1,6 +1,5 @@
 use super::*;
 
-const VALE_CAP: usize = crate::MAX_PEOPLE;
 const ROMANCE_NEED: u16 = 6;
 const PREGNANCY: usize = 160;
 const STAGE_AT: [usize; 4] = [40, 110, 230, 400];
@@ -99,7 +98,7 @@ impl Land {
             if !ready {
                 continue;
             }
-            if self.people.len() >= VALE_CAP {
+            if self.full() {
                 continue;
             }
             let tick = self.tick;
@@ -126,7 +125,7 @@ impl Land {
             .map(|(i, _)| i)
             .collect();
         for i in due {
-            if self.people.len() >= VALE_CAP {
+            if self.full() {
                 self.people[i].due = Some(self.tick + 40);
                 continue;
             }

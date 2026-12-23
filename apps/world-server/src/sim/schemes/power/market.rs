@@ -11,10 +11,10 @@ const TRADES: [Trade; 3] = [
 ];
 /// Vizinhança em que um domínio faz sentido: ninguém controla o vale inteiro a pé.
 const REGION: usize = 50;
-/// Vontade mínima: vizinho comum e só um pouco ganancioso não sai comprando tudo.
+/// Vontade mínima: vizinho comum e só um pouco ganancioso não sai comprando tudo sozinho.
 const DRIVE: i32 = 18;
 /// Menos que isto na mão do bando não é domínio.
-const FLOOR: u32 = 16;
+const FLOOR: u32 = 14;
 
 fn items(res: &str) -> &'static [&'static str] {
     TRADES.iter().find(|t| t.0 == res).map_or(&[], |t| t.1)
@@ -74,13 +74,10 @@ pub(super) fn chances(w: &Land, i: usize, temper: &Temper, near: &[usize]) -> Ve
     let a = &w.people[i];
     let base = (temper.greed as i32 + temper.cunning as i32) / 3 - temper.honor as i32 / 4;
     let mut out = vec![];
-    if near.is_empty() || base + 20 < DRIVE {
-        return out;
-    }
     let busy = grip(w, i);
     for (res, _, words) in TRADES {
         let pull = base + lean(a, words);
-        if pull < DRIVE || (!busy.is_empty() && busy != res) || means(a, items(res)) < 2 {
+        if (!busy.is_empty() && busy != res) || means(a, items(res)) < 2 {
             continue;
         }
         let (ours, all, _) = share(w, i, res);
@@ -90,7 +87,7 @@ pub(super) fn chances(w: &Land, i: usize, temper: &Temper, near: &[usize]) -> Ve
             if can < 2
                 || allies(w, i, j)
                 || grudge(w, j, i) >= 40
-                || recent(w, "monopolizar", &a.name, j, REST * 2)
+                || recent(w, "monopolizar", &a.name, j, REST)
             {
                 continue;
             }
@@ -115,7 +112,7 @@ pub(super) fn chances(w: &Land, i: usize, temper: &Temper, near: &[usize]) -> Ve
             out.push(Draft {
                 act: "monopolizar",
                 target: j,
-                weight: pull - 6 + part / 6 + (can as i32).min(12) / 3,
+                weight: if pull < DRIVE { 1 } else { pull + part / 6 + (can as i32).min(12) / 3 },
                 why: tune(why, res),
             });
         }
@@ -212,7 +209,7 @@ fn tune(mut text: String, res: &str) -> String {
 /// O domínio só existe quando o grupo segura mesmo a maior parte da vizinhança.
 fn settle(w: &mut Land, i: usize, j: usize, res: &str) {
     let (ours, all, out) = share(w, i, res);
-    if !grip(w, i).is_empty() || ours < FLOOR || out == 0 || ours * 100 < all * 45 {
+    if !grip(w, i).is_empty() || ours < FLOOR || out == 0 || ours * 100 < all * 40 {
         return;
     }
     // Quem age sozinho abre uma casa de um só; o nome dela aparece quando o preço muda.
@@ -309,7 +306,7 @@ fn check(w: &mut Land, name: &str) {
     let (ours, all, _) = share(w, boss, &g.grip);
     if rebels.len() >= out.len().clamp(1, 2) && rebels.len() * 3 >= out.len() {
         revolt(w, name, boss, &rebels, &g.grip);
-    } else if ours < FLOOR / 2 || ours * 100 < all * 35 {
+    } else if ours < FLOOR / 2 || ours * 100 < all * 30 {
         let rival = out
             .iter()
             .copied()

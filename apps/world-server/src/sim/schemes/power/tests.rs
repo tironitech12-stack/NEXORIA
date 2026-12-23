@@ -306,7 +306,9 @@ fn peaceful_people_see_almost_nothing() {
         p.life.identity.points[7] = 5;
     }
     let t = Temper::of(&w.people[0]);
-    assert!(chances(&w, 0, &t).is_empty());
+    // Continuam possíveis para o conselho do jogador, mas ninguém pacífico puxa sozinho.
+    let all = chances(&w, 0, &t);
+    assert!(!all.is_empty() && all.iter().all(|c| c.weight == 1), "{all:?}");
 }
 
 /// Vale social rápido: tramas reais, com caminhada em linha reta e coleta resumida.
@@ -424,12 +426,21 @@ fn full_valley() {
         .unwrap_or(518);
     let mut w = Land::new(seed, false);
     w.settle_fifty();
+    // Comparação: o mesmo vale sem trama nenhuma.
+    if std::env::var_os("NEXORIA_POWER_OFF").is_some() {
+        w.people.iter_mut().for_each(|p| p.life.shade.next = usize::MAX);
+    }
+    let mut dead = vec![false; 200];
     let (start, mut tally) = (std::time::Instant::now(), Tally::default());
     let (mut spent, mut began) = (std::time::Duration::ZERO, BTreeMap::<String, usize>::new());
     let mut going = vec![false; 200];
     for _ in 0..ticks {
         w.step();
         for (i, p) in w.people.iter().enumerate() {
+            if p.hp <= 0 && !dead[i] {
+                dead[i] = true;
+                println!("morte t{} {} · {} · fome {} sede {} · {:?}", w.tick, p.name, p.action, p.hunger, p.thirst, p.log.iter().take(6).collect::<Vec<_>>());
+            }
             let on = p.life.shade.scheme.as_ref();
             if let Some(s) = on.filter(|_| !going[i]) {
                 *began.entry(s.act.clone()).or_default() += 1;

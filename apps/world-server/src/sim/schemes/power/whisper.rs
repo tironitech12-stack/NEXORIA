@@ -73,7 +73,6 @@ pub(super) fn chances(w: &Land, i: usize, temper: &Temper, near: &[usize]) -> Ve
     let schemer = a.life.intrigue || cunning + greed > honor + 60;
     for &j in near {
         if let Some((k, hated)) = victim(w, i, j)
-            && (hated || schemer)
             && !allies(w, i, j)
             && !recent(w, "boato", &a.name, j, REST)
         {
@@ -81,6 +80,7 @@ pub(super) fn chances(w: &Land, i: usize, temper: &Temper, near: &[usize]) -> Ve
             let bond = partners(w, j, k);
             let weight = cunning / 2 + hate / 3 - honor / 4 + sly / 2 + if bond { 4 } else { 0 }
                 - if hated { 0 } else { 8 };
+            let weight = if hated || schemer { weight } else { 1 };
             let lines: &[&str] = if hated {
                 &[
                     "{k} me fez mal. Se {j} ouvir a minha versão, {k} fica sem apoio",

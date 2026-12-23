@@ -12,7 +12,7 @@ use super::*;
 use serde_json::{Value, json};
 
 mod conflict;
-mod guide;
+pub(crate) mod guide;
 mod power;
 mod temper;
 pub(crate) use temper::Temper;
@@ -74,9 +74,14 @@ pub struct Secret {
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Tip {
+    /// Ato aconselhado; vazio num desaconselho geral ("larga essa vida").
     pub act: String,
     pub target: String,
     pub at: usize,
+    /// "Não faça isso."
+    pub against: bool,
+    /// Morador que aconselhou; vazio quando foi o jogador da própria pessoa.
+    pub from: String,
 }
 /// Lado sombrio (e a reparação) de cada pessoa. Fica em `life.shade`.
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
@@ -103,6 +108,8 @@ pub struct Shade {
     pub hold: String,
     /// Quanto o preço sobe por causa de um monopólio (0..=3). Mantido por `power::upkeep`.
     pub squeeze: u8,
+    /// Último tick em que um modelo externo decidiu por ela; por um tempo o sorteio local espera.
+    pub minded: usize,
 }
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -140,6 +147,8 @@ pub struct Chronicle {
 pub(crate) const EVENTS: usize = 60;
 /// Intervalo médio entre duas considerações da mesma pessoa.
 const PONDER: usize = 360;
+/// Sem resposta do modelo externo por este tempo, a IA local volta a decidir.
+const SILENCE: usize = PONDER * 3;
 const PATIENCE: usize = 260;
 
 impl Land {
@@ -172,6 +181,7 @@ impl Land {
         for c in &mut all {
             c.weight = guide::sway(self, i, c, &temper);
         }
+        all.retain(|c| c.weight > 0);
         all.sort_by_key(|c| std::cmp::Reverse(c.weight));
         all.truncate(8);
         all
@@ -189,6 +199,9 @@ impl Land {
     }
     /// Resposta da IA externa: "roubar:Davi" ou "nada". Só vale se ainda for possível.
     pub(crate) fn choose_chance(&mut self, i: usize, id: &str, by: &str) -> bool {
+        if i < self.people.len() {
+            self.people[i].life.shade.minded = self.tick;
+        }
         if !self.at_ease(i) {
             return false;
         }
@@ -237,18 +250,26 @@ impl Land {
         let t = self.tick;
         let jitter = chaos(self.seed, t, i) % (PONDER / 2);
         let first = self.people[i].life.shade.next == 0;
+        let minded = self.people[i].life.shade.minded;
+        if minded > 0 && t < minded + SILENCE {
+            self.people[i].life.shade.next = minded + SILENCE;
+            return;
+        }
         self.people[i].life.shade.next = t + PONDER * 3 / 4 + jitter;
         if first {
             return;
         }
-        let all = self.chances(i);
+        // Peso 1 é possível, mas só acontece com conselho ou decisão de um modelo externo.
+        let mut all = self.chances(i);
+        all.retain(|c| c.weight > 1);
         let total: usize = all.iter().map(|c| c.weight as usize).sum();
         // Peso de não fazer nada: gente comum quase sempre segue a vida.
         let mut roll = chaos(self.seed ^ 0x5eed, t, i) % (total + 160);
         for c in all {
             let w = c.weight as usize;
             if roll < w {
-                self.begin(i, c, "local");
+                let by = if guide::urged(self, i, &c) { "jogador" } else { "local" };
+                self.begin(i, c, by);
                 return;
             }
             roll -= w;

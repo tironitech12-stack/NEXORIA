@@ -68,13 +68,12 @@ pub(super) fn chances(w: &Land, i: usize, temper: &Temper, near: &[usize]) -> Ve
             } else if food(b) <= 1 || b.home.is_none() {
                 (8, &["{j} tem pouco. Quem recebe ajuda na hora certa fica devendo"])
             } else {
-                continue;
+                (-100, &["Conheço {j} de vista. Com mais gente comigo, eu teria voz por aqui"])
             };
             let weight = base + pull + if size > 1 { 10 } else { 0 };
-            if weight >= 24 {
-                let why = say(w, i, j, shared.unwrap_or(""), "", why);
-                out.push(Draft { act: "recrutar", target: j, weight, why });
-            }
+            let weight = if weight >= 24 { weight } else { 1 };
+            let why = say(w, i, j, shared.unwrap_or(""), "", why);
+            out.push(Draft { act: "recrutar", target: j, weight, why });
         }
     }
     // Cobrar: só em nome de um bando de verdade.
@@ -90,9 +89,7 @@ pub(super) fn chances(w: &Land, i: usize, temper: &Temper, near: &[usize]) -> Ve
                 continue;
             }
             let weight = base + dread(w, j, i) / 5 + (can as i32).min(20) / 4;
-            if weight < 10 {
-                continue;
-            }
+            let weight = if weight >= 10 { weight } else { 1 };
             let lines: &[&str] = if g.vault == 0 && g.stash.values().all(|n| *n == 0) {
                 &[
                     "O cofre de {k} está vazio, e {j} tem mais do que precisa",
@@ -112,17 +109,18 @@ pub(super) fn chances(w: &Land, i: usize, temper: &Temper, near: &[usize]) -> Ve
         && b != i
         && size > 1
         && near.contains(&b)
-        && w.tick >= g.since + REST
     {
+        let young = w.tick < g.since + REST;
         let hate = grudge(w, i, b);
         let hungry_for_it = greed >= 60 || a.life.intrigue;
-        if !recent(w, "golpe", &a.name, b, REST * 2) && (hate >= 20 || hungry_for_it) {
+        if !recent(w, "golpe", &a.name, b, REST * 2) {
             let weak = w.people[b].hp < 50;
             let weight = (greed + temper.courage as i32) / 4 + hate / 3 - honor / 4
                 - dread(w, i, b) / 3
                 - trust(w, i, b)
                 + if weak { 12 } else { 0 }
                 + lean(a, &["comando", "submundo"]) / 2;
+            let weight = if young || (hate < 20 && !hungry_for_it) { 1 } else { weight };
             let lines: &[&str] = if weak {
                 &["{j} mal se aguenta em pé. Não vai haver hora melhor para tomar {k}"]
             } else if hate >= 20 {
@@ -133,7 +131,9 @@ pub(super) fn chances(w: &Land, i: usize, temper: &Temper, near: &[usize]) -> Ve
             out.push(Draft { act: "golpe", target: b, weight, why: say(w, i, b, name, "", lines) });
         }
         let weight = hate / 3 + honor / 3 + dread(w, i, b) / 6 - greed / 5 - trust(w, i, b);
-        if weight >= 10 && (hate >= 15 || honor >= 45 || dread(w, i, b) >= 40) {
+        let moved = !young && (hate >= 15 || honor >= 45 || dread(w, i, b) >= 40);
+        {
+            let weight = if moved && weight >= 10 { weight } else { 1 };
             let lines: &[&str] = if hate >= 15 {
                 &["Não aguento mais {j}. Prefiro seguir sem {k}"]
             } else if dread(w, i, b) >= 40 {
