@@ -12,6 +12,7 @@ var model=""
 var personality=""
 
 const FX=preload("res://effects.gd")
+var moves=preload("res://motion.gd").new() # corpos com física: habitantes e animais
 const HUD=preload("res://hud.gd")
 var reason: Label
 var hud
@@ -200,6 +201,8 @@ var opening = preload("res://intro.gd").new()
 var pointer = preload("res://cursor.gd").new()
 const Land = preload("res://land.gd")
 var land = Land.new()
+var ambient = preload("res://ambient.gd").new() # AMBIENTE
+var last_patch = null # AMBIENTE: remendo do servidor que gerou o estado atual
 
 func _ready():
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
@@ -233,6 +236,7 @@ func _ready():
 	opening.fullscreen_requested.connect(toggle_window)
 	add_child(opening)
 	add_child(pointer)
+	ambient.setup(self) # AMBIENTE
 	build()
 	connect_local()
 
@@ -265,6 +269,7 @@ func send(msg:Dictionary):
 
 func receive(raw):
 	if not raw is Dictionary:return null
+	last_patch=raw.get("delta") # AMBIENTE
 	if raw.has("delta"):
 		if int(raw.base)!=rev:
 			rev=0
@@ -311,6 +316,7 @@ func _process(dt):
 				track(packet)
 				watch_world(packet)
 				update_valley(packet)
+				ambient.state_changed(data,last_patch,packet) # AMBIENTE
 				data=packet
 				Custom.sync(self,packet)
 				if packet.error!="":
@@ -330,17 +336,13 @@ func _process(dt):
 		status.text="Reconectando ao servidor…"
 		if retry<=0: connect_local()
 	if not data.is_empty():
-		for i in data.people.size()+data.animals.size():
-			if i>=data.people.size() and data.animals[i-data.people.size()]==204800:
-				positions.erase(i)
-				continue
-			var p=point(data.people[i][0] if i<data.people.size() else data.animals[i-data.people.size()])
-			positions[i]=positions.get(i,p).lerp(p,minf(1,dt*9))
+		moves.step(self,dt) # MOVIMENTO: anda, molas e poeira; atualiza positions
 		if screen=="world" and follow and data.id!=null:
 			cam=positions[camera_id()].lerp(cam,exp(-dt*7))
 		if smoke and elapsed>4 and screen=="world" and (data.me.action=="Testando amarras" or elapsed>17):
 			smoke=false
 			capture()
+	if screen=="world":ambient.tick(dt,Rect2(world_from_screen(Vector2.ZERO),get_viewport_rect().size/zoom)) # AMBIENTE
 	queue_redraw()
 
 func capture():
@@ -437,22 +439,21 @@ func _draw():
 	var near=Rect2(-offset/z,get_viewport_rect().size/z).grow(90)
 	land.sync(offset,z,near)
 	land.draw_moving(elapsed)
+	ambient.draw_ground(self) # AMBIENTE: depois do chão, antes das figuras
 	draw_mineral_name()
+	# MOVIMENTO: sombras e poeira no chão; os corpos entram em movers na ordem de profundidade.
+	moves.ground(self,false)
 	var movers=[]
 	for i in data.animals.size():
 		if data.animals[i]==204800:continue
 		var p=positions.get(data.people.size()+i,point(data.animals[i]))
 		if not near.has_point(p):continue
-		if p.distance_to(point(data.animals[i]))>1:p.y-=abs(sin(elapsed*8+i))*1.4
-		var n=animal_name(i)
-		movers.append([p.y,p,n,1.05 if n=="animal1" else (0.95 if n=="animal2" else 0.82)])
+		movers.append([p.y,p,"fauna",1.0,i])
 	for i in data.people.size():
 		if not data.people[i][2] or underground(int(data.people[i][0])):continue
 		var p=positions.get(i,point(data.people[i][0]))
 		if not near.has_point(p):continue
-		var moving=p.distance_to(point(data.people[i][0]))>1
-		p.y-=abs(sin(elapsed*12))*2 if moving and int(data.tiles[int(data.people[i][0])]) not in [1,23] else 0.0
-		movers.append([p.y,p,"person"+str(int(data.people[i][1])),1.0,i,moving])
+		movers.append([p.y,p,"gente",1.0,i,true])
 	for c in data.get("creations",[]):
 		var base=point(int(c.pos))+Vector2(0,4)
 		if near.has_point(base):movers.append([base.y,base,creation_art(c),1.0])
@@ -496,6 +497,7 @@ func _draw():
 	if worker()==null or not underground(int(worker().pos)):draw_labor()
 	draw_action()
 	draw_bursts()
+	ambient.draw_over(self) # AMBIENTE
 	draw_set_transform(Vector2.ZERO)
 	draw_names(offset,z)
 	if data.get("weather",[false])[0]:
@@ -511,7 +513,9 @@ func _draw():
 					draw_line(q,q+Vector2(side,1),Color(0.75,0.92,1,0.52*(1-ripple)),1)
 	var night=clampf(-sin((data.tick/1440.0+0.08)*TAU)*0.46,0,0.46)
 	draw_rect(get_viewport_rect(),Color(0.035,0.07,0.26,night))
+	ambient.draw_glow(self) # AMBIENTE: luz própria, por cima da noite
 	draw_watch(offset,z)
+
 func covers(foot,people):
 	for at in people:
 		if abs(foot.x-at.x)<22 and foot.y>=at.y and foot.y-at.y<67:return true
@@ -519,7 +523,8 @@ func covers(foot,people):
 
 func draw_mover(o,behind):
 	if o.size()==6:
-		if data.get('id')!=o[4] or not FX.busy(worker()):FX.person(self,o[1],o[4],o[5])
+		if data.get('id')!=o[4] or not FX.busy(worker()):moves.person(self,o[4])
+	elif o.size()==5:moves.animal(self,o[4])
 	elif o[2].begins_with("work_") and covers(o[1],behind.get(floori(o[1].y/24),[])):
 		var tex=art[o[2]]
 		var sz=tex.get_size()*o[3]
@@ -939,6 +944,7 @@ func draw_interior(offset,z):
 					for j in 4:
 						var u=fposmod(elapsed*0.37+j*0.25,1)
 						draw_circle(p+Vector2(sin(i+j+u*4)*9,-u*26),1,Color(tint,sin(u*PI)))
+	moves.ground(self,true)
 	for i in data.people.size():
 		var cell=int(data.people[i][0])
 		if data.people[i][2] and underground(cell):
@@ -948,14 +954,14 @@ func draw_interior(offset,z):
 	for obj in things:
 		var p=obj[1]
 		if obj[2]=="":
-			var id=int(obj[3])
-			FX.person(self,p,id,p.distance_to(point(int(data.people[id][0])))>1)
+			moves.person(self,int(obj[3]))
 		else:
 			sprite(obj[2],p,obj[3])
 			if obj[2]=="pool":
 				var u=fposmod(elapsed*0.72+p.x,1)
 				draw_arc(p-Vector2(0,8),2+7*u,0,PI,12,Color(0.55,0.94,1,1-u),1)
 	draw_bursts(true)
+	ambient.draw_over(self) # AMBIENTE
 	draw_set_transform(Vector2.ZERO)
 	if cave_shade==null:
 		cave_shade=GradientTexture2D.new()
@@ -978,7 +984,7 @@ func draw_interior(offset,z):
 func draw_bursts(inside=false):
 	var origin=((get_viewport_rect().size/2)-cam*zoom).round()
 	for b in bursts:
-		if (b.kind=="mine")!=inside:continue
+		if (b.kind=="mine")!=inside or ambient.owns(b.kind):continue # AMBIENTE: a queda da árvore é física
 		var age=clampf((elapsed-b.t)/1.2,0,1)
 		var p=b.pos
 		if b.kind=="fell":
@@ -997,8 +1003,7 @@ func draw_bursts(inside=false):
 				if j%3==0:draw_rect(Rect2(chip+Vector2(4,-6),Vector2(2,2)),Color("d8f0a0"))
 		elif b.kind=="hunt":
 			var tex=art[b.art]
-			var sz=tex.get_size()*0.85
-			draw_texture_rect(tex,Rect2(p-Vector2(sz.x/2,sz.y-age*6),sz),false,Color(1,0.9,0.82,1.0-age))
+			moves.fallen(self,tex,p,age)
 			for j in 14:
 				var spark=p+Vector2(cos(j*0.85)*age*24, -12+sin(j*1.25)*age*18-age*12)
 				draw_circle(spark,2.4*(1.0-age),Color("f3ddb0") if j%2==0 else Color("e08962"))
@@ -1408,9 +1413,7 @@ func draw_labor():
 	if a==null or not FX.busy(a) or data.get("id")==null:return
 	var origin=((get_viewport_rect().size/2)-cam*zoom).round()
 	draw_set_transform(origin,0,Vector2(zoom,zoom))
-	var i=int(data.id)
-	var p=positions.get(i,point(int(a.pos)))
-	FX.person(self,p,i,false)
+	moves.person(self,int(data.id))
 
 func draw_action():
 	draw_hearths()
