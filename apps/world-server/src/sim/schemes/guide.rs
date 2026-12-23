@@ -1370,6 +1370,10 @@ impl Land {
 }
 /// Linha de memória que comprometeria a pessoa diante de outra. Queixa de vítima pode sair.
 pub(crate) fn private(line: &str) -> bool {
+    // A marca decide sozinha; as palavras abaixo só cobrem o que foi escrito sem ela.
+    if line.contains(SECRET) {
+        return true;
+    }
     let s = fold(line);
     let dark = [
         "tramei", "roub", "furt", "ameac", "chantag", "suborn", "extor", "tributo", "monopol",
@@ -1382,16 +1386,23 @@ pub(crate) fn private(line: &str) -> bool {
 }
 /// Tira de um contexto o que a pessoa não contaria a terceiros.
 pub(crate) fn discreet(v: &mut Value) {
+    strip(v, &private);
+}
+/// Tira só o que está marcado como segredo; o resto da mente continua inteiro.
+pub(crate) fn hush(v: &mut Value) {
+    strip(v, &|line| line.contains(SECRET));
+}
+fn strip(v: &mut Value, hidden: &dyn Fn(&str) -> bool) {
     match v {
         Value::Array(list) => {
-            list.retain(|x| !x.as_str().is_some_and(private));
-            list.iter_mut().for_each(discreet);
+            list.retain(|x| !x.as_str().is_some_and(hidden));
+            list.iter_mut().for_each(|x| strip(x, hidden));
         }
         Value::Object(map) => map.values_mut().for_each(|x| {
-            if x.as_str().is_some_and(private) {
+            if x.as_str().is_some_and(hidden) {
                 *x = Value::Null
             } else {
-                discreet(x)
+                strip(x, hidden)
             }
         }),
         _ => {}

@@ -221,7 +221,7 @@ def run(task):
             "Pese emoções, memórias, arquivo, marcos, conversas, mapa conhecido, clima, hora, confiança, traições, parcerias, combinados, objetivos, outros habitantes e decisões passadas de cada pessoa. "
             "Parcerias são laços já formados; combinado é um acordo atual com uma pessoa. Não trate parceria como liderança. "
             "Use o histórico para progredir: continue planos úteis, corrija o que falhou e reaja à chuva, à noite e ao que mudou no vale, inclusive clima_mudou e a história recente. "
-            "Cada um só conhece seus próprios dados e o vizinho visível. Não revele segredos de terceiros. "
+            "Cada um só conhece seus próprios dados e o vizinho visível. Não revele segredos de terceiros. Em fala, nunca conte possibilidades, conselhos do jogador nem o que está tramando. "
             "Com acordo ativo, honre a parceria, salvo se o perfil manipulador decidir abandoná-la por interesse: nesse caso retorne trair=true. "
             "Escolha entre explorar, madeira, construir, minerar, pescar, descansar, caçar, ficar, caverna. "
             "Considere perfil, traços, recursos, atividade e necessidades (fome e sede altas são ruins). "
