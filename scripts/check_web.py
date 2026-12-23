@@ -59,10 +59,34 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             server.wait(timeout=5)
 
 # Exercise the same messages sent by the model picker, with no external calls.
-for public in ("0", "1"):
-    env.pop("NEXORIA_AI_CODE", None)
-    if public == "1":
+CODE = "codigo-de-teste-com-32-letras-aa"
+
+
+def poll(sock, state, tries=40):
+    for _ in range(tries):
+        if state.get("models"):
+            break
+        time.sleep(.1)
+        state = room_check.rpc(sock, dict(op="Poll"))
+    return state
+
+
+def create(sock, user):
+    return room_check.rpc(sock, dict(op="Create", name="Lia"+user, profile=0,
+        look=0, traits=[0]*6, model="gpt-mock-a", prompt="",
+        identity=dict(points=[2]*12, goal=0, value=0, belief="")))
+
+
+# local: personal key per session. closed/code/open: public server holding its own key.
+for mode in ("local", "closed", "code", "open"):
+    for key in ("NEXORIA_AI_CODE", "NEXORIA_AI_OPEN", "OPENAI_API_KEY"):
+        env.pop(key, None)
+    if mode != "local":
         env.update(OPENAI_API_KEY="fake-a")
+    if mode == "code":
+        env.update(NEXORIA_AI_CODE=CODE)
+    if mode == "open":
+        env.update(NEXORIA_AI_OPEN="1")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         mock = Path(tmp) / "scripts"
         mock.mkdir()
@@ -70,7 +94,8 @@ for public in ("0", "1"):
             "import os,json,sys\njson.load(sys.stdin)\n"
             "print(json.dumps(['gpt-mock-' + os.environ['OPENAI_API_KEY'][-1]]))\n",
             encoding="utf8")
-        env.update(NEXORIA_PUBLIC=public, NEXORIA_DB=str(Path(tmp) / "test.sqlite"))
+        env.update(NEXORIA_PUBLIC="0" if mode == "local" else "1",
+                   NEXORIA_DB=str(Path(tmp) / "test.sqlite"))
         room_check.HOST, room_check.PORT = "127.0.0.1", port
         with subprocess.Popen([binary], env=env, cwd=tmp) as server:
             try:
@@ -80,24 +105,36 @@ for public in ("0", "1"):
                             break
                     except OSError:
                         time.sleep(.1)
-                for user in ("ab" if public == "1" else "aba"):
+                for user in {"local": "aba", "closed": "a", "code": "abc", "open": "ab"}[mode]:
                     with room_check.ws_connect() as sock:
                         state = room_check.rpc(sock, dict(op="Hello", key=user*64, demo=False, room="LOCAL"))
-                        if not state.get("models"):
-                            state = room_check.rpc(sock, dict(op="Connect", token="fake-session-" + user))
-                        for _ in range(40):
-                            if state.get("models"):
-                                break
-                            time.sleep(.1)
-                            state = room_check.rpc(sock, dict(op="Poll"))
-                        expect = "gpt-mock-a" if public == "1" else "gpt-mock-" + user
-                        assert state.get("models") == [expect], state.get("ai_status")
-                        if public == "1":
-                            made = room_check.rpc(sock, dict(op="Create", name="Lia"+user, profile=0,
-                                look=0, traits=[0]*6, model="gpt-mock-a", prompt="",
-                                identity=dict(points=[2]*12, goal=0, value=0, belief="")))
+                        if mode == "local":
+                            if not state.get("models"):
+                                state = room_check.rpc(sock, dict(op="Connect", token="fake-session-" + user))
+                        elif mode == "closed":
+                            for op in ("Connect", "Unlock"):
+                                state = room_check.rpc(sock, dict(op=op, token=CODE))
+                                assert state.get("ai_denied"), mode
+                            state = poll(sock, state, 15)
+                            assert not state.get("models"), "public server leaked GPT without a code"
+                            assert create(sock, user)["me"]["model"] == ""
+                            continue
+                        elif mode == "code":
+                            state = poll(sock, state, 5)
+                            assert not state.get("models") and state.get("ai_unlock"), "GPT open without code"
+                            state = room_check.rpc(sock, dict(op="Unlock", token="x"*32))
+                            assert state.get("ai_denied") and not state.get("models"), "wrong code accepted"
+                            state = room_check.rpc(sock, dict(op="Unlock", token=CODE))
+                            if user == "c":  # only two profiles per server run
+                                assert state.get("ai_denied") and not poll(sock, state, 10).get("models")
+                                continue
+                        state = poll(sock, state)
+                        expect = "gpt-mock-" + (user if mode == "local" else "a")
+                        assert state.get("models") == [expect], (mode, state.get("ai_status"))
+                        if mode != "local":
+                            made = create(sock, user)
                             assert made["me"]["model"] == "gpt-mock-a", made["error"]
             finally:
                 server.terminate()
                 server.wait(timeout=5)
-print("Separate model catalogs + public mode OK")
+    print("GPT access OK:", mode)
