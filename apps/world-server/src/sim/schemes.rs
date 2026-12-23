@@ -17,6 +17,9 @@ mod power;
 mod temper;
 pub(crate) use temper::Temper;
 
+/// Marca de tudo que a pessoa esconde. Linha com isto nunca sai da cabeça dela, seja qual for o texto.
+pub(crate) const SECRET: &str = "Em segredo · ";
+
 /// Catálogo: id usado no save, na IA e na tela; frase que explica a escolha para a IA.
 pub(crate) const ACTS: [(&str, &str); 16] = [
     ("roubar", "pegar algo dessa pessoa sem que ela veja"),
@@ -93,6 +96,8 @@ pub struct Shade {
     /// Medo por pessoa, 0..=100. Quem teme cede, foge ou se cala.
     pub dread: BTreeMap<String, u8>,
     pub secrets: VecDeque<Secret>,
+    /// Quem esta pessoa percebeu olhando quando fez algo que esconde: nome -> tick.
+    pub seen_by: BTreeMap<String, usize>,
     pub tips: VecDeque<Tip>,
     /// Bando a que pertence (chave em `Chronicle::gangs`), vazio se nenhum.
     pub gang: String,
@@ -217,6 +222,11 @@ impl Land {
             return false;
         };
         self.begin(i, c, by)
+    }
+    /// Anota na memória algo que a pessoa não contaria a ninguém.
+    pub(crate) fn confide(&mut self, i: usize, text: &str) {
+        let t = self.tick;
+        self.people[i].note(t, &format!("{SECRET}{text}"));
     }
     pub(crate) fn begin(&mut self, i: usize, c: Chance, by: &str) -> bool {
         let (t, target) = (self.tick, self.people[c.target].name.clone());
