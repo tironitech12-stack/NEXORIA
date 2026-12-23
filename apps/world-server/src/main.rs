@@ -699,7 +699,7 @@ fn main() {
     let mut demo_on = false;
     // Desktop and browser have separate identities and independent billing sessions.
     let public_ai = env_flag("NEXORIA_PUBLIC")
-        && std::env::var("OPENAI_API_KEY").is_ok_and(|k| !k.trim().is_empty());
+        && (advisor::has_key("OPENAI_API_KEY") || advisor::has_key("TYPESAFE_API_KEY"));
     // A public server never spends its owner's key on strangers unless told to:
     // NEXORIA_AI_CODE asks for a private code, NEXORIA_AI_OPEN=1 opens it to anyone.
     let ai_open = public_ai && env_flag("NEXORIA_AI_OPEN");

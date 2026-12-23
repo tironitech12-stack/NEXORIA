@@ -263,7 +263,7 @@ func fill():
 		if model_id!="gpt-6-luna":options.append(model_id)
 	for id in options:
 		if id!="" and not search.text.strip_edges().is_empty() and not id.to_lower().contains(search.text.strip_edges().to_lower()):continue
-		var i=items.add_item("IA local" if id=="" else id)
+		var i=items.add_item("IA local" if id=="" else (id+"   ·   escolhe as ações (não conversa)" if id.begins_with("jev-") else id))
 		if id!="" and not catalog.has(id):
 			items.set_item_text(i,id+"   ·   indisponível")
 			items.set_item_disabled(i,true)
