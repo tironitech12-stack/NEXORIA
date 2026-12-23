@@ -467,3 +467,62 @@ fn full_valley() {
     tally.texts.iter().for_each(|t| println!("  {t}"));
     assert!(w.people.iter().filter(|p| p.hp <= 0).all(|p| p.action != "Inanição"));
 }
+/// Toda nota de trama passa pelo filtro, qualquer que seja o texto.
+#[test]
+fn every_plot_note_is_hidden_from_others() {
+    let mut w = scene(&["Ana", "Davi", "Bia"]);
+    dark(&mut w, 0);
+    w.people[0].life.shade.grudge.insert("Bia".into(), 60);
+    learn(&mut w.people[0], "Davi", "roubar", "Bia", 10);
+    learn(&mut w.people[1], "Ana", "roubar", "Bia", 10);
+    let mut banded: Land = serde_json::from_slice(&serde_json::to_vec(&w).unwrap()).unwrap();
+    band(&mut banded, &[0, 1]);
+    let mut stock = wood();
+    stock.people[1].life.shade.grudge.clear();
+    let mut seen = 0;
+    for (base, act, i, j) in [
+        (&w, "recrutar", 0, 1), (&w, "boato", 0, 1), (&w, "chantagear", 0, 1), (&w, "subornar", 0, 1),
+        (&banded, "cobrar", 0, 2), (&banded, "golpe", 1, 0), (&banded, "romper", 1, 0), (&stock, "monopolizar", 0, 1),
+    ] {
+        for ok in [true, false] {
+            if act == "romper" && !ok {
+                continue;
+            }
+            let after = until(base, i, j, act, ok);
+            let a = &after.people[i];
+            // Quem age esconde tudo: diário, marcos e contexto.
+            for line in a.log.iter().filter(|l| !l.contains("Cheguei ao vale") && !l.contains("Minha parceria")) {
+                assert!(line.contains(SECRET) && guide::private(line), "{act}: {line}");
+                seen += 1;
+            }
+            assert!(a.life.milestones.iter().all(|m| !m.2.contains(SECRET) || guide::private(&m.2)));
+            let mut mind = after.mind_context(i);
+            guide::hush(&mut mind);
+            assert!(!mind.to_string().contains(SECRET), "{act}");
+            for other in 0..after.people.len() {
+                let mut all = json!([after.mind_context(other), after.people[other].recall(act, 0)]);
+                guide::discreet(&mut all);
+                assert!(!all.to_string().contains(SECRET));
+            }
+            // Quem aceitou suborno ou pagou chantagem também não conta.
+            if ok && matches!(act, "subornar" | "chantagear" | "recrutar") {
+                assert!(after.people[j].log[0].contains(SECRET), "{}", after.people[j].log[0]);
+            }
+        }
+    }
+    assert!(seen >= 15);
+    // Mudar só o que está na cabeça do outro não muda as possibilidades de Ana.
+    let t = Temper::of(&w.people[0]);
+    let before = chances(&w, 0, &t);
+    let s = &mut w.people[1].life.shade;
+    s.secrets.clear();
+    s.grudge.insert("Ana".into(), 90);
+    s.grudge.insert("Bia".into(), 90);
+    s.dread.insert("Ana".into(), 90);
+    s.scheme = Some(Scheme::default());
+    s.tips.push_front(Tip { act: "matar".into(), target: "Ana".into(), ..Default::default() });
+    assert_eq!(before, chances(&w, 0, &t));
+    assert!(before.iter().all(|c| c.act != "subornar"), "Ana não percebeu testemunha");
+    w.people[0].life.shade.seen_by.insert("Davi".into(), 4000);
+    assert!(chances(&w, 0, &t).iter().any(|c| c.act == "subornar"));
+}

@@ -178,7 +178,9 @@ impl Land {
             let born = self.people[i].born;
             let dialogue = self.people[i].life.dialogue.clone();
             let acordo = self.people[i].life.pact.as_ref().map(|p| p.with.clone());
+            // O grupo inteiro vai na mesma consulta e dela saem falas entre moradores.
             let mut row = self.mind_context(i);
+            schemes::guide::hush(&mut row);
             if let Some(obj) = row.as_object_mut() {
                 if let Value::Object(plot) = self.plot_context(i) {
                     obj.extend(plot);

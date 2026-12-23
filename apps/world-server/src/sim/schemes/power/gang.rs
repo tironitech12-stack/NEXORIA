@@ -17,11 +17,32 @@ fn boss(w: &Land, i: usize) -> Option<usize> {
 fn grouped(w: &Land, i: usize) -> bool {
     gang(w, i).is_some_and(|(_, g)| g.members.len() > 1)
 }
-/// Alguém que os dois não suportam.
+/// Cobrança recente de que `i` sabe: a dele, a de um companheiro ou a que correu o vale.
+fn charged(w: &Land, i: usize, j: usize) -> bool {
+    w.plots.events.iter().take_while(|e| w.tick < e.at + REST).any(|e| {
+        e.act == "cobrar"
+            && e.target == w.people[j].name
+            && (e.known || find(w, &e.who).is_some_and(|k| k == i || allies(w, i, k)))
+    })
+}
+/// Alguém de quem `i` tem rancor e que, pelo que o vale sabe, também fez mal a `j`.
 fn common(w: &Land, i: usize, j: usize) -> Option<&str> {
-    let (a, b) = (&w.people[i].life.shade.grudge, &w.people[j].life.shade.grudge);
-    a.iter()
-        .filter(|(n, v)| **v >= 20 && b.get(*n).is_some_and(|x| *x >= 20))
+    let b = &w.people[j].name;
+    w.people[i]
+        .life
+        .shade
+        .grudge
+        .iter()
+        .filter(|(n, v)| {
+            **v >= 20
+                && *n != b
+                && w.plots.events.iter().any(|e| {
+                    e.known
+                        && e.who == **n
+                        && e.target == *b
+                        && !matches!(e.act.as_str(), "proteger" | "reconciliar" | "recrutar" | "romper")
+                })
+        })
         .max_by_key(|(_, v)| **v)
         .map(|(n, _)| n.as_str())
 }
@@ -44,27 +65,26 @@ pub(super) fn chances(w: &Land, i: usize, temper: &Temper, near: &[usize]) -> Ve
     if size < limit(w) {
         for &j in near {
             let b = &w.people[j];
-            if grouped(w, j) || recent(w, "recrutar", &a.name, j, REST * 3) || grudge(w, j, i) >= 50 {
+            if grouped(w, j) || recent(w, "recrutar", &a.name, j, REST * 3) || grudge(w, i, j) >= 50 {
                 continue;
             }
-            let other = Temper::of(b);
             let shared = common(w, i, j);
             let (pull, why): (i32, &[&str]) = if shared.is_some() {
                 (28, &[
                     "{j} também não suporta {k}. Juntos somos mais fortes",
                     "{k} fez mal a nós dois. {j} vai entender o meu convite",
                 ])
-            } else if dread(w, j, i) >= 30 {
-                (18, &["{j} tem medo de mim, e quem tem medo obedece"])
+            } else if cowed(w, i, j) > 0 {
+                (18, &["{j} já cedeu a mim uma vez. Quem cede obedece"])
             } else if b.life.shade.notoriety >= 20 && greed > honor {
                 (16, &["{j} já tem fama ruim. Melhor do meu lado do que contra mim"])
-            } else if partners(w, j, i) || trust(w, j, i) >= 4 {
+            } else if partners(w, i, j) || trust(w, i, j) >= 4 {
                 (12, &[
-                    "{j} confia em mim. Posso contar com isso para algo maior",
+                    "{j} é meu parceiro de confiança. Posso contar com isso para algo maior",
                     "Eu e {j} já trabalhamos juntos. Falta só dar um nome a isso",
                 ])
-            } else if other.greed >= 55 {
-                (12, &["{j} quer enriquecer e não faz muitas perguntas"])
+            } else if b.has_shop() || b.business.sales > 0 {
+                (12, &["{j} vive de negócio e pode gostar de ganhar mais"])
             } else if food(b) <= 1 || b.home.is_none() {
                 (8, &["{j} tem pouco. Quem recebe ajuda na hora certa fica devendo"])
             } else {
@@ -85,10 +105,10 @@ pub(super) fn chances(w: &Land, i: usize, temper: &Temper, near: &[usize]) -> Ve
         for &j in near {
             let b = &w.people[j];
             let can = means(b, &[]);
-            if allies(w, i, j) || kin(w, i, j) || can < 2 || b.hunger >= 60 || recent(w, "cobrar", "", j, REST) {
+            if allies(w, i, j) || kin(w, i, j) || can < 2 || b.hunger >= 60 || charged(w, i, j) {
                 continue;
             }
-            let weight = base + dread(w, j, i) / 5 + (can as i32).min(20) / 4;
+            let weight = base + cowed(w, i, j) * 8 + (can as i32).min(20) / 4;
             let weight = if weight >= 10 { weight } else { 1 };
             let lines: &[&str] = if g.vault == 0 && g.stash.values().all(|n| *n == 0) {
                 &[
@@ -229,16 +249,17 @@ pub(super) fn members(w: &Land, i: usize) -> Vec<usize> {
 
 pub(super) fn recruit(w: &mut Land, i: usize, j: usize) {
     if grouped(w, j) || gang(w, i).is_some_and(|(_, g)| g.members.len() >= limit(w)) {
-        note(w, i, &format!("{} já tem lado, ou o bando não comporta mais ninguém.", w.people[j].name));
+        hide(w, i, &format!("{} já tem lado, ou o bando não comporta mais ninguém.", w.people[j].name));
         return;
     }
     let other = Temper::of(&w.people[j]);
-    let shared = common(w, i, j).map(String::from);
+    let shared = common(w, i, j).is_some()
+        || w.people[i].life.shade.grudge.iter().any(|(n, v)| *v >= 20 && feel(&w.people[j].life.shade.grudge, n) >= 20);
     let b = &w.people[j];
     let score = 34 + dread(w, j, i) / 2
         + other.greed as i32 / 3
         + trust(w, j, i) * 3
-        + if shared.is_some() { 25 } else { 0 }
+        + if shared { 25 } else { 0 }
         + if partners(w, j, i) { 12 } else { 0 }
         + if food(b) <= 1 { 8 } else { 0 }
         - grudge(w, j, i)
@@ -251,8 +272,8 @@ pub(super) fn recruit(w: &mut Land, i: usize, j: usize) {
         add_trust(w, j, i, 2);
         add_trust(w, i, j, 2);
         let known = leak(w, i, j, "recrutar");
-        note(w, i, &format!("{b} entrou para {name}."));
-        note(w, j, &format!("Aceitei o convite de {a}. Agora faço parte de {name}."));
+        hide(w, i, &format!("{b} entrou para {name}."));
+        hide(w, j, &format!("Aceitei o convite de {a}. Agora faço parte de {name}."));
         let lines: &[&str] = if fresh {
             &[
                 "{i} e {j} fizeram um pacto. Nasceu o bando {k}.",
@@ -279,8 +300,9 @@ pub(super) fn recruit(w: &mut Land, i: usize, j: usize) {
         let at = w.tick;
         learn(&mut w.people[j], &a, "recrutar", &b, at);
     }
-    note(w, i, &format!("{b} recusou o meu convite."));
-    note(w, j, &format!("{a} me chamou para um bando. Recusei."));
+    hide(w, i, &format!("{b} recusou o meu convite."));
+    let told = format!("{a} me chamou para um bando. Recusei.");
+    if known { note(w, j, &told) } else { hide(w, j, &told) }
     let text = say(w, i, j, "", "", if known {
         &[
             "{j} recusou o convite de {i} e contou para quem quis ouvir.",
@@ -297,7 +319,7 @@ pub(super) fn recruit(w: &mut Land, i: usize, j: usize) {
 
 pub(super) fn collect(w: &mut Land, i: usize, j: usize) {
     let Some(name) = gang(w, i).map(|(n, _)| n.clone()).filter(|_| grouped(w, i) && !allies(w, i, j)) else {
-        note(w, i, "Sem um bando atrás de mim, ninguém paga.");
+        hide(w, i, "Sem um bando atrás de mim, ninguém paga.");
         return;
     };
     let size = w.plots.gangs[&name].members.len() as i32;
@@ -330,10 +352,11 @@ pub(super) fn collect(w: &mut Land, i: usize, j: usize) {
             add_dread(w, j, chief, 6);
             add_grudge(w, j, chief, 6);
         }
-        note(w, i, &format!("{victim} pagou {what} para {name}."));
-        note(w, j, &format!("{a} me cobrou em nome de {name}. Entreguei {what}."));
+        hide(w, i, &format!("{victim} pagou {what} para {name}."));
         // Com medo de verdade, a vítima se cala e o vale não fica sabendo.
         let known = dread(w, j, i) < 40;
+        let told = format!("{a} me cobrou em nome de {name}. Entreguei {what}.");
+        if known { note(w, j, &told) } else { hide(w, j, &told) }
         let text = say(w, i, j, &name, &what, &[
             "{j} pagou {x} a {k}. {i} chamou aquilo de proteção.",
             "{i} passou na casa de {j} e saiu com {x} para {k}.",
@@ -347,7 +370,7 @@ pub(super) fn collect(w: &mut Land, i: usize, j: usize) {
     }
     add_grudge(w, j, i, 12);
     add_dread(w, j, i, -5);
-    note(w, i, &format!("{victim} não pagou. O bando {name} vai lembrar disso."));
+    hide(w, i, &format!("{victim} não pagou. O bando {name} vai lembrar disso."));
     note(w, j, &format!("{a} exigiu tributo para {name}. Não paguei."));
     let text = say(w, i, j, &name, "", &[
         "{j} se recusou a pagar {k}. {i} foi embora de mãos vazias, mas não esqueceu.",
@@ -362,7 +385,7 @@ pub(super) fn coup(w: &mut Land, i: usize, j: usize) {
         .filter(|(_, g)| g.boss == w.people[j].name && i != j)
         .map(|(n, _)| n.clone())
     else {
-        note(w, i, "Quem eu queria derrubar já não chefia o meu bando.");
+        hide(w, i, "Quem eu queria derrubar já não chefia o meu bando.");
         return;
     };
     let t = Temper::of(&w.people[i]);
@@ -384,8 +407,8 @@ pub(super) fn coup(w: &mut Land, i: usize, j: usize) {
         add_grudge(w, j, i, 50);
         add_trust(w, j, i, -10);
         split(w, i, j);
-        note(w, i, &format!("Tomei a chefia de {name}."));
-        note(w, j, &format!("{a} me traiu e tomou {name} de mim."));
+        hide(w, i, &format!("Tomei a chefia de {name}."));
+        hide(w, j, &format!("{a} me traiu e tomou {name} de mim."));
         // Chefe orgulhoso não fica para obedecer.
         let gone = Temper::of(&w.people[j]).courage >= 40;
         if gone {
@@ -411,8 +434,8 @@ pub(super) fn coup(w: &mut Land, i: usize, j: usize) {
     for m in folk.into_iter().filter(|&m| m != i && m != j) {
         add_trust(w, m, i, -3);
     }
-    note(w, i, &format!("Tentei tomar {name} e falhei. Estou fora."));
-    note(w, j, &format!("{b} continua no comando. {a} tentou me derrubar e perdeu."));
+    hide(w, i, &format!("Tentei tomar {name} e falhei. Estou fora."));
+    hide(w, j, &format!("{b} continua no comando. {a} tentou me derrubar e perdeu."));
     let text = say(w, i, j, &name, "", &[
         "{i} tentou tomar {k} de {j}. Ninguém seguiu, e {i} perdeu o lugar no bando.",
         "O golpe de {i} contra {j} falhou. O bando {k} fechou as portas para {i}.",
@@ -422,7 +445,7 @@ pub(super) fn coup(w: &mut Land, i: usize, j: usize) {
 
 pub(super) fn leave(w: &mut Land, i: usize, j: usize) {
     let Some(name) = gang(w, i).map(|(n, _)| n.clone()).filter(|_| allies(w, i, j)) else {
-        note(w, i, "Eu já não devia nada a bando nenhum.");
+        hide(w, i, "Eu já não devia nada a bando nenhum.");
         return;
     };
     let b = Temper::of(&w.people[j]);
@@ -434,8 +457,8 @@ pub(super) fn leave(w: &mut Land, i: usize, j: usize) {
         add_trust(w, j, i, -4);
         add_dread(w, i, j, 10);
     }
-    note(w, i, &format!("Deixei {name}. {}", if bitter { "Não gostaram." } else { "Saí em paz." }));
-    note(w, j, &format!("{who} deixou {name}."));
+    hide(w, i, &format!("Deixei {name}. {}", if bitter { "Não gostaram." } else { "Saí em paz." }));
+    hide(w, j, &format!("{who} deixou {name}."));
     let known = leak(w, i, j, "romper") || !bitter;
     let text = say(w, i, j, &name, "", if bitter {
         &[
@@ -483,7 +506,7 @@ fn tidy(w: &mut Land, name: &str) {
     if alive.is_empty() || (alive.len() == 1 && old.grip.is_empty()) {
         for &k in &alive {
             w.people[k].life.shade.gang.clear();
-            note(w, k, &format!("O bando {name} acabou. Sobrei só eu."));
+            hide(w, k, &format!("O bando {name} acabou. Sobrei só eu."));
         }
         let g = w.plots.gangs.remove(name).unwrap();
         let heirs = if alive.is_empty() { fallen } else { alive };
@@ -511,7 +534,7 @@ fn tidy(w: &mut Land, name: &str) {
                 })
                 .unwrap();
             next = w.people[heir].name.clone();
-            note(w, heir, &format!("Assumi {name} no lugar de {}.", old.boss));
+            hide(w, heir, &format!("Assumi {name} no lugar de {}.", old.boss));
             let dead = find(w, &old.boss).filter(|&d| d != heir);
             let j = dead.or_else(|| alive.iter().copied().find(|&k| k != heir));
             if let Some(j) = j {
@@ -573,15 +596,15 @@ fn divide(w: &mut Land, name: &str, folk: &[usize]) {
             add_grudge(w, k, chief, 3);
         } else if stingy || got[k] == 0 {
             add_grudge(w, k, chief, 7);
-            note(w, k, &format!("{who} dividiu o cofre de {name}. Fiquei com {} e o chefe com {}.", got[k], got[chief]));
+            hide(w, k, &format!("{who} dividiu o cofre de {name}. Fiquei com {} e o chefe com {}.", got[k], got[chief]));
         } else {
             add_trust(w, k, chief, 1);
             add_grudge(w, k, chief, -4);
-            note(w, k, &format!("{who} dividiu o cofre de {name} por igual. Recebi {}.", got[k]));
+            hide(w, k, &format!("{who} dividiu o cofre de {name} por igual. Recebi {}.", got[k]));
         }
     }
     if total > 0 {
-        note(w, chief, &format!("Dividi o cofre de {name}. Fiquei com {}.", got[chief]));
+        hide(w, chief, &format!("Dividi o cofre de {name}. Fiquei com {}.", got[chief]));
     }
 }
 /// Devolve cofre e mercadoria de um bando que acabou. Sem herdeiro, vai para quem estiver mais perto.

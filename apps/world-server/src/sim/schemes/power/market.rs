@@ -86,7 +86,7 @@ pub(super) fn chances(w: &Land, i: usize, temper: &Temper, near: &[usize]) -> Ve
             let can = sellable(b, res);
             if can < 2
                 || allies(w, i, j)
-                || grudge(w, j, i) >= 40
+                || grudge(w, i, j) >= 60
                 || recent(w, "monopolizar", &a.name, j, REST)
             {
                 continue;
@@ -131,7 +131,7 @@ pub(super) fn corner(w: &mut Land, i: usize, j: usize, why: &str) {
             (why.contains(t.0), sellable(&w.people[j], t.0) + held(&w.people[i], t.0))
         })
     else {
-        note(w, i, &format!("Queria comprar de {}, mas não havia sobra ou eu não tinha com que pagar.", w.people[j].name));
+        hide(w, i, &format!("Queria comprar de {}, mas não havia sobra ou eu não tinha com que pagar.", w.people[j].name));
         return;
     };
     let price = 1 + w.people[j].life.shade.squeeze.min(1) as u32;
@@ -148,7 +148,7 @@ pub(super) fn corner(w: &mut Land, i: usize, j: usize, why: &str) {
             "{j} desconfiou da pressa de {i} em comprar {x} e fechou a mão.",
             "{i} ofereceu troca {pela} {x} de {j}, que preferiu guardar para os vizinhos.",
         ]);
-        note(w, i, &format!("{} não quis me vender.", w.people[j].name));
+        hide(w, i, &format!("{} não quis me vender.", w.people[j].name));
         note(w, j, &format!("{} queria toda a minha sobra. Achei estranho e recusei.", w.people[i].name));
         w.tell("monopolizar", i, j, false, true, tune(text, res));
         return;
@@ -172,7 +172,7 @@ pub(super) fn corner(w: &mut Land, i: usize, j: usize, why: &str) {
     let value: u32 = lot.iter().map(|(k, n)| worth(k) * n).sum();
     let paid = if value == 0 { None } else { pay(w, i, j, value * price, except) };
     let Some(paid) = paid else {
-        note(w, i, "O negócio não fechou: faltou com que pagar.");
+        hide(w, i, "O negócio não fechou: faltou com que pagar.");
         return;
     };
     for (k, n) in &lot {
@@ -180,7 +180,7 @@ pub(super) fn corner(w: &mut Land, i: usize, j: usize, why: &str) {
     }
     let got = list(&lot);
     add_trust(w, j, i, 1);
-    note(w, i, &format!("Comprei {got} de {} por {paid}. Vou segurar.", w.people[j].name));
+    hide(w, i, &format!("Comprei {got} de {} por {paid}. Vou segurar.", w.people[j].name));
     note(w, j, &format!("Vendi {got} a {} por {paid}.", w.people[i].name));
     let text = say(w, i, j, &paid, &got, &[
         "{i} comprou {x} de {j} por {k} e guardou tudo.",
@@ -393,13 +393,13 @@ fn counter(w: &mut Land) {
                 pass(w, i, j, item, 1);
                 add_grudge(w, j, i, 4);
                 note(w, j, &format!("Paguei {paid} por {one} a {seller}. Antes custava menos."));
-                note(w, i, &format!("Vendi {one} a {buyer} por {paid}."));
+                hide(w, i, &format!("Vendi {one} a {buyer} por {paid}."));
             } else if res == "comida" && w.people[j].hunger >= 70 {
                 // Ninguém passa fome ao lado do estoque: vira favor devido, não morte.
                 pass(w, i, j, item, 1);
                 add_dread(w, j, i, 8);
                 note(w, j, &format!("{seller} me deu {one} fiado. Agora devo um favor."));
-                note(w, i, &format!("Dei {one} a {buyer}. Um dia eu cobro."));
+                hide(w, i, &format!("Dei {one} a {buyer}. Um dia eu cobro."));
             } else if w.tick.is_multiple_of(120) {
                 add_grudge(w, j, i, 5);
                 note(w, j, &format!("O preço de {seller} não dá. Vou buscar por minha conta."));

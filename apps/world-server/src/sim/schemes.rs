@@ -231,7 +231,7 @@ impl Land {
     pub(crate) fn begin(&mut self, i: usize, c: Chance, by: &str) -> bool {
         let (t, target) = (self.tick, self.people[c.target].name.clone());
         let a = &mut self.people[i];
-        a.trace(t, &format!("Tramei {} · {target} · {}", c.act, c.why));
+        a.trace(t, &format!("{SECRET}Tramei {} · {target} · {}", c.act, c.why));
         a.life.shade.scheme = Some(Scheme {
             act: c.act.into(),
             target,

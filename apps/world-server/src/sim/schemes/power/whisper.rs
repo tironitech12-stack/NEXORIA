@@ -22,7 +22,12 @@ fn victim(w: &Land, i: usize, j: usize) -> Option<(usize, bool)> {
         .max_by_key(|(k, v)| (*v, std::cmp::Reverse(*k)))
         .map(|(k, _)| (k, true));
     hated.or_else(|| {
-        let liked = w.people[j].life.partners.iter().chain(w.people[j].ties.keys());
+        // Parceria é pública no vale; além dela, só gente que `i` também conhece.
+        let liked = w.people[j]
+            .life
+            .partners
+            .iter()
+            .chain(w.people[i].ties.keys().filter(|n| w.people[j].ties.contains_key(*n)));
         liked
             .filter_map(|n| find(w, n))
             .find(|&k| ok(k))
@@ -114,18 +119,18 @@ pub(super) fn chances(w: &Land, i: usize, temper: &Temper, near: &[usize]) -> Ve
         if recent(w, "subornar", &a.name, j, REST) || means(a, &[]) < 3 {
             continue;
         }
-        if let Some(s) = secret(w, j, i) {
-            let weight = severity(&s.act) + 6 + cunning / 4 + sly / 2 - honor / 4;
-            let x = deed(s);
-            let why = say(w, i, j, "", &x, &[
-                "{j} sabe sobre {x}. Melhor pagar agora do que me explicar depois",
-                "Se {j} abrir a boca sobre {x}, perco tudo. Um presente resolve",
+        // Só o que `i` percebeu: quem olhava quando ele agiu. O que `j` guardou, ele não sabe.
+        if a.life.shade.seen_by.contains_key(&w.people[j].name) {
+            let weight = 24 + cunning / 4 + sly / 2 - honor / 4;
+            let why = say(w, i, j, "", "", &[
+                "{j} estava olhando quando eu agi. Melhor pagar agora do que me explicar depois",
+                "Acho que {j} me viu. Se abrir a boca, perco muito. Um presente resolve",
             ]);
             out.push(Draft { act: "subornar", target: j, weight, why });
         } else if let Some(g) = w.plots.gangs.get(&a.life.shade.gang) {
             let theirs = &w.people[j].life.shade.gang;
-            let (weight, line): (i32, &str) = if allies(w, i, j) && grudge(w, j, i) >= 20 && g.boss == a.name {
-                (18 + cunning / 4, "{j} guarda mágoa de mim. Um agrado segura a lealdade")
+            let (weight, line): (i32, &str) = if allies(w, i, j) && greed >= 65 && g.boss == a.name {
+                (18 + cunning / 4, "{j} recebe pouco na partilha. Um agrado segura a lealdade")
             } else if !theirs.is_empty() && !allies(w, i, j) {
                 (cunning / 3 + greed / 5 - honor / 4 + sly / 2, "{j} é de {k}. Todo mundo tem um preço, e {k} ficaria menor")
             } else {
@@ -166,7 +171,7 @@ fn smear(w: &mut Land, m: usize, k: usize) -> bool {
 }
 pub(super) fn rumor(w: &mut Land, i: usize, j: usize) {
     let Some((k, _)) = victim(w, i, j) else {
-        note(w, i, "Pensei em espalhar uma história, mas já não havia motivo.");
+        hide(w, i, "Pensei em espalhar uma história, mas já não havia motivo.");
         return;
     };
     let (author, target) = (w.people[i].name.clone(), w.people[k].name.clone());
@@ -175,7 +180,7 @@ pub(super) fn rumor(w: &mut Land, i: usize, j: usize) {
         let at = w.tick;
         learn(&mut w.people[j], &author, "boato", &target, at);
         let cut = smear(w, j, k);
-        note(w, i, &format!("Contei a {} que {target} {tale}. Colou.", w.people[j].name));
+        hide(w, i, &format!("Contei a {} que {target} {tale}. Colou.", w.people[j].name));
         note(w, j, &format!("Ouvi de {author} que {target} {tale}."));
         let mut text = say(w, i, j, &target, tale, &[
             "{i} contou a {j} que {k} {x}.",
@@ -190,7 +195,7 @@ pub(super) fn rumor(w: &mut Land, i: usize, j: usize) {
     }
     add_trust(w, j, i, -4);
     add_grudge(w, j, i, 5);
-    note(w, i, &format!("{} não acreditou no que eu disse sobre {target}.", w.people[j].name));
+    hide(w, i, &format!("{} não acreditou no que eu disse sobre {target}.", w.people[j].name));
     note(w, j, &format!("{author} tentou me jogar contra {target}. Não caí."));
     // Amigo de verdade conta a quem foi atacado.
     let warned = partners(w, j, k) || trust(w, j, k) >= 3 || Temper::of(&w.people[j]).honor >= 60;
@@ -295,7 +300,7 @@ fn confront(w: &mut Land, i: usize, k: usize, c: usize) {
     add_grudge(w, k, i, 15);
     let s = &mut w.people[i].life.shade;
     s.notoriety = s.notoriety.saturating_add(6).min(100);
-    note(w, i, &format!("{target} desmentiu a minha história. Agora desconfiam de mim."));
+    hide(w, i, &format!("{target} desmentiu a minha história. Agora desconfiam de mim."));
     let text = say(w, i, k, "", "", &[
         "{j} desmentiu o boato na frente de todos. A mentira voltou contra {i}.",
         "O boato sobre {j} caiu, e o vale descobriu que saiu da boca de {i}.",
@@ -306,7 +311,7 @@ fn confront(w: &mut Land, i: usize, k: usize, c: usize) {
 
 pub(super) fn blackmail(w: &mut Land, i: usize, j: usize) {
     let Some(s) = secret(w, i, j).cloned() else {
-        note(w, i, "O segredo que eu tinha já não vale nada.");
+        hide(w, i, "O segredo que eu tinha já não vale nada.");
         return;
     };
     let x = deed(&s);
@@ -319,8 +324,8 @@ pub(super) fn blackmail(w: &mut Land, i: usize, j: usize) {
     {
         add_grudge(w, j, i, 22);
         add_dread(w, j, i, 14);
-        note(w, i, &format!("{name} pagou {paid} pelo meu silêncio sobre {x}."));
-        note(w, j, &format!("{a} sabe sobre {x}. Paguei {paid} para isso não correr."));
+        hide(w, i, &format!("{name} pagou {paid} pelo meu silêncio sobre {x}."));
+        hide(w, j, &format!("{a} sabe sobre {x}. Paguei {paid} para isso não correr."));
         let text = say(w, i, j, &x, &paid, &[
             "{i} lembrou {j} de um segredo e saiu com {x}.",
             "O silêncio de {i} sobre {k} custou {x} a {j}.",
@@ -341,7 +346,7 @@ pub(super) fn blackmail(w: &mut Land, i: usize, j: usize) {
         add_grudge(w, v, j, severity(&s.act));
         note(w, v, &format!("{a} contou a todos sobre {name}: {x}."));
     }
-    note(w, i, &format!("{name} não cedeu. Contei tudo."));
+    hide(w, i, &format!("{name} não cedeu. Contei tudo."));
     note(w, j, &format!("{a} tentou me chantagear. Não paguei, e agora todos sabem."));
     let text = say(w, i, j, &x, "", &[
         "{j} não cedeu à chantagem de {i}. Agora o vale inteiro sabe sobre {k}.",
@@ -351,6 +356,7 @@ pub(super) fn blackmail(w: &mut Land, i: usize, j: usize) {
 }
 
 pub(super) fn bribe(w: &mut Land, i: usize, j: usize) {
+    let feared = w.people[i].life.shade.seen_by.contains_key(&w.people[j].name);
     let hush = secret(w, j, i).cloned();
     let b = Temper::of(&w.people[j]);
     let value = 3 + hush.as_ref().map_or(1, |s| severity(&s.act) as u32 / 8);
@@ -364,32 +370,34 @@ pub(super) fn bribe(w: &mut Land, i: usize, j: usize) {
     }
     if luck(w, i, j, 0x5ab, 100) < score {
         let Some(paid) = pay(w, i, j, value, &[]).or_else(|| pay(w, i, j, 2, &[])) else {
-            note(w, i, "Eu não tinha nada que valesse aquele silêncio.");
+            hide(w, i, "Eu não tinha nada que valesse aquele silêncio.");
             return;
         };
         add_trust(w, j, i, 3);
         add_grudge(w, j, i, -25);
         let known = leak(w, i, j, "subornar");
-        let lines: &[&str] = if hush.is_some() {
+        let lines: &[&str] = if hush.is_some() || feared {
+            let known_by = w.people[j].name.clone();
+            w.people[i].life.shade.seen_by.remove(&known_by);
             w.people[j].life.shade.secrets.retain(|s| s.who != a || s.act == "boato");
-            note(w, j, &format!("{a} me deu {paid} para eu esquecer o que vi. Esqueci."));
+            hide(w, j, &format!("{a} me deu {paid} {}", if hush.is_some() { "para eu esquecer o que vi. Esqueci." } else { "e pediu silêncio. Nem sei do que falava." }));
             &[
-                "{j} aceitou {x} de {i} e esqueceu o que tinha visto.",
+                "{j} aceitou {x} de {i} e prometeu não falar de nada.",
                 "{i} comprou o silêncio de {j} com {x}.",
             ]
         } else if rival {
             let ours = w.people[i].life.shade.gang.clone();
             gang::defect(w, j, &ours);
-            note(w, j, &format!("{a} me pagou {paid}. Agora ando com {ours}."));
+            hide(w, j, &format!("{a} me pagou {paid}. Agora ando com {ours}."));
             &[
                 "{j} trocou de lado por {x}. {i} sorriu.",
                 "Por {x}, {j} largou os antigos companheiros e seguiu {i}.",
             ]
         } else {
-            note(w, j, &format!("{a} me deu {paid}. Vou ficar do lado de {a}."));
+            hide(w, j, &format!("{a} me deu {paid}. Vou ficar do lado de {a}."));
             &["{i} deu {x} a {j}. A lealdade voltou.", "Um agrado de {i}, {x}, e {j} deixou a mágoa de lado."]
         };
-        note(w, i, &format!("{name} aceitou {paid}."));
+        hide(w, i, &format!("{name} aceitou {paid}."));
         let text = say(w, i, j, "", &paid, lines);
         w.tell("subornar", i, j, true, known, text);
         return;
@@ -397,7 +405,7 @@ pub(super) fn bribe(w: &mut Land, i: usize, j: usize) {
     add_trust(w, j, i, -4);
     let s = &mut w.people[i].life.shade;
     s.notoriety = s.notoriety.saturating_add(4).min(100);
-    note(w, i, &format!("{name} não aceitou o meu presente."));
+    hide(w, i, &format!("{name} não aceitou o meu presente."));
     note(w, j, &format!("{a} tentou me comprar. Recusei e contei."));
     let text = say(w, i, j, "", "", &[
         "{i} tentou comprar {j}. {j} recusou e contou aos vizinhos.",

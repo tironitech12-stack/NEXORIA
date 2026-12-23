@@ -195,7 +195,20 @@ fn note(w: &mut Land, i: usize, text: &str) {
     let t = w.tick;
     w.people[i].note(t, &fuse(text.into()));
 }
-/// Quem viu guarda o segredo. Devolve se houve testemunha fora do próprio bando.
+/// Nota que incrimina ou que a pessoa esconderia.
+fn hide(w: &mut Land, i: usize, text: &str) {
+    w.confide(i, &fuse(text.into()));
+}
+/// `i` já fez `j` ceder: é o que ele sabe do medo do outro, sem ler a cabeça de ninguém.
+fn cowed(w: &Land, i: usize, j: usize) -> i32 {
+    let (a, b) = (&w.people[i].name, &w.people[j].name);
+    w.plots.events.iter().any(|e| {
+        e.ok && e.who == *a
+            && e.target == *b
+            && matches!(e.act.as_str(), "ameacar" | "cobrar" | "brigar" | "chantagear")
+    }) as i32
+}
+/// Quem viu guarda o segredo. O autor só percebe parte dos olhares (`seen_by`). Devolve se houve testemunha fora do próprio bando.
 fn leak(w: &mut Land, i: usize, j: usize, act: &str) -> bool {
     let (who, victim, at) = (w.people[i].name.clone(), w.people[j].name.clone(), w.tick);
     let seen: Vec<_> = w
@@ -205,6 +218,10 @@ fn leak(w: &mut Land, i: usize, j: usize, act: &str) -> bool {
         .collect();
     for &k in &seen {
         learn(&mut w.people[k], &who, act, &victim, at);
+        if luck(w, i, k, 0x3e3, 100) < 70 {
+            let name = w.people[k].name.clone();
+            w.people[i].life.shade.seen_by.insert(name, at);
+        }
     }
     !seen.is_empty()
 }
