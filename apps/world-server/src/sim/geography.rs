@@ -253,7 +253,7 @@ pub(super) fn populate(w: &mut Land, extended: bool) {
     let mut seed = w.seed ^ 0xB11E;
     let mut roll = |n: usize| {
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-        (seed as u64 * n as u64 >> 32) as usize
+        ((seed as u64 * n as u64) >> 32) as usize
     };
     let old = w.tiles.clone();
     let mut protected = std::collections::BTreeSet::new();

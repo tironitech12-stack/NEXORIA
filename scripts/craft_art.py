@@ -64,6 +64,14 @@ def meat(d):
     d.rectangle((11, 3, 14, 7), fill="#f0e0c8")
 
 
+def fish(d):
+    d.ellipse((3, 5, 12, 12), fill="#4aa0c8")
+    d.ellipse((5, 6, 10, 10), fill="#7ec8e0")
+    d.polygon([(11, 8), (15, 5), (15, 12)], fill="#2f7aa0")
+    d.point((6, 8), fill="#102622")
+    d.polygon([(7, 5), (9, 3), (10, 6)], fill="#3d88b0")
+
+
 def leather(d):
     d.polygon([(3, 4), (13, 3), (14, 12), (4, 13)], fill="#a86a38")
     d.polygon([(5, 6), (11, 5), (12, 10), (6, 11)], fill="#c88850")
@@ -161,6 +169,7 @@ for name, paint in {
     "ico_tabua": board,
     "ico_cabo": handle,
     "ico_carne": meat,
+    "ico_peixe": fish,
     "ico_couro": leather,
     "ico_lasca": chip,
     "ico_lenha": firewood,

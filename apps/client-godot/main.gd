@@ -121,9 +121,18 @@ func update_valley(packet):
 	if packet.id!=letter.owner or who>=packet.people.size() or not packet.people[who][2] or packet.me==null or packet.me.hp<=0 or packet.people[who][3]!=letter.person:
 		letter={}
 		if is_instance_valid(hud):hud.toast("Mensagem cancelada. Destinatário indisponível.")
-	elif within_earshot(packet,who) and not packet.get("chat_pending",false) and not packet.get("paused",false):
+	elif packet.get("paused",false) or packet.get("chat_pending",false):
+		return
+	elif letter.get("direct",false):
+		send({"op":"SelfTalk","text":letter.text})
+		letter={}
+	elif packet.has("queued_for") or within_earshot(packet,who) or not packet.has("audible"):
 		send({"op":"Talk","who":who,"text":letter.text})
 		letter={}
+	elif letter.get("waiting_reply",false):
+		letter.waiting_reply=false
+		letter.tick=packet.tick
+		send({"op":"Hail","who":who})
 	elif packet.me.get("hail_who")==who:
 		letter.confirmed=true
 	elif (letter.get("confirmed",false) or packet.error!="" or packet.tick>letter.tick+12) and not within_earshot(packet,who):
@@ -194,8 +203,10 @@ var land = Land.new()
 
 func _ready():
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
-	for n in ["vale","tree0","tree1","tree2","tree3","tree4","tree5","stump","fruit","berry","stone","reed","fern","flower","mushroom","bush","hut","house","bench","depot","sawmill","shop","campfire","fireplace","furnace","animal0","animal1","animal2","animal3","animal4","animal5","person0","person1","person2","person3","cave","rock","ore","pool","glowshroom","crystal","ico_fruta","ico_tora","ico_fibra","ico_pedra","ico_tabua","ico_cabo","ico_carne","ico_couro","ico_lasca","ico_lenha","ico_metal","ico_minerio","ico_osso","ico_faca","ico_machado","ico_picareta","ico_lanca","ico_arco","ico_martelo","ico_agulha","ico_roupa","ico_moeda"]:
+	for n in ["vale","tree0","tree1","tree2","tree3","tree4","tree5","stump","fruit","berry","stone","reed","fern","flower","mushroom","bush","hut","house","bench","depot","sawmill","shop","campfire","fireplace","furnace","animal0","animal1","animal2","animal3","animal4","animal5","person0","person1","person2","person3","cave","rock","ore","pool","glowshroom","crystal","ico_fruta","ico_tora","ico_fibra","ico_pedra","ico_tabua","ico_cabo","ico_carne","ico_peixe","ico_couro","ico_lasca","ico_lenha","ico_metal","ico_minerio","ico_osso","ico_faca","ico_machado","ico_picareta","ico_lanca","ico_arco","ico_martelo","ico_agulha","ico_roupa","ico_moeda"]:
 		art[n]=load("res://art/"+n+".png")
+	for item in preload("res://inventions.gd").ITEMS:
+		art[item.key]=load("res://art/"+item.key+".png")
 	var sheet=load("res://art/works.png")
 	for index in preload("res://works.gd").NAMES.size():
 		var texture=AtlasTexture.new()
@@ -445,6 +456,11 @@ func _draw():
 	for c in data.get("creations",[]):
 		var base=point(int(c.pos))+Vector2(0,4)
 		if near.has_point(base):movers.append([base.y,base,creation_art(c),1.0])
+	for mark in data.get("civilization",{}).get("landmarks",[]):
+		var key=preload("res://inventions.gd").key(mark.name)
+		if key=="" or art.get(key)==null:continue
+		var base=point(int(mark.pos))+Vector2(0,6)
+		if near.has_point(base):movers.append([base.y,base,key,1.0])
 	movers.sort_custom(func(a,b):return a[0]<b[0])
 	# Quem está logo atrás de uma árvore ou casa: a linha dela fica transparente ali.
 	var behind={}
@@ -662,25 +678,38 @@ func cycle(n):
 	portrait.texture=Custom.preview(self,look,Custom.looks(self),sprite_code)
 
 func talk(s):
-	if ready_ws and not data.get("chat_pending",false) and not data.get("paused",false) and not s.strip_edges().is_empty():
-		if direct_chat:
-			send({"op":"SelfTalk","text":s})
+	var text=str(s).strip_edges()
+	if text.is_empty():return
+	if not ready_ws or data.get("paused",false):
+		hud.toast("Conexão indisponível. Seu texto foi mantido.")
+		return
+	if not letter.is_empty():
+		hud.toast("Aguarde a entrega da mensagem anterior.")
+		return
+	if data.get("queued_for")!=null and not direct_chat:
+		hud.toast("Ainda estamos a caminho. Seu texto foi mantido.")
+		return
+	var who=int(data.id) if direct_chat else chat_who
+	if who<0 or who>=data.people.size() or not data.people[who][2]:
+		hud.toast("Selecione um habitante vivo para conversar.")
+		return
+	var busy=bool(data.get("chat_pending",false))
+	var far=not direct_chat and data.has("audible") and not within_earshot(data,who)
+	if busy or (far and not data.has("queued_for")):
+		letter={"who":who,"text":text,"person":data.people[who][3],"owner":data.id,"tick":data.tick,"direct":direct_chat,"waiting_reply":busy}
+		if busy:
+			hud.toast("Mensagem na fila. Aguardando a resposta anterior.")
 		else:
-			var msg={"op":"Talk","text":s}
-			if chat_who>=0:
-				msg.who=chat_who
-				if not letter.is_empty():
-					hud.toast("Aguarde a entrega da mensagem anterior.")
-					return
-				if data.has("audible") and not within_earshot(data,chat_who):
-					letter={"who":chat_who,"text":s,"person":partner_name(),"owner":data.id,"tick":data.tick}
-					send({"op":"Hail","who":chat_who})
-					entry.clear()
-					hud.toast("Mensagem guardada até o encontro.")
-					return
-			send(msg)
-		if is_instance_valid(entry):
-			entry.clear()
+			send({"op":"Hail","who":who})
+			hud.toast("Indo até "+partner_name()+" para entregar a mensagem.")
+	elif direct_chat:
+		send({"op":"SelfTalk","text":text})
+	else:
+		send({"op":"Talk","text":text,"who":who})
+		if far:hud.toast("Indo até "+partner_name()+" para entregar a mensagem.")
+	if is_instance_valid(entry):
+		entry.clear()
+		entry.grab_focus()
 
 func refresh():
 	if ready_ws and (status.text.begins_with("Reconectando") or (status.text.begins_with("Simulação pausada") and not data.get("paused",false))):status.text=""
@@ -713,8 +742,11 @@ func refresh():
 					text="Clique em um habitante para conversar."
 			else:
 				text="\n\n".join(messages)
-			if not direct_chat and not letter.is_empty() and letter.who==chat_who:
-				text="Aguardando o encontro · "+str(letter.text)+"\n\n"+text
+			if not letter.is_empty() and letter.get("direct",false)==direct_chat and (direct_chat or letter.who==chat_who):
+				var label="Na fila" if letter.get("waiting_reply",false) else "Aguardando o encontro"
+				text=label+" · "+str(letter.text)+"\n\n"+text
+			elif not direct_chat and data.get("queued_for")==chat_who:
+				text="A caminho de "+partner+". A mensagem será entregue no encontro.\n\n"+text
 		"Memórias":text=Life.memories(a)
 		"Diário":
 			var entries=a.life.get("decisions",[]) if decision_log else a.log
@@ -1002,7 +1034,7 @@ func recenter():
 func toggle_window():
 	get_window().mode=Window.MODE_WINDOWED if get_window().mode==Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
 
-const ICONS={"Fruta":"ico_fruta","Tora":"ico_tora","Fibra":"ico_fibra","Pedra":"ico_pedra","Tábua":"ico_tabua","Cabo":"ico_cabo","Carne":"ico_carne","Couro":"ico_couro","Lasca":"ico_lasca","Lenha":"ico_lenha","Metal":"ico_metal","Minério":"ico_minerio","Osso":"ico_osso","Faca":"ico_faca","Machado":"ico_machado","Picareta":"ico_picareta","Picareta de metal":"ico_picareta","Lança":"ico_lanca","Arco":"ico_arco","Martelo":"ico_martelo","Agulha de osso":"ico_agulha","Roupa de couro":"ico_roupa","Moeda":"ico_moeda"}
+const ICONS={"Fruta":"ico_fruta","Tora":"ico_tora","Fibra":"ico_fibra","Pedra":"ico_pedra","Tábua":"ico_tabua","Cabo":"ico_cabo","Carne":"ico_carne","Peixe":"ico_peixe","Couro":"ico_couro","Lasca":"ico_lasca","Lenha":"ico_lenha","Metal":"ico_metal","Minério":"ico_minerio","Osso":"ico_osso","Faca":"ico_faca","Machado":"ico_machado","Picareta":"ico_picareta","Picareta de metal":"ico_picareta","Lança":"ico_lanca","Arco":"ico_arco","Martelo":"ico_martelo","Agulha de osso":"ico_agulha","Roupa de couro":"ico_roupa","Moeda":"ico_moeda"}
 
 func draw_hearths():
 	if data.get("me")==null:return
@@ -1068,6 +1100,13 @@ func world_from_screen(screen):
 func pick_building(world):
 	for c in data.get("creations",[]):
 		if Rect2(point(int(c.pos))-Vector2(16,28),Vector2(32,32)).has_point(world):return c
+	for mark in data.get("civilization",{}).get("landmarks",[]):
+		var spec=preload("res://inventions.gd").find(mark.name)
+		if spec.is_empty():continue
+		var p=point(int(mark.pos))
+		var sz=Vector2(spec.w,spec.h)
+		if Rect2(p-Vector2(sz.x/2.0,sz.y),sz).grow(4).has_point(world):
+			return {"pos":mark.pos,"kind":"landmark","name":mark.name,"detail":spec.detail,"w":spec.w,"h":spec.h}
 	var best=null
 	for b in world_buildings():
 		var p=point(int(b.pos))
@@ -1093,6 +1132,8 @@ func person_brief(person):
 	var mind=str(person.get("mind","")).strip_edges()
 	var why=str(person.get("cause","")).strip_edges()
 	var lines=["Fazendo · "+(doing if doing!="" else "observando o vale")]
+	var goods=person.get("goods",{})
+	lines.append("Estoque · Peixe %d · Carne %d · Fruta %d"%[int(goods.get("Peixe",0)),int(goods.get("Carne",0)),int(person.get("fruta",0))])
 	if person.get("role")!=null:lines.append("Minha parte · "+str(person.role))
 	if person.get("specialty","")!="":lines.append("Ofício · "+person.specialty)
 	if person.get("cell","")!="":lines.append("Setor · "+str(person.cell))
@@ -1134,6 +1175,15 @@ func fill_inspect():
 		if inspect_body.text!=brief:inspect_body.text=brief
 		return
 	if inspect_pos<0:return
+	for mark in data.get("civilization",{}).get("landmarks",[]):
+		if int(mark.pos)!=inspect_pos:continue
+		var spec=preload("res://inventions.gd").find(mark.name)
+		inspect_title.text=str(mark.name)
+		inspect_body.text="Obra do vale  ·  %s\nTamanho  ·  %d × %d\n\n%s"%[cell_name(inspect_pos),int(spec.get("w",0)),int(spec.get("h",0)),str(spec.get("detail",""))]
+		var civ=data.get("civilization",{})
+		if civ.get("stock",{}).has(mark.name):
+			inspect_body.text+="\nEstoque  ·  %d"%int(civ.stock[mark.name])
+		return
 	for c in data.get("creations",[]):
 		if int(c.pos)!=inspect_pos:continue
 		inspect_title.text=str(c.design.name)

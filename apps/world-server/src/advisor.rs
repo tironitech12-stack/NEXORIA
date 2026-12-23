@@ -65,7 +65,10 @@ impl Collective {
                     self.pending = None;
                     let n = w.enact(&task, &result);
                     self.status = if n > 0 {
-                        format!("{} · {n} decisões no último grupo", task["model"].as_str().unwrap_or(&self.model))
+                        format!(
+                            "{} · {n} decisões no último grupo",
+                            task["model"].as_str().unwrap_or(&self.model)
+                        )
                     } else {
                         format!("IA local · HTTP {} · 0 decisões", result["http"])
                     };
@@ -633,7 +636,8 @@ impl Advisor {
                         && p.walk.is_none()
                         && p.hail_who.is_none()))
         };
-        let owner_due = !hosted_world && w.people[owner].player
+        let owner_due = !hosted_world
+            && w.people[owner].player
             && autonomous(owner)
             && self.next_owner.is_none_or(|time| Instant::now() >= time)
             && w.people[owner].life.pact.is_none()
@@ -765,6 +769,7 @@ fn ollama_up() -> bool {
     )
     .is_ok()
 }
+#[allow(dead_code)]
 pub fn public_models() -> Vec<String> {
     let models = call(&json!({"preview":true}), None).unwrap_or_default();
     [

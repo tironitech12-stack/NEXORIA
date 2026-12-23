@@ -215,7 +215,7 @@ static func person(c,p,i,moving):
 	if not work:return
 	perform(c,a,base,act,lift,t)
 	var item=hand_item(a,c.data.tiles)
-	if item in ["Fruta","Fibra","Tora","Pedra","Tábua","Metal","Minério","Agulha de osso"]:
+	if item in ["Fruta","Fibra","Tora","Pedra","Tábua","Metal","Minério","Agulha de osso","Peixe","Carne"]:
 		c.draw_texture_rect(c.art[c.ICONS[item]],Rect2(base+Vector2(7,-15+lift*3),Vector2(10,10)),false)
 
 static func cycle(t):
@@ -424,6 +424,7 @@ static func hand_item(a,tiles):
 	if act=="Rachando lenha":return "Machado" if a.axe else "Tora"
 	if act=="Extraindo minério":
 		return "Picareta de metal" if "Picareta de metal" in a.tools else "Picareta"
+	if act in ["Pescando","Indo pescar","Preparando peixe"]:return "Peixe"
 	if act.begins_with("Caçando"):return "Arco" if act.contains("arco") else "Lança"
 	if act.begins_with("Construindo") and "Martelo" in a.tools:return "Martelo"
 	return {"Talhando cabos":"Faca" if a.knife else "Tábua","Testando amarras":"Fibra","Lascando pedras":"Pedra","Desdobrando tora":"Tora","Costurando couro":"Agulha de osso","Comendo fruta":"Fruta","Cunhando moedas":"Metal","Fundindo minério":"Minério","Instalando assoalho":"Tábua"}.get(act,"—")

@@ -649,6 +649,8 @@ impl Land {
                     "parents": a.parents,
                     "tastes": a.tastes,
                     "expecting": a.due.is_some(),
+                    "goods": a.goods,
+                    "fruta": a.bag[0],
                 })
             })
             .collect()
@@ -706,6 +708,7 @@ impl Land {
         self.people[i].company = company;
         self.people[i].talk(text, self.tick);
     }
+    #[allow(clippy::too_many_arguments)]
     pub fn apply_council(
         &mut self,
         i: usize,
@@ -800,9 +803,14 @@ impl Person {
         {
             return false;
         }
+        if (self.home.is_none() || !self.knife || !self.axe)
+            && !matches!(self.focus.as_str(), "ficar" | "descansar")
+        {
+            return false;
+        }
         match self.focus.as_str() {
             "explorar" => self.explore(m, t),
-            "pescar" => self.fish(t, m),
+            "pescar" if cognition::keep_fishing(self) => self.fish(t, m),
             "ficar" | "descansar" => self.stay_put(t, m),
             "madeira" if self.bag[1] < 7 => self.seek(t, m, 3, "Buscando madeira", "Coletando", 7),
             "caverna" => self.follow_cave_hint(t, m),
@@ -810,7 +818,10 @@ impl Person {
             "minerar" if self.has("Picareta") => {
                 self.seek(t, m, 4, "Buscando minério", "Extraindo minério", 10)
             }
-            "construir" if self.business.idea.is_some() => return self.creation_work(t, m),
+            "construir" => {
+                self.grow(t);
+                return self.creation_work(t, m);
+            }
             _ => return false,
         }
         true
@@ -901,6 +912,10 @@ impl Person {
             self.progress(t, m, animals);
             return;
         }
+        if self.focus == "pescar" && self.hunger < 40 && !cognition::keep_fishing(self) {
+            self.until = t;
+            self.life.ai_until = t;
+        }
         if self.player
             && self.manual == "parar"
             && !self.life.explicit_stop
@@ -978,7 +993,6 @@ impl Person {
         } else if (self.player && self.manual_work(t, m, animals))
             || self.execute_plan(t, m, animals)
         {
-            return;
         } else if self.home.is_none() {
             if self.profile == 2 && self.bag[2] == 0 {
                 self.seek(t, m, 5, "Buscando fibras", "Coletando", 6)
@@ -1071,7 +1085,7 @@ impl Person {
                 cognition::decide(self, t);
             }
             if self.creation_work(t, m) {
-            } else if self.focus == "pescar" {
+            } else if self.focus == "pescar" && cognition::keep_fishing(self) {
                 self.fish(t, m)
             } else if matches!(self.focus.as_str(), "ficar" | "descansar") {
                 self.stay_put(t, m)
@@ -1099,7 +1113,7 @@ impl Person {
             self.explore(m, t)
         } else if t < self.until && self.focus == "caverna" {
             self.follow_cave_hint(t, m)
-        } else if t < self.until && self.focus == "pescar" {
+        } else if t < self.until && self.focus == "pescar" && cognition::keep_fishing(self) {
             self.fish(t, m)
         } else if t < self.until
             && matches!(self.focus.as_str(), "ficar" | "descansar")
@@ -1172,7 +1186,7 @@ impl Person {
                 }
                 return;
             }
-            if self.focus == "pescar" {
+            if self.focus == "pescar" && cognition::keep_fishing(self) {
                 self.fish(t, m);
                 return;
             }
@@ -1195,7 +1209,7 @@ impl Person {
                 && self.has("Picareta")
             {
                 self.stay_put(t, m);
-            } else if interest == "pescar" {
+            } else if interest == "pescar" && cognition::keep_fishing(self) {
                 self.fish(t, m)
             } else if interest == "madeira" {
                 self.seek(t, m, 3, "Buscando madeira", "Coletando", 4)

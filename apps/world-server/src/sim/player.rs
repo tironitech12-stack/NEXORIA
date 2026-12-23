@@ -125,6 +125,8 @@ impl Land {
             let dest = target.pos;
             let name = target.name.clone();
             let a = &mut self.people[i];
+            a.wait = 0;
+            a.duration = 0;
             a.walk = Some(dest);
             a.hail_who = Some(who);
             a.action = format!("Indo até {name}");
@@ -264,11 +266,14 @@ impl Land {
                 npc.action = format!("Conversando com {player_name}");
                 npc.note(tick, &format!("{player_name} chamou minha atenção."));
                 if other_player {
-                    npc.hear_from(Some(i), format!(
-                        "{:02}:{:02}  {player_name}  ·  te chamou para conversar.",
-                        tick / 60 % 24,
-                        tick % 60
-                    ));
+                    npc.hear_from(
+                        Some(i),
+                        format!(
+                            "{:02}:{:02}  {player_name}  ·  te chamou para conversar.",
+                            tick / 60 % 24,
+                            tick % 60
+                        ),
+                    );
                 }
             }
         }
@@ -290,14 +295,19 @@ impl Land {
         player.wait = 0;
         player.duration = 0;
         player.hail = npc_name.clone();
+        player.focus = "conversa".into();
+        player.until = tick + 48;
         player.hail_who = None;
         player.walk = None;
         player.action = format!("Conversando com {npc_name}");
-        player.hear_from(Some(who), format!(
-            "{:02}:{:02}  {npc_name}  ·  IA local  ·  {reply}",
-            tick / 60 % 24,
-            tick % 60
-        ));
+        player.hear_from(
+            Some(who),
+            format!(
+                "{:02}:{:02}  {npc_name}  ·  IA local  ·  {reply}",
+                tick / 60 % 24,
+                tick % 60
+            ),
+        );
         player.note(tick, &format!("Chamei {npc_name}."));
     }
     fn apply_lead(&mut self, i: usize, who: usize, text: &str) {

@@ -11,6 +11,7 @@ names += ["Outro", "Outra torre", "Outra cerca", "Piso de ponte", "Borda norte",
 sheet = Image.new("RGBA", (512, 32*((len(names)+15)//16)))
 ink, dark, wood, light, gold = "#301c1b","#633526","#a85e31","#e19750","#ffda83"
 blue, green, cream = "#55c3cd","#87b541","#fff1bf"
+brick, stone = "#b5523a","#8a9094"
 colors = ["#bb4633","#39777b","#aa6534","#53628c","#697c39","#98445b"]
 
 def box(x,y,w,h,c,edge=None):
@@ -111,6 +112,113 @@ def draw():
                 for j in range(5): box(8+j*3,y+1,2,4,colors[j] if j%2 else gold)
             else: box(14,y+2,4,2,gold)
         if n=="armario": box(15,6,1,24,ink)
+    elif n=="celeiro" or has("silo","celeiro"):
+        box(4,14,24,17,wood,ink)
+        d.polygon([(2,16),(16,3),(30,16)],brick,ink)
+        box(13,20,6,11,dark,ink)
+        box(7,18,5,5,cream,ink)
+        box(20,18,5,5,cream,ink)
+    elif has("moinho"):
+        box(12,14,8,17,stone,ink)
+        d.polygon([(10,16),(16,8),(22,16)],brick,ink)
+        for dx,dy in ((0,-10),(10,0),(0,10),(-10,0)):
+            d.polygon([(16,16),(16+dx,16+dy),(16+dx//2-dy//3,16+dy//2+dx//3)],cream,ink)
+        box(15,15,3,3,gold,ink)
+    elif n=="forno" or has("padaria"):
+        box(6,14,20,16,brick,ink)
+        d.polygon([(4,16),(16,6),(28,16)],"#c47848",ink)
+        box(12,20,8,8,ink)
+        box(13,22,6,4,"#e08932")
+        box(22,6,4,8,stone,ink)
+    elif has("curral","estabulo"):
+        for x in range(3,30,6):
+            box(x,10,2,18,wood,ink)
+        box(3,14,26,2,light,ink)
+        box(3,22,26,2,light,ink)
+        d.ellipse((10,18,18,26),cream,ink)
+        d.ellipse((18,17,27,26),"#e8d2a0",ink)
+    elif has("hospital"):
+        box(4,12,24,18,cream,ink)
+        box(3,10,26,3,"#c84432",ink)
+        box(13,4,6,6,"#c84432",ink)
+        box(15,5,2,4,cream)
+        box(14,6,4,2,cream)
+        box(8,16,5,5,blue,ink)
+        box(19,16,5,5,blue,ink)
+        box(13,22,6,8,dark,ink)
+    elif has("fabrica"):
+        box(3,14,26,16,brick,ink)
+        box(6,4,5,12,stone,ink)
+        box(14,2,5,14,stone,ink)
+        box(7,16,5,5,blue,ink)
+        box(15,16,5,5,blue,ink)
+        box(22,16,5,5,blue,ink)
+        box(12,22,8,8,dark,ink)
+    elif has("ferrovia","trilho","estacao"):
+        box(2,20,28,2,stone,ink)
+        box(2,26,28,2,stone,ink)
+        for x in range(4,30,5):
+            box(x,18,2,12,wood,ink)
+        box(8,8,12,10,"#c84432",ink)
+        box(10,10,4,3,blue)
+    elif has("laboratorio"):
+        box(4,12,24,18,cream,ink)
+        d.polygon([(3,14),(16,4),(29,14)],"#3d6a78",ink)
+        box(8,16,6,6,blue,ink)
+        box(18,16,6,6,blue,ink)
+        box(13,22,6,8,dark,ink)
+    elif has("biblioteca"):
+        box(4,12,24,18,brick,ink)
+        d.polygon([(3,14),(16,4),(29,14)],"#3d4a78",ink)
+        for x in (7,13,19):
+            box(x,16,4,6,cream,ink)
+        box(13,22,6,8,dark,ink)
+    elif has("foguete"):
+        d.polygon([(16,2),(20,8),(20,24),(12,24),(12,8)],cream,ink)
+        d.polygon([(16,1),(20,6),(12,6)],"#c84432",ink)
+        box(14,10,4,4,blue,ink)
+        d.polygon([(12,20),(8,28),(12,24)],"#c84432",ink)
+        d.polygon([(20,20),(24,28),(20,24)],"#c84432",ink)
+    elif has("plataforma"):
+        box(3,22,26,8,stone,ink)
+        box(12,6,8,16,cream,ink)
+        d.polygon([(12,8),(16,2),(20,8)],"#c84432",ink)
+        box(14,12,4,3,blue)
+    elif has("base lunar","modulo"):
+        d.ellipse((3,16,29,30),"#c8c0b0",ink)
+        d.pieslice((7,6,25,24),180,360,cream,ink)
+        box(13,16,6,8,dark,ink)
+        box(9,12,4,4,blue,ink)
+        box(19,12,4,4,blue,ink)
+    elif has("computador"):
+        box(6,6,20,14,stone,ink)
+        box(8,8,16,9,"#1b2438",ink)
+        box(10,10,6,2,blue)
+        box(12,20,8,4,stone,ink)
+        box(8,24,16,3,light,ink)
+    elif has("caldeira","motor","gerador"):
+        box(6,12,20,16,stone,ink)
+        d.ellipse((8,6,24,16),light,ink)
+        box(14,3,4,5,stone,ink)
+        box(10,18,12,6,ink)
+        box(11,19,10,4,"#e08932")
+    elif has("mercado"):
+        box(4,14,24,16,brick,ink)
+        for j in range(6):
+            box(3+j*4,10,4,6,cream if j%2 else "#c84432",ink)
+        box(13,20,6,10,dark,ink)
+    elif has("conselho"):
+        box(4,14,24,16,brick,ink)
+        d.polygon([(3,16),(16,5),(29,16)],dark,ink)
+        for x in (7,13,19,25):
+            box(x,17,2,12,cream,ink)
+        box(13,20,6,10,dark,ink)
+    elif has("irrigacao"):
+        box(3,18,26,3,blue,ink)
+        box(14,8,4,12,stone,ink)
+        d.ellipse((11,5,21,13),light,ink)
+        for x in (6,12,20,26):
+            d.line((x,21,x,28),blue,2)
     else:
         tower=has("torre","farol","guarita","observatorio","sobrado")
         market=has("loja","quiosque","quitanda","acougue","mercearia","peixaria","mercado","tecidos","feira")

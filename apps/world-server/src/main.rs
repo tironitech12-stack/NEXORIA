@@ -448,7 +448,13 @@ fn reply(
         .iter()
         .flat_map(|a| a.business.creations.iter())
         .collect();
-    let audible = me.map(|i| (0..w.people.len()).filter(|&j| w.can_hear(i,j)).collect::<Vec<_>>()).unwrap_or_default();
+    let audible = me
+        .map(|i| {
+            (0..w.people.len())
+                .filter(|&j| w.can_hear(i, j))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
     let mut view = json!({"audible":audible,"civilization":w.civilization(),"creations":creations,"v":1,"weather":life::weather(w.tick),"subjects":demo.then_some(&w.people),"error":error,"tick":w.tick,"depth":me.and_then(|i|w.depth.get(&w.people[i].pos)).copied().unwrap_or(0),"tiles":w.tiles,"animals":w.animals,"animal_kinds":w.animal_kinds,"people":public,"buildings":w.buildings,"folk":w.folk(),"me":me.map(|i|&w.people[i]),"id":me,"demo":demo,"seed":w.seed,"room":room,"sector":me.map(|i| atlas::pos_name(w.people[i].pos))});
     if let Some(l) = view
         .get_mut("me")
@@ -696,6 +702,8 @@ fn main() {
     let public_ai = env_flag("NEXORIA_PUBLIC")
         && std::env::var("OPENAI_API_KEY").is_ok_and(|k| !k.trim().is_empty());
     let mut advisors = vec![(advisor::Advisor::new(), None::<Instant>)];
+    // Keep speech on the server until the exact tick when both people can hear each other.
+    let mut approaching = BTreeMap::<usize, (usize, String)>::new();
     let mut blocked = false;
     let mut retry = Instant::now();
     loop {
@@ -712,6 +720,27 @@ fn main() {
             dirty = true;
         }
         if !blocked && let Some(local) = rooms.get_mut(LOCAL_ROOM) {
+            if !approaching.is_empty() {
+                let mut land = local.world.resource_mut::<Land>();
+                approaching.retain(|&i, (who, text)| {
+                    if land.people[i].hail_who == Some(*who) && land.people[i].hp > 0 {
+                        return true;
+                    }
+                    if land.can_hear(i, *who)
+                        && land.people[i].hail == land.people[*who].name
+                        && land.speak_to(i, text, Some(*who)).is_ok()
+                    {
+                        dirty = true;
+                        if let Some((key, _)) = local.accounts.iter().find(|(_, id)| **id == i)
+                            && let Some((advisor, _)) =
+                                advisors.iter_mut().find(|(a, _)| a.allowed(key))
+                        {
+                            advisor.chat_to(&land, i, text, false);
+                        }
+                    }
+                    false
+                });
+            }
             dirty |= collective.update(&mut local.world.resource_mut::<Land>(), &db);
             for (advisor, seen) in advisors.iter_mut() {
                 if advisor.discovering_local()
@@ -806,6 +835,33 @@ fn main() {
             } else {
                 req
             };
+            let owner_index = live.accounts.get(&session.key).copied();
+            if let Some(i) = owner_index {
+                let land = live.world.resource::<Land>();
+                if matches!(
+                    req,
+                    Request::Walk { .. } | Request::Work { .. } | Request::Hail { .. }
+                ) {
+                    approaching.remove(&i);
+                }
+                if let Request::Talk {
+                    text,
+                    who: Some(who),
+                } = &req
+                    && *who != i
+                    && land.people[i].hp > 0
+                    && land.people.get(*who).is_some_and(|p| p.hp > 0)
+                    && (1..=220).contains(&text.trim().chars().count())
+                    && !land.can_hear(i, *who)
+                {
+                    approaching
+                        .entry(i)
+                        .or_insert_with(|| (*who, text.trim().to_owned()));
+                    req = Request::Hail {
+                        who: approaching[&i].0,
+                    };
+                }
+            }
             let direct = matches!(&req, Request::SelfTalk { .. });
             let chat =
                 if allowed && let Request::Talk { text, .. } | Request::SelfTalk { text } = &req {
@@ -813,7 +869,6 @@ fn main() {
                 } else {
                     None
                 };
-            let owner_index = live.accounts.get(&session.key).copied();
             if let Request::Model { model } | Request::Create { model, .. } = &mut req {
                 if !allowed || !advisor.models.contains(model) {
                     model.clear()
@@ -835,6 +890,8 @@ fn main() {
             {
                 advisor.chat_to(&land, i, &text, direct);
             }
+            packet["queued_for"] =
+                json!(owner_index.and_then(|i| approaching.get(&i).map(|v| v.0)));
             packet["ai_public"] = json!(public_ai);
             packet["ai_unlock"] = json!(false);
             if connecting && !allowed && !public_ai {

@@ -313,7 +313,7 @@ impl Land {
             "caverna": a.in_cave(&self.tiles),
             "dia": self.tick / 1440 + 1,
             "hora": hour,
-            "noite": hour < 6 || hour >= 20,
+            "noite": !(6..20).contains(&hour),
             "chuva": rain,
             "chuva_antes": rain_before,
             "temperatura_ar": air,
@@ -333,7 +333,7 @@ impl Land {
         json!({
             "dia": self.tick / 1440 + 1,
             "hora": hour,
-            "noite": hour < 6 || hour >= 20,
+            "noite": !(6..20).contains(&hour),
             "chuva": rain,
             "chuva_antes": rain_before,
             "temperatura": air,
@@ -354,7 +354,7 @@ impl Land {
         let Some(rows) = result["decisoes"].as_array() else {
             return 0;
         };
-        let mut accepted = BTreeMap::new();
+        let mut accepted = std::collections::BTreeSet::new();
         let mut speech = vec![];
         for row in rows {
             let Some(i) = row["id"].as_u64().map(|i| i as usize) else {
@@ -363,7 +363,7 @@ impl Land {
             let Some(a) = self.people.get(i) else {
                 continue;
             };
-            if !free(a, self.tick) || accepted.contains_key(&i) {
+            if !free(a, self.tick) || accepted.contains(&i) {
                 continue;
             }
             let Some(orig) = task["grupo"].as_array().and_then(|g| {
@@ -372,9 +372,9 @@ impl Land {
             }) else {
                 continue;
             };
-            let goal = row["acao"].as_str().unwrap_or("");
+            let mut goal = row["acao"].as_str().unwrap_or("").to_string();
             if !matches!(
-                goal,
+                goal.as_str(),
                 "explorar"
                     | "madeira"
                     | "construir"
@@ -386,6 +386,13 @@ impl Land {
                     | "caverna"
             ) {
                 continue;
+            }
+            if goal == "pescar" && !cognition::keep_fishing(a) {
+                goal = if a.home.is_some() && a.axe {
+                    "construir".into()
+                } else {
+                    "madeira".into()
+                };
             }
             let why: String = row["motivo"]
                 .as_str()
@@ -420,7 +427,7 @@ impl Land {
                         self.people[i].life.strategy = pact;
                     }
                     self.people[i].trace(self.tick, &format!("Decidi honrar o acordo · {why}"));
-                    accepted.insert(i, goal);
+                    accepted.insert(i);
                     continue;
                 }
             }
@@ -447,10 +454,10 @@ impl Land {
             if let Some(long) = row["plano_longo"].as_str().filter(|s| !s.trim().is_empty()) {
                 a.life.ambition = long.chars().take(100).collect();
             }
-            a.focus = goal.into();
+            a.focus = goal.clone();
             a.until = self.tick + 180;
             a.target = None;
-            a.life.ai_goal = goal.into();
+            a.life.ai_goal = goal.clone();
             a.life.ai_until = a.until;
             if goal == "construir" {
                 a.grow(self.tick);
@@ -462,16 +469,16 @@ impl Land {
             a.trace(self.tick, &msg);
             a.note(self.tick, &msg);
             if let Some(j) = a.life.dialogue.as_ref().map(|d| d.speaker).or(partner) {
-                speech.push((i, j, row, goal));
+                speech.push((i, j, row, goal.clone()));
             }
-            accepted.insert(i, goal);
+            accepted.insert(i);
         }
         let mut spoken = std::collections::BTreeSet::new();
         for (i, j, row, goal) in speech {
             if spoken.contains(&i) || spoken.contains(&j) {
                 continue;
             }
-            self.turn(i, j, row, goal);
+            self.turn(i, j, row, &goal);
             spoken.insert(i);
             spoken.insert(j);
         }
@@ -537,7 +544,10 @@ mod tests {
             .archive
             .push_front("Bia pediu ajuda para o abrigo.".into());
         for i in 0..12 {
-            w.people[0].life.archive.push_front(format!("Dia {i} no vale"));
+            w.people[0]
+                .life
+                .archive
+                .push_front(format!("Dia {i} no vale"));
         }
         let ctx = w.mind_context(0);
         assert!(ctx.get("lembrancas").is_none());
@@ -558,5 +568,29 @@ mod tests {
         assert_eq!(vale["chuva"], json!(life::weather(w.tick).0));
         assert!(vale["historia"].is_array());
         assert!(vale["clima_mudou"].is_boolean());
+    }
+    #[test]
+    fn full_pantry_stops_repeat_fishing() {
+        let mut w = Land::new(518, false);
+        w.add("Iara", 0, 0);
+        w.people[0].hp = 100;
+        w.people[0].home = Some(10);
+        w.people[0].axe = true;
+        w.people[0].knife = true;
+        w.people[0].hunger = 10;
+        w.people[0].goods.insert("Peixe".into(), 8);
+        let task = json!({
+            "model": "teste",
+            "grupo": [{
+                "id": 0,
+                "nome": w.people[0].name,
+                "born": w.people[0].born,
+                "dialogo": w.people[0].life.dialogue,
+                "acordo": w.people[0].life.pact.as_ref().map(|p| &p.with),
+            }]
+        });
+        let result = json!({"decisoes":[{"id":0,"acao":"pescar","motivo":"quero mais peixe"}]});
+        assert_eq!(w.enact(&task, &result), 1);
+        assert_eq!(w.people[0].focus, "construir");
     }
 }

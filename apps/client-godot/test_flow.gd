@@ -116,8 +116,20 @@ func run():
 	print("TRACK OK")
 	game.hail(who)
 	assert(game.tab=="Conversa")
-	game.talk("Onde tem água?")
-	if not game.within_earshot(game.data,who):assert(game.letter.who==who)
+	await process_frame
+	game.entry.text="Onde tem água?"
+	var seal=game.hud.sidebar.find_children("*","Button",true,false).filter(func(b):return b.accessibility_name=="Enviar")[0]
+	print("ENVIAR ",seal.get_global_rect())
+	for pressed in [true,false]:
+		var event=InputEventMouseButton.new()
+		event.position=seal.get_global_rect().get_center()
+		event.button_index=MOUSE_BUTTON_LEFT
+		event.pressed=pressed
+		root.push_input(event,true)
+		await process_frame
+	print("CLICK ",game.entry.text," ", game.letter)
+	assert(game.entry.text.is_empty())
+	if not game.data.has("queued_for") and not game.within_earshot(game.data,who):assert(game.letter.who==who)
 	for i in 48:
 		await create_timer(0.25).timeout
 		var chat="\n".join(game.data.me.chat)
@@ -129,6 +141,30 @@ func run():
 	assert(game.body.text.contains("rio"))
 	assert(game.data.me.chat_peers[0]==who)
 	print("CHAT OK")
+	game.entry.grab_focus()
+	game.entry.text="como estao as coisas?"
+	for pressed in [true,false]:
+		var event=InputEventKey.new()
+		event.keycode=KEY_ENTER
+		event.pressed=pressed
+		root.push_input(event,true)
+		await process_frame
+	for i in 24:
+		await create_timer(0.25).timeout
+		if game.body.text.contains("como estao as coisas?"):break
+	assert(game.body.text.contains("como estao as coisas?"))
+	print("ENTER OK ",game.body.text.left(160))
+	game.data.chat_pending=true
+	game.entry.text="Quais os seus planos?"
+	game.hud.sidebar.send_letter()
+	assert(game.entry.text.is_empty() and game.letter.waiting_reply)
+	game.data.chat_pending=false
+	for i in 28:
+		await create_timer(0.25).timeout
+		if game.body.text.contains("Quais os seus planos?"):break
+	assert(game.body.text.contains("Quais os seus planos?"))
+	assert(game.letter.is_empty())
+	print("QUEUE OK")
 	for tab in ["Pessoa","Ciência","Relações","Diário","Memórias"]:
 		game.show_tab(tab)
 		await process_frame

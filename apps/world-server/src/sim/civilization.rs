@@ -116,6 +116,7 @@ pub struct Village {
     families: Vec<Family>,
     trades: u32,
     tax: u32,
+    landmarks: Vec<Landmark>,
 }
 #[derive(Serialize, Deserialize)]
 struct Family {
@@ -137,6 +138,33 @@ struct Colony {
     power: u32,
     days: u32,
 }
+#[derive(Clone, Serialize, Deserialize)]
+struct Landmark {
+    name: String,
+    pos: usize,
+}
+const PLACES: &[&str] = &[
+    "Celeiro",
+    "Moinho",
+    "Forno",
+    "Curral",
+    "Mercado",
+    "Conselho",
+    "Biblioteca",
+    "Caldeira",
+    "Motor",
+    "Gerador",
+    "Fábrica",
+    "Ferrovia",
+    "Laboratório",
+    "Computador",
+    "Irrigação",
+    "Hospital",
+    "Plataforma",
+    "Foguete",
+    "Módulo",
+    "Base lunar",
+];
 #[derive(Default, Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Citizen {
@@ -263,6 +291,60 @@ impl Village {
 }
 
 impl Land {
+    fn landmark_spot(&self) -> Option<usize> {
+        let taken: BTreeSet<usize> = self.village.landmarks.iter().map(|l| l.pos).collect();
+        let origin = self
+            .people
+            .iter()
+            .find_map(|a| a.home)
+            .or_else(|| self.people.first().map(|a| a.pos))
+            .unwrap_or(0);
+        let (ox, oy) = xy(origin);
+        let mut best = None;
+        let mut best_d = usize::MAX;
+        for p in 0..crate::sim::AREA.min(self.tiles.len()) {
+            if self.tiles[p] != 0 || taken.contains(&p) {
+                continue;
+            }
+            if self
+                .people
+                .iter()
+                .any(|a| a.home == Some(p) || (a.hp > 0 && a.pos == p))
+            {
+                continue;
+            }
+            let (x, y) = xy(p);
+            let d = ox.abs_diff(x) + oy.abs_diff(y);
+            if d < 4 || d >= best_d {
+                continue;
+            }
+            best_d = d;
+            best = Some(p);
+        }
+        best
+    }
+    fn ensure_landmarks(&mut self) {
+        let missing: Vec<&str> = PLACES
+            .iter()
+            .copied()
+            .filter(|name| {
+                self.village.built.contains(*name)
+                    && !self.village.landmarks.iter().any(|l| l.name == *name)
+            })
+            .collect();
+        for name in missing {
+            let Some(pos) = self.landmark_spot() else {
+                break;
+            };
+            self.village.landmarks.push(Landmark {
+                name: name.into(),
+                pos,
+            });
+        }
+    }
+}
+
+impl Land {
     fn gather_for_vale(&mut self, k: &str, i: usize) -> bool {
         let a = &mut self.people[i];
         let steps = walk_steps(a.pos, &self.tiles);
@@ -367,10 +449,12 @@ impl Land {
     pub(super) fn settlement(&mut self) {
         let t = self.tick;
         self.ecology();
+        self.ensure_landmarks();
         if !t.is_multiple_of(10) {
             return;
         }
         self.village.finish(t, &mut self.people);
+        self.ensure_landmarks();
         if self.village.interrupted {
             return;
         }
@@ -617,6 +701,15 @@ impl Land {
             "harvests":v.harvests,"crops":v.crops,"herd":v.herd,"history":v.history,
             "knowledge":v.learned.len(),"families":v.families.len(),"colony":v.colony,
             "trades":v.trades,"tax":v.tax,"deliveries":v.deliveries,"last":v.last,
+            "built":v.built,"landmarks":v.landmarks,
+            "inventions":BOOK.iter().map(|r| serde_json::json!({
+                "name":r.item,
+                "stock":v.qty(r.item),
+                "built":v.built.contains(r.item) || v.learned.contains(r.item),
+                "station":r.station,
+                "amount":r.amount,
+                "inputs":r.inputs.iter().map(|(k,n)| format!("{n} {k}")).collect::<Vec<_>>().join(", ")
+            })).collect::<Vec<_>>(),
             "roles":self.people.iter().enumerate().filter(|(_,a)|a.hp>0 && a.home.is_some()).map(|(i,a)|format!("{} · {}",a.name,ROLES[i%6])).collect::<Vec<_>>()
         })
     }
@@ -685,6 +778,24 @@ mod tests {
         assert!(w.village.colony.as_ref().unwrap().days >= 3);
         assert_eq!(w.village.qty("Foguete"), 0);
         assert_eq!(w.village.qty("Em órbita"), 0);
+        assert!(w.village.landmarks.iter().any(|l| l.name == "Celeiro"));
+        assert!(w.village.landmarks.iter().any(|l| l.name == "Hospital"));
+        assert!(w.village.landmarks.iter().any(|l| l.name == "Base lunar"));
+        let celeiro = w
+            .village
+            .landmarks
+            .iter()
+            .find(|l| l.name == "Celeiro")
+            .unwrap()
+            .pos;
+        let hospital = w
+            .village
+            .landmarks
+            .iter()
+            .find(|l| l.name == "Hospital")
+            .unwrap()
+            .pos;
+        assert_ne!(celeiro, hospital);
     }
     #[test]
     fn no_automatic_era_with_time_alone() {

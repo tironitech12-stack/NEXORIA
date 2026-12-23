@@ -118,6 +118,8 @@ def run(task):
             "Com acordo ativo, honre a parceria, salvo se o perfil manipulador decidir abandoná-la por interesse: nesse caso retorne trair=true. "
             "Escolha entre explorar, madeira, construir, minerar, pescar, descansar, caçar, ficar, caverna. "
             "Considere perfil, traços, recursos, atividade e necessidades (fome e sede altas são ruins). "
+            "Se já houver comida guardada e a fome estiver baixa, prefira madeira ou construir. "
+            "Pescar de novo só faz sentido com fome ou estoque baixo. Continue uma obra inacabada. "
             "Vizinho é a pessoa ao alcance da voz [id,nome,encontros,confiança]. Se quiser conversar, "
             "use aliado=id do vizinho e inclua ato e fala natural (até 14 palavras). Sem vizinho ou diálogo, não fale. "
             "Se dialogo existir, é sua vez: responda à última fala das lines, mantendo o contexto. "

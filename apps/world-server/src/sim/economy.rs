@@ -134,12 +134,21 @@ pub(super) fn notice_shops(w: &mut Land) {
     }
     if w.tick.is_multiple_of(120) {
         let mut demand = std::collections::HashMap::<usize, u8>::new();
-        for pos in w.people.iter().filter(|p| p.hp > 0).filter_map(|p| p.business.order) {
+        for pos in w
+            .people
+            .iter()
+            .filter(|p| p.hp > 0)
+            .filter_map(|p| p.business.order)
+        {
             let count = demand.entry(pos).or_default();
             *count = count.saturating_add(1);
         }
         for seller in w.people.iter_mut().filter(|p| p.hp > 0 && p.has_shop()) {
-            let orders = seller.shop_pos().and_then(|pos| demand.get(&pos)).copied().unwrap_or(0);
+            let orders = seller
+                .shop_pos()
+                .and_then(|pos| demand.get(&pos))
+                .copied()
+                .unwrap_or(0);
             if orders != seller.business.demand {
                 seller.business.demand = orders;
                 seller.business.reprice = true;

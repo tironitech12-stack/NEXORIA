@@ -191,7 +191,7 @@ impl Person {
         }
         if t.is_multiple_of(30) {
             let river = adjacent(self.pos).any(|q| m[q] == 1);
-            let wind = !self.in_cave(m) && (t / 60 + xy(self.pos).1) % 4 != 0;
+            let wind = !self.in_cave(m) && !(t / 60 + xy(self.pos).1).is_multiple_of(4);
             if (river
                 && (self.stock_of("Roda d’água") > 0 || self.stock_of("Usina hidrelétrica") > 0))
                 || (wind

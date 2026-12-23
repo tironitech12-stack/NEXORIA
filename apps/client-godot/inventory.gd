@@ -1,9 +1,9 @@
 extends Panel
 # Coluna do inventário: ícone, nome e quantidade, por tipo. Itens alterados piscam.
 const T=preload("res://theme.gd")
-const GROUPS=[["Alimento",2],["Madeira e fibra",4],["Pedra e fogo",3],["Metal, couro e osso",4]]
-const ITEMS=["Fruta","Carne","Tora","Tábua","Cabo","Fibra","Pedra","Lasca","Lenha","Minério","Metal","Couro","Osso"]
-const USE=["Alimentação","Alimentação","Desdobrar em tábuas","Construções e cabos","Ferramentas","Amarras","Lâminas e fogo","Acender o fogo","Combustível","Fundição","Forja e moedas","Roupa","Agulha"]
+const GROUPS=[["Alimento",3],["Madeira e fibra",4],["Pedra e fogo",3],["Metal, couro e osso",4]]
+const ITEMS=["Fruta","Carne","Peixe","Tora","Tábua","Cabo","Fibra","Pedra","Lasca","Lenha","Minério","Metal","Couro","Osso"]
+const USE=["Alimentação","Alimentação","Alimentação","Desdobrar em tábuas","Construções e cabos","Ferramentas","Amarras","Lâminas e fogo","Acender o fogo","Combustível","Fundição","Forja e moedas","Roupa","Agulha"]
 const HEAD=42
 const TITLE=22
 var rows=[]

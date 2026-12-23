@@ -274,10 +274,35 @@ pub(super) fn likes_fish(a: &Person) -> bool {
     let text = voice(a);
     mentions(&text, &["pesca", "pescar", "pesco", "peixe", "rio"])
         || a.life.specialty == "Pesca"
-        || skill_of(a, "Pesca") >= 2
         || a.tastes
             .iter()
             .any(|taste| conversation::fold(taste).contains("agua"))
+}
+pub(super) fn food_stock(a: &Person) -> u32 {
+    a.goods.get("Peixe").copied().unwrap_or(0)
+        + a.goods.get("Carne").copied().unwrap_or(0)
+        + a.bag[0] as u32
+}
+pub(super) fn simple_life(a: &Person) -> bool {
+    mentions(
+        &voice(a),
+        &[
+            "so pesco",
+            "só pesco",
+            "so pesca",
+            "só pesca",
+            "vida simples",
+        ],
+    )
+}
+pub(super) fn keep_fishing(a: &Person) -> bool {
+    if a.hunger >= 40 {
+        return true;
+    }
+    if a.business.idea.is_some() || a.business.wish.is_some() {
+        return false;
+    }
+    food_stock(a) < 6 || simple_life(a)
 }
 pub(super) fn wants_pick(a: &Person) -> bool {
     let text = voice(a);
@@ -328,7 +353,12 @@ fn stuck_on(a: &Person, focus: &str) -> i32 {
         .filter(|line| line.contains(&needle))
         .count();
     if times >= 2 {
-        4 + a.life.identity.points[3] as i32
+        let base = if matches!(focus, "pescar" | "ficar") {
+            10
+        } else {
+            4
+        };
+        base + a.life.identity.points[3] as i32
     } else {
         0
     }
@@ -451,6 +481,8 @@ fn lean_scores(a: &Person, t: usize) -> [(&'static str, i32, String); 9] {
             } else {
                 0
             }
+            - food.min(12) as i32 * 2
+            - if !keep_fishing(a) { 14 } else { 0 }
             - stuck_on(a, "pescar")
             - if ambition >= 4 && !likes_fish(a) {
                 3
@@ -535,6 +567,11 @@ fn lean_scores(a: &Person, t: usize) -> [(&'static str, i32, String); 9] {
         }
         - stuck_on(a, "construir")
         + if unfinished_work(a) { 8 } else { 0 }
+        + if food >= 6 && a.home.is_some() && a.axe {
+            6
+        } else {
+            0
+        }
         + if a
             .life
             .milestones
@@ -819,7 +856,7 @@ fn council(a: &mut Person, b: &mut Person, t: usize) -> (String, String) {
     {
         return (
             format!("Ainda vale o que combinamos: {}.", pa.task),
-            format!("Sim. Eu continuo nisso com você."),
+            "Sim. Eu continuo nisso com você.".into(),
         );
     }
     let plan = propose(a, b);
@@ -919,23 +956,16 @@ fn propose(a: &Person, b: &Person) -> Plan {
         };
     }
     if lean_a == "construir" || lean_b == "construir" {
-        let builder_a = lean_a == "construir" && (lean_b != "construir"
-            || a.life.skills.get("Construção").copied().unwrap_or(0)
-                >= b.life.skills.get("Construção").copied().unwrap_or(0));
+        let builder_a = lean_a == "construir"
+            && (lean_b != "construir"
+                || a.life.skills.get("Construção").copied().unwrap_or(0)
+                    >= b.life.skills.get("Construção").copied().unwrap_or(0));
         let name = catalog::choose(if builder_a { a } else { b }, 1);
         if let Some(name) = name {
             return Plan {
                 task: format!("construir {name} juntos"),
-                goal_a: if builder_a {
-                    "construir"
-                } else {
-                    "madeira"
-                },
-                goal_b: if !builder_a {
-                    "construir"
-                } else {
-                    "madeira"
-                },
+                goal_a: if builder_a { "construir" } else { "madeira" },
+                goal_b: if !builder_a { "construir" } else { "madeira" },
                 build: Some(name),
             };
         }
@@ -1067,7 +1097,10 @@ mod tests {
     #[test]
     fn rebuilding_trust_after_betrayal() {
         let mut a = Person::default();
-        let b = Person { name: "Bia".into(), ..Default::default() };
+        let b = Person {
+            name: "Bia".into(),
+            ..Default::default()
+        };
         a.life.betrayed = Some(b.name.clone());
         let plan = propose(&a, &b);
         assert!(!accepts(&a, &b, &plan));
@@ -1078,10 +1111,16 @@ mod tests {
     #[test]
     fn specialty_follows_strongest_skill() {
         let mut a = Person::default();
-        for _ in 0..5 { a.life.practice("Pescando", true); }
-        for _ in 0..4 { a.life.practice("Extraindo minério", true); }
+        for _ in 0..5 {
+            a.life.practice("Pescando", true);
+        }
+        for _ in 0..4 {
+            a.life.practice("Extraindo minério", true);
+        }
         assert_eq!(a.life.specialty, "Pesca");
-        for _ in 0..2 { a.life.practice("Extraindo minério", true); }
+        for _ in 0..2 {
+            a.life.practice("Extraindo minério", true);
+        }
         assert_eq!(a.life.specialty, "Mineração");
     }
 
@@ -1154,6 +1193,29 @@ mod tests {
             "{:?}",
             a.log.front()
         );
+    }
+    #[test]
+    fn stocked_fisher_turns_to_building() {
+        let mut a = Person {
+            name: "Iara".into(),
+            hp: 100,
+            home: Some(10),
+            axe: true,
+            knife: true,
+            floor: true,
+            energy: 90,
+            hunger: 12,
+            prompt: "Quero construir uma padaria no bairro.".into(),
+            ..Default::default()
+        };
+        a.life.identity.points[5] = 5;
+        a.life.identity.value = 2;
+        a.life.observed.insert(11, 1);
+        a.goods.insert("Peixe".into(), 8);
+        a.life.skills.insert("Pesca".into(), 8);
+        decide(&mut a, 8);
+        assert_ne!(a.focus, "pescar", "{}", a.focus);
+        assert!(!keep_fishing(&a));
     }
     #[test]
     fn ambitious_builder_may_choose_to_build() {
