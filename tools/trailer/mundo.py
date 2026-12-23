@@ -19,20 +19,49 @@ def scrub(v, name, new):
     return v
 
 
+def names_of_users(people):
+    """Todo nome sob o qual o usuário já falou com alguém, inclusive o que ele disse ter na conversa."""
+    found = [p["name"] for p in people if p.get("player")]
+    for p in people:
+        found += [p["life"].get("visitor_name"), p["life"].get("player_name")]
+    return sorted({f.strip() for f in found if f and f.strip()}, key=len, reverse=True)
+
+
+def private(entry, names):
+    """Fala ou lembrança em que o usuário aparece: sai inteira, não basta trocar o nome."""
+    text = json.dumps(entry, ensure_ascii=False)
+    return "Você" in text or any(re.search(rf"\b{re.escape(n)}\b", text, re.I) for n in names)
+
+
 def village(source):
-    db = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
+    db = sqlite3.connect(source)  # sempre a cópia; assim um -wal copiado junto também vale
     save = json.loads(db.execute("SELECT body FROM saves WHERE id=1").fetchone()[0])
     db.close()
     land = save["rooms"]["LOCAL"]["land"]
-    players = [p["name"] for p in land["people"] if p.get("player")]
+    names = names_of_users(land["people"])
     land["people"] = [p for p in land["people"] if not p.get("player")]
     for p in land["people"]:
         p["hail"], p["hail_who"], p["chat"], p["model"], p["prompt"] = "", None, [], "", ""
-        if "player_chat" in p["life"]:
-            p["life"]["player_chat"] = []
-    for name in players:
+        life = p["life"]
+        life.update(archive=[], player_chat=[], visitor_name=None, player_name=None, last_line="", dialogue=None, ai_goal="", decisions=[])
+        p["log"] = [x for x in p["log"] if not private(x, names)]
+        life["milestones"] = [x for x in life["milestones"] if not private(x, names)]
+    for name in names:
         land = scrub(land, name, "Sol")
+    check(land, names)
     return scrub(land, "Migrante 10", "Ravi")
+
+
+def check(land, names):
+    """Para tudo se sobrar conversa, nome ou chave do usuário."""
+    text = json.dumps(land, ensure_ascii=False)
+    for name in names:
+        assert not re.search(rf"\b{re.escape(name)}\b", text, re.I), "sobrou o nome do usuário"
+    assert not re.search(r"\bsk-|Você  ·", text), "sobrou chave ou fala do usuário"
+    for p in land["people"]:
+        life = p["life"]
+        assert not p["chat"] and not p["prompt"] and not p["model"] and not p["hail"]
+        assert not any(life[k] for k in ("archive", "player_chat", "visitor_name", "player_name", "last_line", "dialogue", "ai_goal", "decisions")), p["name"]
 
 
 def write(path, save):
@@ -46,7 +75,6 @@ def write(path, save):
 
 def build(source, watch, play, hunt):
     land = village(source)
-    assert not re.search(r'"jp"|\bsk-', json.dumps(land))
     write(watch, {"rooms": {}, "demo": land})
     write(play, {"rooms": {"LOCAL": {"land": land, "accounts": {}}}})
     # O recorte de caça usa um morador que já tem arco, comandado como personagem do jogador.

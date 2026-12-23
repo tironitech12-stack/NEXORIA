@@ -1,6 +1,7 @@
 """Um comando para o trailer inteiro.
 
   python tools/trailer/trailer.py                    regrava gameplay e animação com o jogo atual, refaz o som e monta
+                                                     (usa os pacotes de trabalho/pacotes; sem eles, comece por --capturar)
   python tools/trailer/trailer.py --capturar         antes disso, joga o mundo de novo no servidor (uns 50 min)
   python tools/trailer/trailer.py --so jogo          só os recortes de gameplay (ou: cenas, som, nome,de,plano) e monta
   python tools/trailer/trailer.py --so montar        só remonta o vídeo com o que já está gravado
@@ -11,7 +12,6 @@ import argparse
 import json
 import os
 import shutil
-import sqlite3
 import subprocess
 import sys
 import time
@@ -64,21 +64,32 @@ def prepare():
         run([sys.executable, HERE / "arte.py", WORK / "arte", FFMPEG])
 
 
+def discard(path):
+    """O Windows segura o arquivo por um instante depois que o servidor fecha."""
+    for _ in range(60):
+        try:
+            return path.unlink(missing_ok=True)
+        except PermissionError:
+            time.sleep(.5)
+    raise SystemExit(f"não consegui apagar {path}")
+
+
 def capture(source):
-    """Joga o mundo de novo. O save nunca é aberto direto: trabalha-se numa cópia, sem nomes, conversas nem chaves."""
+    """Joga o mundo de novo. O save nunca é aberto: copia-se o arquivo, e da cópia saem nomes, conversas e chaves do usuário."""
     shutil.copy(SERVER, WORK / "servidor.exe")
-    con = sqlite3.connect(f"file:{Path(source).as_posix()}?mode=ro", uri=True)
-    with sqlite3.connect(WORK / "origem.sqlite") as copy:
-        con.backup(copy)
-    copy.close()
-    con.close()
+    for tail in ("", "-wal", "-journal"):
+        if Path(source + tail).exists():
+            shutil.copy(source + tail, WORK / f"origem.sqlite{tail}")
     run([sys.executable, HERE / "mundo.py", *(WORK / f"{n}.sqlite" for n in ("origem", "vila", "jogador", "cacador"))])
-    (WORK / "origem.sqlite").unlink()
+    for f in WORK.glob("origem.sqlite*"):
+        f.unlink()
     (WORK / "origens.sqlite").unlink(missing_ok=True)
     bash = shutil.which("bash", path=r"C:\Program Files\Git\bin;" + os.environ["PATH"])
     for name, (port, seconds, mode) in CAPTURES.items():
         print(f"capturando {name} ({seconds} s)", flush=True)
         run([bash, HERE / "capturar.sh", WORK, name, port, seconds, mode, GODOT], timeout=seconds + 300)
+    for f in WORK.glob("*.sqlite*"):
+        discard(f)
     slice_all(True)
 
 

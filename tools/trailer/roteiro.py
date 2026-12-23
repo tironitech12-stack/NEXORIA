@@ -75,7 +75,7 @@ def planos():
 # eu=True: câmera relativa ao personagem do jogador; câmera [t, x, y, zoom] em ladrilhos (zoom = pixels do vídeo por pixel de arte).
 JOGO = {
     "j_alto": dict(log="vila", s=60, camera=[[0, 31, 27, .9], [3.9, 24, 54.5, 2.3]], curva="suave"),
-    "j_pesca": dict(log="vila", s=941.5, camera=[[0, 29.4, 22.2, 4.4], [2, 30.4, 22.2, 5.2]], curva="linear",
+    "j_pesca": dict(log="vila", s=352.0, camera=[[0, 29.4, 36.6, 5.2], [2, 29.0, 36.5, 6]], curva="linear",
                     textos=[T("Eles sentem.", 830, 11, .12, 3.9)]),
     "j_corte": dict(log="cacador", modo="jogador", s=96.75, camera=[[0, -60.4, 12.9, 4.6], [2, -60.7, 12.7, 5.2]], curva="linear",
                     textos=[T("Eles sentem.", 830, 11, -2, 1.85)]),
