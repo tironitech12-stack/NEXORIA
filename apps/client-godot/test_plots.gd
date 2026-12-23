@@ -102,7 +102,7 @@ func run():
 			p.folk[others[k]].pos=p.people[others[k]][0]
 		p.plots.gangs=[
 			{"name":"Bando do Rio","boss":names[1],"members":[names[1],names[2]],"grip":"madeira","vault":null},
-			{"name":"Os da Serra","boss":names[3],"members":[names[3],"Tainá"],"grip":"","vault":34}]
+			{"name":"Os da Serra","boss":names[3],"members":[names[3],"Tainá"],"grip":"","vault":34,"stash":{"Tora":3,"Fruta":5}}]
 		p.folk[others[1]].gang="Bando do Rio"
 		p.folk[others[1]].notoriety=82
 		p.folk[others[2]].gang="Bando do Rio"
@@ -196,6 +196,18 @@ func run():
 	check(game.tab=="Conversa" and game.direct_chat and game.entry.text=="Não se vingue de %s."%names[1],"conselho não foi para a conversa")
 	check(game.letter.is_empty() and game.data.me.life.player_chat.size()==talks,"conselho enviado sozinho")
 	await snap("conselho")
+
+	# Nota em segredo: destacada para o dono, fora da demonstração.
+	feed(func(p):p.me.log.push_front("D1 · 02:10   Em segredo · Peguei 2 frutas de %s"%names[2]))
+	game.decision_log=false
+	game.show_tab("Diário")
+	await wait(0.3)
+	check("Em segredo" in game.body.get_parsed_text(),"nota em segredo sumiu para o dono")
+	await snap("segredo")
+	game.demo=true
+	game.refresh()
+	check(not "Em segredo" in game.body.get_parsed_text(),"nota em segredo vazou")
+	game.demo=false
 
 	# 7. Lista de habitantes: bando, fama e causa.
 	game.show_tab("Relações")

@@ -32,7 +32,7 @@ const IDEAS={
 	"chantagear":["Usar um segredo de %s","O que você acha de chantagear %s?","Não chantageie %s."],
 	"subornar":["Comprar a lealdade de %s","O que você acha de subornar %s?","Não suborne %s."],
 	"golpe":["Tomar de %s a chefia do bando","O que você acha de dar um golpe em %s?","Não dê um golpe em %s."],
-	"romper":["Largar o bando de %s","O que você acha de romper com %s?","Não rompa com %s."]}
+	"romper":["Largar o bando de %s","O que você acha de sair do bando de %s?","Não saia do bando de %s."]}
 const DEEDS={"roubar":"roubou","ameacar":"ameaçou","brigar":"brigou com","matar":"matou","vingar":"se vingou de","denunciar":"denunciou","chantagear":"chantageou","subornar":"subornou","cobrar":"cobrou tributo de","boato":"espalhou boato sobre","golpe":"deu um golpe em","monopolizar":"passou por cima de"}
 
 var game

@@ -3,6 +3,7 @@ const T=preload("res://theme.gd")
 const Touch=preload("res://touch.gd")
 const Book=preload("res://panels/science.gd")
 const Gossip=preload("res://panels/gossip.gd")
+const SECRET="Em segredo · "
 var game
 var tab
 var book
@@ -265,11 +266,13 @@ func update_page(text,a):
 		body.bbcode_enabled=true
 		var entries=[]
 		for line in text.split("\n"):
+			# Segredo é só do dono: na demonstração, em que se observa outra pessoa, some.
+			if SECRET in line and game.demo:continue
 			var clean=line.replace("[","[lb]")
 			if line.begins_with("D") and line.substr(1,1).is_valid_int():
 				var date=clean.get_slice("   ",0)
 				clean="[color=#952f26]"+date+"[/color]\n"+clean.substr(date.length()).strip_edges()
-			entries.append(clean)
+			entries.append(clean.replace(SECRET,"[color=#6b3f86][i]Em segredo[/i][/color]  ·  "))
 		text="\n".join(entries)
 	if body.text!=text:
 		body.text=text

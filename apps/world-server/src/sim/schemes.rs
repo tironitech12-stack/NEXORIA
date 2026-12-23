@@ -374,6 +374,7 @@ impl Land {
         let gangs: Vec<_> = self.plots.gangs.iter().map(|(name, g)| json!({
             "name": name, "boss": g.boss, "members": g.members, "grip": g.grip,
             "vault": (g.members.iter().any(|m| m == mine) || g.boss == mine).then_some(g.vault),
+            "stash": (g.members.iter().any(|m| m == mine) || g.boss == mine).then_some(&g.stash),
         })).collect();
         json!({"events": events, "gangs": gangs,
             "mine": me.map(|i| self.chances_view(i))})

@@ -199,5 +199,12 @@ func gang(g,a):
 	line("Quem manda · "+str(g.boss)+(" (você)" if g.boss==a.name else ""),14,T.WOOD,text)
 	if not others.is_empty():line("Com "+", ".join(others.slice(0,6))+(" e mais %d"%(others.size()-6) if others.size()>6 else ""),14,T.WOOD,text)
 	line("Domina · "+str(g.grip) if str(g.grip)!="" else "Ainda não domina nada",14,FADED,text)
-	if g.get("vault")!=null:line("Cofre · %d moedas"%int(g.vault),14,FADED,text)
+	# Só quem é do bando recebe o cofre.
+	if g.get("vault")!=null:
+		var kept=["%d moedas"%int(g.vault)]
+		var stash=g.get("stash")
+		if stash is Dictionary:
+			for item in stash:
+				if int(stash[item])>0:kept.append("%s ×%d"%[item,int(stash[item])])
+		line("Cofre · "+", ".join(kept),14,FADED,text)
 	if a.name in g.members and g.boss!=a.name:line(a.name+" faz parte.",14,T.RED,text)
