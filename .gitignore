@@ -13,4 +13,10 @@ save-path.local
 web/*
 !web/index.*
 !web/config.js
+# Android: pacotes gerados e chaves de assinatura
 build/
+*.apk
+*.aab
+*.idsig
+*.keystore
+*.jks

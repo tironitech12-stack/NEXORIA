@@ -16,6 +16,7 @@ class Chunk extends Node2D:
 	var waves := []
 	var falls := []
 	var springs := []
+	var bio = null # BIOMA
 	func _draw():
 		land.paint(self)
 
@@ -124,8 +125,14 @@ func changed(patch):
 
 func clear():
 	for c in chunks.values():
-		c.queue_free()
+		drop(c)
 	chunks.clear()
+
+# BIOMA: o pedaço leva junto a camada de plantas dele.
+func drop(c: Chunk):
+	if c.bio != null:
+		c.bio.queue_free()
+	c.queue_free()
 
 func span(area: Rect2) -> Rect2i:
 	var a := Vector2i((area.position / (24.0 * SIZE)).floor()).clamp(Vector2i(-128 / SIZE, 0), Vector2i(192 / SIZE, 640 / SIZE))
@@ -146,7 +153,7 @@ func sync(offset: Vector2, z: float, near: Rect2):
 	if frame % 240 == 0 and chunks.size() > 420:
 		for at in chunks.keys():
 			if frame - chunks[at].used > 600:
-				chunks[at].queue_free()
+				drop(chunks[at])
 				chunks.erase(at)
 
 func build(zone: Rect2i, left: int, now: bool) -> int:
@@ -198,6 +205,7 @@ func paint(c: Chunk):
 			if i >= 4096 or k >= 30:
 				if not (k in [1, 23, 25, 37, 58] or row > 565 and k == 31):
 					c.draw_texture_rect_region(game.art.vale, Rect2(p - Vector2(12, 12), Vector2(24, 24)), Rect2(posmod(col, 20) * 24, (row % 64) * 24, 24, 24))
+	game.biomes.tint(c) # BIOMA
 	for cell in cells:
 		var i: int = cell[0]
 		var k: int = cell[1]
@@ -205,6 +213,7 @@ func paint(c: Chunk):
 			ground(c, i, k, cell[2], cell[3], cell[4], tiles)
 	for cell in cells:
 		place(c, cell[0], cell[1], cell[2], cell[3], tiles)
+	game.biomes.painted(c) # BIOMA
 	cost = lerpf(cost, clampf((Time.get_ticks_usec() - started) / 1000.0, .2, 20.0), .2)
 
 func ground(c: Chunk, i: int, k: int, p: Vector2, row: int, col: int, tiles: Array):

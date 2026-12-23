@@ -1,5 +1,6 @@
 extends Panel
 const T=preload("res://theme.gd")
+const Touch=preload("res://touch.gd")
 const Book=preload("res://panels/science.gd")
 var game
 var tab
@@ -31,12 +32,21 @@ func setup(c):
 	c.hud.folds.side.attach(self,banner)
 	c.hud.folds.side.corner.position=Vector2(173,4)
 	T.button(banner,"×",210,4,35,32,c.close_inspect if inspect else c.show_tab.bind(""),"Fechar (Esc)")
+	if Touch.on():
+		# Recolher e fechar com 44 de largura, para o dedo.
+		c.hud.folds.side.corner.position.x=157
+		c.hud.folds.side.corner.size.x=43
+		banner.get_child(-1).position.x=204
+		banner.get_child(-1).size.x=43
+		heading.size.x=70 if tab=="Diário" else 140
+		if tab=="Diário":heading.add_theme_font_size_override("font_size",15)
 	if tab=="Diário":
 		heading.text="Decisões" if c.decision_log else "Diário"
 		var toggle=T.button(banner,"Diário" if c.decision_log else "Decisões",95,4,76,32,toggle_log)
 		toggle.add_theme_font_size_override("font_size",13)
+		if Touch.on():toggle.position.x=78
 	elif journal:T.picture(banner,T.icon(6),136,3,34,34)
-	footer=99 if chat else (54 if person or journal else 10)
+	footer=(107 if Touch.on() else 99) if chat else (54 if person or journal else 10)
 	if tab=="Relações":
 		top=94
 		search=T.put(self,LineEdit.new(),8,52,181,38)
@@ -47,6 +57,11 @@ func setup(c):
 		all_people.add_theme_font_size_override("font_size",14)
 		all_people.tooltip_text="Mostrar ou ocultar a lista de habitantes"
 		search.placeholder_text="Buscar no vale (F)"
+		if Touch.on():
+			top=102
+			search.placeholder_text="Buscar no vale"
+			search.size.y=44
+			all_people.size.y=44
 		search.max_length=40
 		search.clear_button_enabled=true
 		search.text_changed.connect(look_for)
@@ -103,6 +118,10 @@ func setup(c):
 		if not c.demo:
 			recipient=foot(T.button(self,"",10,0,112,32,toggle_recipient),97)
 			recipient.add_theme_font_size_override("font_size",13)
+			if Touch.on():
+				recipient.size.y=40
+				feet[-1][1]=105
+				feet[-2][1]=100
 		if not c.demo and c.data.me.hp>0:
 			c.entry=foot(T.put(self,LineEdit.new(),11,0,183,46),60)
 			c.entry.placeholder_text="Fale com "+c.partner_name() if c.partner_name()!="" else "Fale com quem você chamou…"
@@ -111,7 +130,8 @@ func setup(c):
 			var seal=foot(T.button(self,"",199,0,53,48,send_letter,"Enviar"),61)
 			seal.accessibility_name="Enviar"
 			T.picture(seal,T.icon(7),3,0,47,47)
-			if not c.hud.folds.side.folded():c.entry.grab_focus()
+			# No celular o foco abriria o teclado sozinho, por cima do jogo.
+			if not c.hud.folds.side.folded() and not Touch.on():c.entry.grab_focus()
 	resized.connect(fit)
 	fit()
 
@@ -148,7 +168,7 @@ func look_for(text):
 	for i in people.size():
 		var name=plain(people[i][3])
 		if roster and not people[i][2]:continue
-		if wanted in name:hits.append([0 if name.begins_with(wanted) else 1,name,i])
+		if wanted=="" or wanted in name:hits.append([0 if name.begins_with(wanted) else 1,name,i])
 		elif i<folk.size() and people[i][2] and wanted in plain("%s setor %s %s"%[folk[i].action,folk[i].cell,folk[i].get("specialty","")]):hits.append([2,name,i])
 	hits.sort()
 	if last_hits==[wanted,hits]:return
