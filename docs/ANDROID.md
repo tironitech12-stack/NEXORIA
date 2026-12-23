@@ -52,4 +52,6 @@ $env:NEXORIA_TOUCH='1'; $env:NEXORIA_SAFE='47,0,47,21'   # pixels por ponto; mar
 godot --path apps/client-godot --resolution 844x390
 ```
 
+No vale, cartão, inventário e relógio começam recolhidos e abre um painel por vez; **Ações** e **Buscar** ficam nos atalhos de baixo.
+
 Os ícones saem da arte do jogo com `scripts/android_icons.gd`.

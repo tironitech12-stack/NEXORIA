@@ -38,6 +38,7 @@ func setup_touch(game):
 		elif title=="Menu":action=game.back
 		var b=T.button(self,"",0,0,54,44,action)
 		b.accessibility_name=title
+		b.focus_mode=FOCUS_NONE
 		var pic=T.picture(b,game.art.ico_martelo if title=="Ações" else null,0,0,26,26)
 		if title in TABS:pic.texture=T.icon(TABS.find(title))
 		elif title=="Buscar":pic.draw.connect(draw_lens.bind(pic))
@@ -86,3 +87,4 @@ func highlight(tab):
 	for i in choices.size():
 		var selected=titles[i]==tab or (titles[i]=="Diário" and tab=="Memórias")
 		choices[i].add_theme_stylebox_override("normal",T.frame("85432a",T.GOLD) if selected else T.frame())
+		if Touch.on():choices[i].add_theme_stylebox_override("hover",choices[i].get_theme_stylebox("normal"))

@@ -6,6 +6,7 @@ const Hit=preload("res://touch_button.gd")
 const TARGET=44.0 # menor alvo de toque, em pontos (dp no Android, pt no iOS)
 const SLOP=10.0 # quanto o dedo pode tremer, em pontos, antes de virar arraste
 const FILE="user://servidor.cfg"
+const CREATE=Rect2(136,48,670,880) # tela de criação em duas colunas
 const ZOOM_MIN=.39
 const ZOOM_MAX=5.0
 static var enabled=null
@@ -192,6 +193,23 @@ func dress_menu():
 	notice.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	notice.hide()
 
+# Criação de personagem: a terceira coluna desce e a tela rola, em vez de encolher tudo.
+func stack_create():
+	for node in game.ui.get_children():
+		if not node is Control or node.is_queued_for_deletion() or node==game.status:continue
+		if node is Panel and node.size.x>1000:node.size=CREATE.size
+		elif node.position.y>=600:
+			node.position.y=842
+			if node.position.x<300:node.size.x=110
+			elif node.position.x<800:
+				node.position.x=295
+				node.size.x=226
+			else:
+				node.position.x=531
+				node.size.x=236
+		elif node.position.x>=800:node.position+=Vector2(-320,366)
+		elif node is TextEdit:node.size=Vector2(270,190)
+
 func make_thumb(parent):
 	var thumb=ColorRect.new()
 	thumb.color=Color(T.GOLD,.75)
@@ -203,6 +221,7 @@ func make_thumb(parent):
 func adapt(node):
 	if node is BaseButton and node.get_script()==null:
 		node.set_script(Hit)
+		if node is OptionButton:node.action_mode=BaseButton.ACTION_MODE_BUTTON_RELEASE # senão rolar sobre a lista a abriria
 		node.tooltip_text="" # depois do toque a dica ficaria presa sobre o botão
 	elif node is ScrollContainer:node.scroll_deadzone=1000000 # a rolagem por toque é a desta camada
 	elif node is RichTextLabel:node.selection_enabled=false
@@ -284,9 +303,9 @@ func _process(dt):
 	var menu=stages.menu
 	var create=stages.create
 	if game.screen=="create":
-		create.content=Rect2(128,40,1024,640)
+		create.content=CREATE
 		fit_screen(create)
-		game.status.position=Vector2(175,648)
+		game.status.position=Vector2(175,892)
 		game.status.z_index=1 # o aviso de erro fica sobre o painel, que cobre a tela
 	else:
 		create.scroll=0
