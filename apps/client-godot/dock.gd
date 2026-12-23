@@ -26,6 +26,7 @@ func setup(game):
 		if Touch.on():caption.add_theme_font_size_override("font_size",13)
 		choices.append(b)
 		parts.append([pic,hint,caption])
+	watch_news()
 	resized.connect(fit)
 
 # No celular: também Ações e Buscar, que no computador são as teclas A e F.
@@ -47,7 +48,23 @@ func setup_touch(game):
 		choices.append(b)
 		parts.append([pic,null,caption])
 		if title=="Ações":b.disabled=game.demo or game.data.me==null or game.data.me.hp<=0
+	watch_news()
 	resized.connect(fit)
+
+# Os boatos ficam dentro de Relações: em vez de mais um botão, um pontinho avisa que há novidade.
+var news=false
+
+func watch_news():
+	var b=choices[titles.find("Relações")]
+	b.draw.connect(func():
+		if news:
+			b.draw_rect(Rect2(6,6,10,10),Color(T.INK))
+			b.draw_rect(Rect2(8,8,6,6),Color("e5533f")))
+
+func mark(value):
+	if news==value:return
+	news=value
+	choices[titles.find("Relações")].queue_redraw()
 
 func draw_lens(pic):
 	var s=pic.size.x/16
@@ -85,6 +102,6 @@ func fit():
 
 func highlight(tab):
 	for i in choices.size():
-		var selected=titles[i]==tab or (titles[i]=="Diário" and tab=="Memórias")
+		var selected=titles[i]==tab or (titles[i]=="Diário" and tab=="Memórias") or (titles[i]=="Relações" and tab=="Boatos")
 		choices[i].add_theme_stylebox_override("normal",T.frame("85432a",T.GOLD) if selected else T.frame())
 		if Touch.on():choices[i].add_theme_stylebox_override("hover",choices[i].get_theme_stylebox("normal"))

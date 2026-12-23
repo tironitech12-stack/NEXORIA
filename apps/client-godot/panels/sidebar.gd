@@ -2,6 +2,8 @@ extends Panel
 const T=preload("res://theme.gd")
 const Touch=preload("res://touch.gd")
 const Book=preload("res://panels/science.gd")
+const Gossip=preload("res://panels/gossip.gd")
+const SECRET="Em segredo · "
 var game
 var tab
 var book
@@ -45,6 +47,16 @@ func setup(c):
 		var toggle=T.button(banner,"Diário" if c.decision_log else "Decisões",95,4,76,32,toggle_log)
 		toggle.add_theme_font_size_override("font_size",13)
 		if Touch.on():toggle.position.x=78
+	elif tab in ["Relações","Boatos"]:
+		# Boatos divide a página com Relações, como Diário e Decisões: nenhum botão novo no rodapé.
+		var other="Boatos" if tab=="Relações" else "Relações"
+		var turn=T.button(banner,other,95,4,76,32,c.show_tab.bind(other))
+		turn.add_theme_font_size_override("font_size",13)
+		heading.size.x=84
+		if Touch.on():
+			turn.position.x=78
+			heading.size.x=70
+			heading.add_theme_font_size_override("font_size",15)
 	elif journal:T.picture(banner,T.icon(6),136,3,34,34)
 	footer=(107 if Touch.on() else 99) if chat else (54 if person or journal else 10)
 	if tab=="Relações":
@@ -87,6 +99,9 @@ func setup(c):
 	if tab=="Ciência":
 		book=Book.new()
 		stack.add_child(book)
+	if tab=="Boatos":
+		book=Gossip.new()
+		stack.add_child(book)
 	body=RichTextLabel.new()
 	body.fit_content=true
 	body.scroll_active=false
@@ -96,6 +111,7 @@ func setup(c):
 	body.add_theme_constant_override("line_separation",3)
 	body.selection_enabled=true
 	stack.add_child(body)
+	body.visible=tab!="Boatos"
 	c.body=body
 	if inspect:
 		c.inspect_title=heading
@@ -181,16 +197,13 @@ func look_for(text):
 	for hit in hits:
 		var i=hit[2]
 		var alive=bool(people[i][2])
-		var place="Falecido"
-		if alive:place="Setor "+str(folk[i].get("cell","?")) if i<folk.size() else "No vale"
 		var b=Button.new()
-		b.text="%s · %s"%[people[i][3],place]
-		if alive and i<folk.size():b.text+="\n"+str(folk[i].action)
 		b.set_meta("person",i)
 		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
 		b.clip_text=true
 		b.icon=game.Custom.avatar(game,people[i][1],people[i][4],int(people[i][5]) if people[i].size()>5 else 0)
 		b.custom_minimum_size=Vector2(216,52)
+		game.plots.dress_row(b,i)
 		b.tooltip_text="Acompanhar no mapa" if alive else "Ver quem foi"
 		b.pressed.connect(game.show_person.bind(i))
 		found.add_child(b)
@@ -236,10 +249,7 @@ func update_page(text,a):
 		look_for(search.text)
 		for item in found.get_children():
 			if not item.has_meta("person"):continue
-			var i=item.get_meta("person")
-			if i>=game.data.get("folk",[]).size():continue
-			var p=game.data.folk[i]
-			item.text=("%s · Setor %s\n%s"%[p.name,p.cell,p.action]) if p.alive else str(p.name)+" · Falecido"
+			game.plots.dress_row(item,item.get_meta("person"))
 	if tab=="Conversa":
 		signature.text="IA local" if a.model=="" else a.model
 		signature.tooltip_text=game.data.get("ai_status","IA local")
@@ -251,16 +261,18 @@ func update_page(text,a):
 				game.entry.placeholder_text="Fale com "+str(a.name) if game.direct_chat else ("Fale com "+partner if partner!="" else "Fale com o vizinho")
 		var partner_title=game.partner_name()
 		text=("Você e "+str(a.name) if game.direct_chat else ("Você e "+partner_title if partner_title!="" else "Conversas no vale"))+"\n\n"+text
-	if tab=="Ciência":book.populate(game,a)
+	if tab in ["Ciência","Boatos"]:book.populate(game,a)
 	if tab in ["Diário","Memórias"]:
 		body.bbcode_enabled=true
 		var entries=[]
 		for line in text.split("\n"):
+			# Segredo é só do dono: na demonstração, em que se observa outra pessoa, some.
+			if SECRET in line and game.demo:continue
 			var clean=line.replace("[","[lb]")
 			if line.begins_with("D") and line.substr(1,1).is_valid_int():
 				var date=clean.get_slice("   ",0)
 				clean="[color=#952f26]"+date+"[/color]\n"+clean.substr(date.length()).strip_edges()
-			entries.append(clean)
+			entries.append(clean.replace(SECRET,"[color=#6b3f86][i]Em segredo[/i][/color]  ·  "))
 		text="\n".join(entries)
 	if body.text!=text:
 		body.text=text

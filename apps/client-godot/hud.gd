@@ -46,13 +46,15 @@ var compact=false
 var card_height=0.0
 var toast_at=Vector2.ZERO
 var seen_items={}
+var farewell # página de despedida, só quando o habitante morreu
+var bulletin # aviso curto de um boato importante
 var locate # no celular: devolve a câmera ao habitante com o relógio recolhido
 
 static func last_panel():
 	var cfg=ConfigFile.new()
 	if cfg.load(SETTINGS)!=OK:return ""
 	var tab=cfg.get_value("hud","panel","")
-	return tab if tab in Dock.TABS.slice(0,5) or tab=="Memórias" else ""
+	return tab if tab in Dock.TABS.slice(0,5) or tab in ["Memórias","Boatos"] else ""
 
 func setup(c):
 	game=c
@@ -93,9 +95,7 @@ func setup(c):
 	if c.demo:
 		extras.append(T.button(card,"‹",8,0,48,38,c.observe.bind(-1)))
 		extras.append(T.button(card,"Habitante %d / 12  ›"%(c.subject+1),60,0,LEFT-68,38,c.observe.bind(1)))
-	elif c.data.me.hp<=0:
-		extras.append(T.button(card,"Nova vida",8,0,LEFT-16,38,new_life))
-	else:
+	elif c.data.me.hp>0:
 		extras.append(T.button(card,"Ações" if Touch.on() else "Ações   [A]",8,0,LEFT-16,38,show_work,"Escolher atividade ou iniciar uma obra"))
 	folds.card.attach(card)
 	T.put(self,inventory,12,240,LEFT,300)
@@ -142,12 +142,29 @@ func setup(c):
 	get_viewport().size_changed.connect(layout)
 	refresh_card()
 	open_panel(false)
+	dock.mark(c.plots.unread)
+	if not c.demo and c.data.me.hp<=0:say_goodbye()
+
+# A morte é definitiva: a despedida cobre o vale e só leva à criação de outra pessoa.
+func say_goodbye():
+	for name in ["WorkMenu","LabMenu"]:
+		if game.has_node(name):game.get_node(name).queue_free()
+	farewell=preload("res://panels/farewell.gd").new()
+	add_child(farewell)
+	farewell.setup(game,new_life)
+	layout()
 
 func draw_pointer():
 	for i in 4:
 		balloon.draw_rect(Rect2(117+i*2,86+i*2,20-i*4,2),Color(T.EDGE))
 
 func new_life():
+	game.watched=-1
+	game.chat_who=-1
+	game.direct_chat=true
+	game.letter={}
+	game.inspect_pos=-1
+	game.inspect_who=-1
 	game.screen="create"
 	game.draft=""
 	game.build()
@@ -186,8 +203,10 @@ func layout(animate=false):
 	# Letras desenhadas no tamanho real da tela, senão ficam borradas ao ampliar.
 	sharpen(get_viewport().get_final_transform().get_scale().x*factor)
 	compact=size.y<560
+	if is_instance_valid(farewell):farewell.fit(size)
 	if Touch.on():
 		layout_touch(animate)
+		place_bulletin()
 		return
 	var m=GAP if compact else 12.0
 	var column=m+LEFT+GAP
@@ -220,6 +239,50 @@ func layout(animate=false):
 	toast_at=Vector2(column,low-bar.y-GAP-32)
 	game.reason.position=Vector2(column,m)
 	game.reason.size=Vector2(minf(252,size.x-m-chip_size.x-GAP-column),0)
+	place_bulletin()
+
+# Aviso de boato: uma tira de papel no alto, no vão entre o cartão e o relógio. Some sozinha;
+# tocar nela abre a página. Só existe uma por vez.
+func notice(text):
+	if game.tab=="Boatos" and not folds.side.folded() or is_instance_valid(farewell):return
+	if is_instance_valid(bulletin):
+		bulletin.hide()
+		bulletin.queue_free()
+	bulletin=T.button(self,text if text.length()<=120 else text.left(118).strip_edges()+"…",0,0,300,44,func():
+		bulletin.hide()
+		if game.tab!="Boatos" or folds.side.folded():choose("Boatos"))
+	bulletin.focus_mode=FOCUS_NONE
+	bulletin.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	bulletin.add_theme_font_size_override("font_size",15)
+	for state in ["normal","hover","pressed"]:
+		var paper=T.frame(T.PAPER if state=="normal" else "ffedc8","c59760")
+		paper.set_content_margin_all(8)
+		bulletin.add_theme_stylebox_override(state,paper)
+	for state in ["font_color","font_hover_color","font_pressed_color"]:bulletin.add_theme_color_override(state,Color(T.WOOD))
+	place_bulletin()
+	var tween=bulletin.create_tween()
+	tween.tween_interval(6)
+	if not reduced:tween.tween_property(bulletin,"modulate:a",0,.3)
+	tween.tween_callback(bulletin.queue_free)
+
+func place_bulletin():
+	if not is_instance_valid(bulletin) or not bulletin.visible:return
+	var side=is_instance_valid(sidebar) and not folds.side.folded()
+	var from=(folds.card.tab if folds.card.folded() else card).get_rect().end.x+GAP
+	if folds.card.folded() and not folds.inventory.folded():from=maxf(from,inventory.position.x+LEFT+GAP)
+	if folds.card.folded():from+=36 # o sinal de alerta fica ao lado da aba
+	var watch=folds.clock.tab if folds.clock.folded() else chip
+	var to=watch.position.x-GAP
+	var y=watch.position.y
+	if to-from<250:
+		# Sem vão no alto: desce para baixo do relógio.
+		to=(size.x-GAP-RIGHT if side else size.x-GAP)-GAP
+		if side and Touch.on():to=minf(to,watch.position.x+watch.size.x)
+		y+=watch.size.y+GAP
+	var wide=clampf(to-from,150,360)
+	var lines=bulletin.get_theme_font("font").get_multiline_string_size(bulletin.text,HORIZONTAL_ALIGNMENT_CENTER,wide-18,15)
+	bulletin.size=Vector2(wide,maxf(44,lines.y+20))
+	bulletin.position=Vector2(round((from+to-wide)/2),y)
 
 # No celular o mapa fica livre: cartão, inventário e relógio viram abas, um painel abre por vez,
 # os atalhos ficam embaixo à esquerda e o painel lateral usa toda a altura.
@@ -373,6 +436,7 @@ func open_panel(asked=true):
 		sidebar.hide()
 		sidebar.queue_free()
 		sidebar=null
+	if game.tab=="Boatos" and is_instance_valid(bulletin):bulletin.queue_free()
 	game.entry=null
 	game.body=null
 	dock.highlight(game.tab)
@@ -480,6 +544,10 @@ func _process(_delta):
 
 func shortcut(event):
 	if not event is InputEventKey or not event.pressed or event.echo:return false
+	if is_instance_valid(farewell):
+		# Depois da despedida só restam criar outra pessoa ou voltar ao menu.
+		if event.keycode==KEY_ESCAPE:game.back()
+		return event.keycode in [KEY_ESCAPE,KEY_H] or event.keycode in Dock.KEYS
 	if event.keycode==KEY_ESCAPE:
 		if not visible:show()
 		elif game.inspect_pos>=0 or game.inspect_who>=0:game.close_inspect()
@@ -492,6 +560,10 @@ func shortcut(event):
 		return true
 	if event.keycode==KEY_F:
 		search_people()
+		return true
+	if event.keycode==KEY_B:
+		show()
+		choose("Boatos")
 		return true
 	if event.keycode==KEY_H:
 		visible=not visible
