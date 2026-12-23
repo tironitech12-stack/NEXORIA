@@ -180,6 +180,9 @@ impl Land {
             let acordo = self.people[i].life.pact.as_ref().map(|p| p.with.clone());
             let mut row = self.mind_context(i);
             if let Some(obj) = row.as_object_mut() {
+                if let Value::Object(plot) = self.plot_context(i) {
+                    obj.extend(plot);
+                }
                 obj.insert("id".into(), json!(i));
                 obj.insert("born".into(), json!(born));
                 obj.insert("dialogo".into(), json!(dialogue));
@@ -242,7 +245,7 @@ impl Land {
             .collect();
         json!({
             "nome": a.name,
-            "perfil": clip(&a.prompt, 280),
+            "perfil": clip(&a.prompt, 700),
             "traços": a.traits,
             "vida_fome_sede_energia": [a.hp, a.hunger, a.thirst, a.energy],
             "atividade": a.action,
@@ -471,6 +474,8 @@ impl Land {
             if let Some(j) = a.life.dialogue.as_ref().map(|d| d.speaker).or(partner) {
                 speech.push((i, j, row, goal.clone()));
             }
+            // A trama anda à parte: se for escolhida, `pursue` conduz; se não, vale a ação acima.
+            self.heed(i, orig, row, task["model"].as_str().unwrap_or("GPT"));
             accepted.insert(i);
         }
         let mut spoken = std::collections::BTreeSet::new();
@@ -568,6 +573,21 @@ mod tests {
         assert_eq!(vale["chuva"], json!(life::weather(w.tick).0));
         assert!(vale["historia"].is_array());
         assert!(vale["clima_mudou"].is_boolean());
+    }
+    #[test]
+    fn group_answer_may_carry_a_plot_without_changing_the_action() {
+        let mut w = Land::new(518, false);
+        w.add("Iara", 0, 0);
+        w.tick = 50;
+        let row = w.round(&mut 0).remove(0);
+        assert!(row["possibilidades"].is_array() && row["temperamento"]["honra"].is_u64());
+        let task = json!({"model": "teste", "grupo": [row]});
+        let result =
+            json!({"decisoes":[{"id":0,"acao":"explorar","motivo":"x","trama":"matar:Ninguém"}]});
+        assert_eq!(w.enact(&task, &result), 1);
+        assert_eq!(w.people[0].focus, "explorar");
+        assert!(w.people[0].life.shade.scheme.is_none());
+        assert_eq!(w.people[0].life.shade.minded, 50);
     }
     #[test]
     fn full_pantry_stops_repeat_fishing() {
