@@ -733,6 +733,7 @@ fn slay(w: &mut Land, i: usize, j: usize, arm: &str, seen: &[usize]) {
     let dead = &mut w.people[j];
     dead.hp = 0;
     dead.life.shade.slain_by = a.clone();
+    dead.life.shade.exposed = known;
     dead.action = "Morte violenta".into();
     dead.life.cause = "Morte violenta".into();
     dead.note(t, &format!("Fim da vida · Morte violenta, {cause}."));
@@ -910,6 +911,9 @@ pub(super) fn denounce(w: &mut Land, i: usize, j: usize) {
             .iter()
             .any(|p| p.name == s.victim && p.hp <= 0 && p.life.shade.slain_by == b);
     let prey = w.people.iter().position(|p| p.name == s.victim);
+    if let (true, Some(v)) = (slain, prey) {
+        w.people[v].life.shade.exposed = true;
+    }
     for k in 0..w.people.len() {
         if k == i || k == j || !w.schemer(k) || close(&w.people[k], &w.people[j]) {
             continue;

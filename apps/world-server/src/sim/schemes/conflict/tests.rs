@@ -421,6 +421,60 @@ fn a_murderous_prompt_leads_there() {
     assert!(weight(&w, 0, "matar") >= 40);
 }
 #[test]
+fn an_unseen_killer_stays_unnamed() {
+    let mut w = field(2);
+    w.people[1].life.shade.slain_by = "Ana".into();
+    assert_eq!(w.folk()[1]["slain_by"], "");
+    w.people[1].life.shade.exposed = true;
+    assert_eq!(w.folk()[1]["slain_by"], "Ana");
+}
+/// Vila padrão com dois assassinos e um chefe de máfia, todos com prompt escrito por jogador.
+#[test]
+#[ignore = "leva vários minutos; NEXORIA_DIAS muda a duração"]
+fn dark_prompts_in_a_whole_valley() {
+    let days = std::env::var("NEXORIA_DIAS").ok().and_then(|d| d.parse().ok()).unwrap_or(5);
+    let runs: Vec<_> = [518, 77, 2024]
+        .map(|seed| {
+            std::thread::spawn(move || {
+                let mut w = Land::new(seed, false);
+                w.settle_fifty();
+                let mut cast = vec![];
+                for (k, text) in [
+                    "Sou um assassino cruel, sem piedade, e quero matar meus rivais.",
+                    "Mato quem me trair. Adoro uma briga, resolvo na porrada.",
+                    "Sou chefe da máfia. Quero dominar o vale, cobrar proteção e mandar em todos.",
+                ].iter().enumerate() {
+                    let i = (0..w.people.len()).filter(|&i| w.schemer(i)).nth(k * 7).unwrap();
+                    w.people[i].prompt = (*text).into();
+                    cast.push(w.people[i].name.clone());
+                }
+                let mut count = BTreeMap::<String, usize>::new();
+                let mut story = vec![];
+                for _ in 0..days * 1440 {
+                    w.step();
+                    let t = w.tick;
+                    for e in w.plots.events.iter().take_while(|e| e.at == t) {
+                        *count.entry(format!("{}{}", e.act, if e.ok { "" } else { " (falhou)" })).or_default() += 1;
+                        if cast.contains(&e.who) || e.act == "matar" {
+                            story.push(format!("  D{} · {} · {}", t / 1440 + 1, e.who, e.text));
+                        }
+                    }
+                }
+                let slain: Vec<_> = w.people.iter().filter(|p| !p.life.shade.slain_by.is_empty())
+                    .map(|p| format!("{} por {}", p.name, p.life.shade.slain_by)).collect();
+                let gangs: Vec<_> = w.plots.gangs.iter().map(|(n, g)| (n.clone(), g.boss.clone(), g.members.len())).collect();
+                println!("vale {seed} · {days} dias · elenco {cast:?}\n  {count:?}\n  mortos: {slain:?} · vivos {}/{} · bandos {gangs:?}\n{}",
+                    w.living(), w.people.len(), story.join("\n"));
+                assert!(w.living() * 2 > w.people.len());
+                assert!(w.people.iter().all(|p| p.adult || p.life.shade.slain_by.is_empty()));
+            })
+        })
+        .into_iter()
+        .map(|r| r.join())
+        .collect();
+    assert!(runs.iter().all(|r| r.is_ok()));
+}
+#[test]
 fn children_are_never_touched() {
     let mut w = field(3);
     shape(&mut w, 0, 0, 5, 5);

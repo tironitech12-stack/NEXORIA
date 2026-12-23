@@ -107,6 +107,8 @@ pub struct Shade {
     pub thefts: u32,
     /// Nome de quem matou esta pessoa, se foi morta.
     pub slain_by: String,
+    /// O vale sabe quem matou. Enquanto não sabe, `slain_by` não vai para a tela de ninguém.
+    pub exposed: bool,
     /// Próximo tick em que volta a considerar uma trama.
     pub next: usize,
     /// Recurso que o bando desta pessoa domina agora. Mantido por `power::upkeep`.
