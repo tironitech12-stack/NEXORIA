@@ -23,6 +23,9 @@ impl Person {
         {
             self.manual = "parar".into();
         }
+        if self.housing_done() {
+            return;
+        }
         let msg = match self.action.as_str() {
             "Construindo em blocos" => {
                 self.finish_creation(t, m);
@@ -386,7 +389,10 @@ impl Person {
                     && self.life.hygiene >= 25
                     && self.life.wound == 0
                 {
-                    self.hp = (self.hp + if self.fire { 12 } else { 8 }).min(100);
+                    self.hp = (self.hp
+                        + if self.fire { 12 } else { 8 }
+                        + (self.lodge.level as i32 - 2).max(0))
+                    .min(100);
                     "Descansei no abrigo e recuperei saúde e energia."
                 } else {
                     "Recuperei energia."

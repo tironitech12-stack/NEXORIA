@@ -656,7 +656,18 @@ fn main() {
         _ => Connection::open("terra.sqlite"),
     }
     .expect("Não foi possível abrir a partida configurada");
-    let Save { rooms, demo, .. } = Save::load(&db);
+    let mut save = Save::load(&db);
+    // Cenário pronto só para teste e gravação: NEXORIA_TEST=1 NEXORIA_VALE=torre (ou torre+obra).
+    if std::env::var_os("NEXORIA_TEST").is_some()
+        && let Ok(phase) = std::env::var("NEXORIA_VALE")
+    {
+        let stage = || sim::staged(&phase).expect("Fase desconhecida em NEXORIA_VALE");
+        save.demo = Some(stage());
+        let room = save.rooms.get_mut(LOCAL_ROOM).unwrap();
+        room.land = stage();
+        room.accounts.clear();
+    }
+    let Save { rooms, demo, .. } = save;
     let mut rooms: BTreeMap<String, LiveRoom> = rooms
         .into_iter()
         .map(|(code, room)| (code, live_room(room)))
@@ -796,7 +807,8 @@ fn main() {
             let live = rooms.get_mut(&room_code).unwrap();
             let mut slot = advisors.iter().position(|(a, _)| a.allowed(&session.key));
             let connecting = matches!(&req, Request::Connect { .. } | Request::Unlock { .. });
-            let unlocked = matches!(&req, Request::Unlock { token } if access.as_ref() == Some(token));
+            let unlocked =
+                matches!(&req, Request::Unlock { token } if access.as_ref() == Some(token));
             // With a code, only two profiles per server run (slot 0 is the local one).
             if slot.is_none() && (ai_open || unlocked && advisors.len() < 3) {
                 slot = Some(advisors.len());

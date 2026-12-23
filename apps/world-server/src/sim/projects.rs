@@ -20,12 +20,18 @@ pub struct Building {
     pub builder: String,
     pub owner: String,
     pub work: String,
+    /// Quem mora nas casas em que cabe mais de uma pessoa.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub residents: Vec<String>,
+    /// Lareira acesa: sai fumaça da chaminé.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub smoke: bool,
 }
 pub const FURNACE: u8 = 20;
 const TILE: f32 = 24.0;
 const GAP: f32 = 4.0;
 pub fn is_building(tile: u8) -> bool {
-    matches!(tile, 6 | 9..=13)
+    matches!(tile, 6 | 9..=13 | housing::BRICK..=housing::TOWER)
 }
 fn art_size(kind: u8) -> (f32, f32, f32) {
     match kind {
@@ -36,10 +42,17 @@ fn art_size(kind: u8) -> (f32, f32, f32) {
         12 => (68.0, 52.0, 0.0),
         13 => (70.0, 56.0, 0.0),
         FURNACE => (36.0 * 1.05, 40.0 * 1.05, 10.0),
-        _ => (TILE, TILE, 0.0),
+        k if k >= housing::MARK => {
+            let (w, h) = housing::art_size(k);
+            (w, h, 6.0)
+        }
+        k => {
+            let (w, h) = housing::art_size(k);
+            (w, h, 0.0)
+        }
     }
 }
-fn sprite_rect(pos: usize, kind: u8) -> (f32, f32, f32, f32) {
+pub(super) fn sprite_rect(pos: usize, kind: u8) -> (f32, f32, f32, f32) {
     let (w, h, dy) = art_size(kind);
     let cx = (xy(pos).0) as f32 * TILE + 12.0;
     let cy = (xy(pos).1) as f32 * TILE + 12.0 + dy;
@@ -64,13 +77,20 @@ pub fn spots(m: &[u8], extra: &[(usize, u8)]) -> Vec<(usize, u8)> {
         .map(|(p, &k)| (p, k))
         .collect();
     for &(p, k) in extra {
-        if p < crate::sim::AREA && !out.iter().any(|&(q, _)| q == p) {
-            out.push((p, k));
+        if p >= crate::sim::AREA {
+            continue;
+        }
+        match out.iter_mut().find(|o| o.0 == p) {
+            // Casa que vai crescer no lugar: vale o tamanho novo.
+            Some(o) if k >= housing::BRICK => o.1 = o.1.max(k),
+            Some(_) => {}
+            None => out.push((p, k)),
         }
     }
     out
 }
-// Largest padded sprite spans 80 pixels. Only nearby anchors can intersect.
+// Largest padded sprite here spans 92 pixels. Only nearby anchors can intersect.
+// Taller homes (housing::FLATS and TOWER) always come in `extra`.
 fn nearby<'a>(
     m: &'a [u8],
     extra: &'a [(usize, u8)],
@@ -92,7 +112,7 @@ fn nearby<'a>(
             extra
                 .iter()
                 .copied()
-                .filter(move |&(p, _)| p < m.len() && !is_building(m[p])),
+                .filter(move |&(p, k)| p < m.len() && (!is_building(m[p]) || k >= housing::BRICK)),
         )
 }
 pub fn tile_taken(m: &[u8], extra: &[(usize, u8)], pos: usize) -> bool {
@@ -151,8 +171,10 @@ impl Land {
                 .people
                 .iter()
                 .find(|a| {
-                    (matches!(kind, 6 | 9) && a.home == Some(pos))
-                        || a.business.sites.contains(&pos)
+                    (housing::is_home(kind)
+                        && a.home == Some(pos)
+                        && (kind < housing::BRICK || a.lodge.owner))
+                        || (kind < housing::BRICK && a.business.sites.contains(&pos))
                 })
                 .map(|a| a.name.clone())
                 .unwrap_or_default();
@@ -173,12 +195,26 @@ impl Land {
                 Some(b) => b.builder.clone(),
                 None => String::new(),
             };
+            let home = |a: &&Person| a.hp > 0 && a.home == Some(pos);
+            let residents = if kind >= housing::MODERN {
+                self.people
+                    .iter()
+                    .filter(home)
+                    .map(|a| a.name.clone())
+                    .collect()
+            } else {
+                vec![]
+            };
+            let smoke = matches!(kind, 9 | housing::BRICK)
+                && self.people.iter().filter(home).any(|a| a.fire);
             next.push(Building {
                 pos,
                 kind,
                 builder,
                 owner,
                 work,
+                residents,
+                smoke,
             });
         }
         self.buildings = next;
@@ -230,6 +266,11 @@ impl Land {
             };
             let kind = self.tiles[home];
             if !is_building(kind) {
+                continue;
+            }
+            // Vizinhos do mesmo prédio dividem o endereço, e casa grande não troca de lugar.
+            if kind >= housing::BRICK || kept_homes.iter().any(|&(q, _)| q == home) {
+                kept_homes.push((home, kind));
                 continue;
             }
             let overlap = kept_homes

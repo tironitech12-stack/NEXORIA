@@ -396,7 +396,7 @@ fn taste_near(pos: usize, tiles: &[u8], sex: u8) -> String {
         2 | 8 => "fruta doce".into(),
         3 => "a sombra das árvores".into(),
         4 => "pedras e o chão duro".into(),
-        6 | 9 => "o abrigo da família".into(),
+        6 | 9 | 26..=29 => "o abrigo da família".into(),
         _ if sex == 1 => "explorar o vale".into(),
         _ => "andar pelo vale".into(),
     }
