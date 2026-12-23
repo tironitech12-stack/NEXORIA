@@ -30,6 +30,7 @@ mod memory;
 mod navigation;
 mod player;
 mod projects;
+pub mod schemes;
 mod work;
 use bevy_ecs::prelude::*;
 use creations::{Creation, Design};
@@ -199,6 +200,8 @@ pub struct Land {
     pub seed: u32,
     #[serde(default)]
     pub buildings: Vec<projects::Building>,
+    #[serde(default)]
+    pub plots: schemes::Chronicle,
 }
 impl Land {
     pub fn new(seed: u32, demo: bool) -> Self {
@@ -237,6 +240,7 @@ impl Land {
             animal_kinds: vec![],
             seed,
             buildings: vec![],
+            plots: Default::default(),
         };
         w.restore();
         if demo {
@@ -311,6 +315,7 @@ impl Land {
             self.animal_kinds[i] = cave::species(i, t, self.seed);
         }
         self.end_distant_talks();
+        self.schemes();
         self.guide_seeks();
         self.sync_social();
         self.keep_pacts();
@@ -651,6 +656,9 @@ impl Land {
                     "expecting": a.due.is_some(),
                     "goods": a.goods,
                     "fruta": a.bag[0],
+                    "gang": a.life.shade.gang,
+                    "notoriety": a.life.shade.notoriety,
+                    "slain_by": a.life.shade.slain_by,
                 })
             })
             .collect()

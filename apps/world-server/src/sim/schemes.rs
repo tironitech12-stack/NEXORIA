@@ -1,0 +1,362 @@
+//! Tramas: o que um habitante PODE tentar contra, com ou por outro.
+//!
+//! Nada aqui é obrigatório nem roteirizado. A cada ciclo o vale calcula as possibilidades reais
+//! de cada pessoa (quem está por perto, o que falta, quem a feriu), pesa pelo temperamento e pelo
+//! prompt, e quem decide é a IA dela: local, Jev ou GPT. "Nada" está sempre entre as opções.
+//!
+//! - `conflict`: roubo, ameaça, briga, morte, vingança, denúncia, reconciliação.
+//! - `power`: monopólio, bando, tributo, boato, chantagem, suborno, golpe.
+//! - `temper`: lê personalidade, traços e prompt e devolve as inclinações.
+//! - `guide`: transforma a conversa do jogador em sugestão, que a pessoa aceita ou recusa.
+use super::*;
+use serde_json::{Value, json};
+
+mod conflict;
+mod guide;
+mod power;
+mod temper;
+pub(crate) use temper::Temper;
+
+/// Catálogo: id usado no save, na IA e na tela; frase que explica a escolha para a IA.
+pub(crate) const ACTS: [(&str, &str); 16] = [
+    ("roubar", "pegar algo dessa pessoa sem que ela veja"),
+    ("ameacar", "intimidar essa pessoa para que entregue algo ou obedeça"),
+    ("brigar", "partir para a briga com essa pessoa"),
+    ("matar", "tentar matar essa pessoa"),
+    ("vingar", "cobrar dessa pessoa o mal que ela me fez"),
+    ("denunciar", "contar ao vale o que essa pessoa fez"),
+    ("proteger", "defender essa pessoa de quem a persegue"),
+    ("reconciliar", "pedir desculpas ou perdoar essa pessoa"),
+    ("monopolizar", "tomar o controle de um recurso e ditar o preço"),
+    ("recrutar", "chamar essa pessoa para o meu bando"),
+    ("cobrar", "exigir tributo dessa pessoa em troca de proteção"),
+    ("boato", "espalhar uma história contra alguém através dessa pessoa"),
+    ("chantagear", "usar um segredo dessa pessoa para tirar vantagem"),
+    ("subornar", "comprar o silêncio ou a lealdade dessa pessoa"),
+    ("golpe", "tomar a liderança do bando dessa pessoa"),
+    ("romper", "abandonar o bando e seguir sozinho"),
+];
+pub(crate) fn meaning(act: &str) -> &'static str {
+    ACTS.iter().find(|(id, _)| *id == act).map_or("", |a| a.1)
+}
+
+/// Uma possibilidade concreta para alguém agora. `weight` 0..=100 já inclui o temperamento.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Chance {
+    pub act: &'static str,
+    pub target: usize,
+    pub weight: u8,
+    /// Motivo na primeira pessoa, curto: "Estou com fome e Davi tem comida guardada".
+    pub why: String,
+}
+/// Trama em andamento: a pessoa caminha até o alvo e age quando chega.
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Scheme {
+    pub act: String,
+    pub target: String,
+    pub why: String,
+    /// Quem decidiu: "local", nome do modelo ou "jogador" (sugestão aceita).
+    pub by: String,
+    pub since: usize,
+    pub until: usize,
+}
+/// Algo que a pessoa sabe sobre outra e pode usar.
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Secret {
+    pub who: String,
+    pub act: String,
+    pub victim: String,
+    pub at: usize,
+}
+/// Sugestão do jogador. Pesa na decisão; nunca é ordem.
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tip {
+    pub act: String,
+    pub target: String,
+    pub at: usize,
+}
+/// Lado sombrio (e a reparação) de cada pessoa. Fica em `life.shade`.
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Shade {
+    pub scheme: Option<Scheme>,
+    /// Rancor por pessoa, 0..=100. Decai devagar.
+    pub grudge: BTreeMap<String, u8>,
+    /// Medo por pessoa, 0..=100. Quem teme cede, foge ou se cala.
+    pub dread: BTreeMap<String, u8>,
+    pub secrets: VecDeque<Secret>,
+    pub tips: VecDeque<Tip>,
+    /// Bando a que pertence (chave em `Chronicle::gangs`), vazio se nenhum.
+    pub gang: String,
+    /// Fama de perigoso, 0..=100, só do que o vale descobriu.
+    pub notoriety: u8,
+    pub kills: u32,
+    pub thefts: u32,
+    /// Nome de quem matou esta pessoa, se foi morta.
+    pub slain_by: String,
+    /// Próximo tick em que volta a considerar uma trama.
+    pub next: usize,
+}
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Gang {
+    pub boss: String,
+    pub members: Vec<String>,
+    /// Recurso dominado: "madeira", "comida", "minério"... vazio se nenhum.
+    pub grip: String,
+    pub vault: u32,
+    pub since: usize,
+}
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Event {
+    pub at: usize,
+    pub pos: usize,
+    pub act: String,
+    pub who: String,
+    pub target: String,
+    /// Frase pronta para o jogador.
+    pub text: String,
+    /// O vale sabe quem foi? Se não, `who` não vai para a tela dos outros.
+    pub known: bool,
+    pub ok: bool,
+}
+/// Memória do vale sobre as tramas. Fica em `Land::plots`.
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Chronicle {
+    pub gangs: BTreeMap<String, Gang>,
+    pub events: VecDeque<Event>,
+}
+pub(crate) const EVENTS: usize = 60;
+/// Intervalo médio entre duas considerações da mesma pessoa.
+const PONDER: usize = 360;
+const PATIENCE: usize = 260;
+
+impl Land {
+    /// Pessoas que podem agir ou ser alvo. Criança nunca entra em trama, de nenhum lado.
+    pub(crate) fn schemer(&self, i: usize) -> bool {
+        self.people.get(i).is_some_and(|a| a.hp > 0 && a.adult)
+    }
+    fn at_ease(&self, i: usize) -> bool {
+        let a = &self.people[i];
+        self.schemer(i)
+            && a.manual.is_empty()
+            && !a.life.explicit_stop
+            && a.walk.is_none()
+            && a.hail_who.is_none()
+            && a.dismantle.is_none()
+            && a.life.pact.is_none()
+            && a.life.shade.scheme.is_none()
+            && !a.action.starts_with("Fugindo")
+            && !(a.focus == "conversa" && a.until > self.tick)
+    }
+    /// Todas as possibilidades desta pessoa agora, das mais às menos prováveis (até 8).
+    pub(crate) fn chances(&self, i: usize) -> Vec<Chance> {
+        if !self.schemer(i) {
+            return vec![];
+        }
+        let temper = Temper::of(&self.people[i]);
+        let mut all = conflict::chances(self, i, &temper);
+        all.extend(power::chances(self, i, &temper));
+        all.retain(|c| c.weight > 0 && c.target != i && self.schemer(c.target));
+        for c in &mut all {
+            c.weight = guide::sway(self, i, c, &temper);
+        }
+        all.sort_by_key(|c| std::cmp::Reverse(c.weight));
+        all.truncate(8);
+        all
+    }
+    /// Formato para Jev e GPT. O id é estável dentro da mesma consulta: "roubar:Davi".
+    pub(crate) fn chances_view(&self, i: usize) -> Value {
+        if !self.at_ease(i) {
+            return json!([]);
+        }
+        json!(self.chances(i).iter().map(|c| json!({
+            "id": format!("{}:{}", c.act, self.people[c.target].name),
+            "ato": meaning(c.act), "com": self.people[c.target].name,
+            "porque": c.why, "inclinacao": c.weight,
+        })).collect::<Vec<_>>())
+    }
+    /// Resposta da IA externa: "roubar:Davi" ou "nada". Só vale se ainda for possível.
+    pub(crate) fn choose_chance(&mut self, i: usize, id: &str, by: &str) -> bool {
+        if !self.at_ease(i) {
+            return false;
+        }
+        self.people[i].life.shade.next = self.tick + PONDER;
+        let Some((act, name)) = id.split_once(':') else {
+            return false;
+        };
+        let Some(c) = self
+            .chances(i)
+            .into_iter()
+            .find(|c| c.act == act && self.people[c.target].name == name)
+        else {
+            return false;
+        };
+        self.begin(i, c, by)
+    }
+    pub(crate) fn begin(&mut self, i: usize, c: Chance, by: &str) -> bool {
+        let (t, target) = (self.tick, self.people[c.target].name.clone());
+        let a = &mut self.people[i];
+        a.trace(t, &format!("Tramei {} · {target} · {}", c.act, c.why));
+        a.life.shade.scheme = Some(Scheme {
+            act: c.act.into(),
+            target,
+            why: c.why,
+            by: by.into(),
+            since: t,
+            until: t + PATIENCE,
+        });
+        true
+    }
+    /// Um passo das tramas. Chamado uma vez por tick em `Land::step`.
+    pub(super) fn schemes(&mut self) {
+        let t = self.tick;
+        conflict::upkeep(self);
+        power::upkeep(self);
+        for i in 0..self.people.len() {
+            if self.people[i].life.shade.scheme.is_some() {
+                self.pursue(i);
+            } else if t >= self.people[i].life.shade.next && self.at_ease(i) {
+                self.ponder(i);
+            }
+        }
+    }
+    /// IA local: sorteio pesado, com "nada" sempre forte. Com modelo externo, espera por ele.
+    fn ponder(&mut self, i: usize) {
+        let t = self.tick;
+        let jitter = chaos(self.seed, t, i) % (PONDER / 2);
+        let first = self.people[i].life.shade.next == 0;
+        self.people[i].life.shade.next = t + PONDER * 3 / 4 + jitter;
+        if first {
+            return;
+        }
+        let all = self.chances(i);
+        let total: usize = all.iter().map(|c| c.weight as usize).sum();
+        // Peso de não fazer nada: gente comum quase sempre segue a vida.
+        let mut roll = chaos(self.seed ^ 0x5eed, t, i) % (total + 160);
+        for c in all {
+            let w = c.weight as usize;
+            if roll < w {
+                self.begin(i, c, "local");
+                return;
+            }
+            roll -= w;
+        }
+    }
+    fn pursue(&mut self, i: usize) {
+        let t = self.tick;
+        let s = self.people[i].life.shade.scheme.clone().unwrap();
+        let j = self
+            .people
+            .iter()
+            .position(|p| p.name == s.target && p.hp > 0 && p.adult);
+        let quit = !self.schemer(i)
+            || t >= s.until
+            || !self.people[i].manual.is_empty()
+            || self.people[i].life.explicit_stop;
+        let Some(j) = j.filter(|_| !quit) else {
+            let a = &mut self.people[i];
+            a.life.shade.scheme = None;
+            if a.seek == s.target {
+                a.seek.clear();
+                a.seek_cell = None;
+                a.until = t;
+            }
+            return;
+        };
+        if self.people[i].action.starts_with("Fugindo") {
+            return;
+        }
+        if distance(self.people[i].pos, self.people[j].pos) > 1 {
+            // Reaproveita a caminhada até uma pessoa (`guide_seeks`).
+            let a = &mut self.people[i];
+            a.seek = s.target;
+            a.seek_cell = None;
+            a.focus = "encontrar".into();
+            a.until = t + 40;
+            return;
+        }
+        {
+            let a = &mut self.people[i];
+            a.life.shade.scheme = None;
+            a.seek.clear();
+            a.seek_cell = None;
+            a.focus.clear();
+            a.until = t;
+        }
+        if !conflict::act(self, i, j, &s) {
+            power::act(self, i, j, &s);
+        }
+    }
+    /// Registra o que aconteceu. `known` diz se o vale sabe o autor.
+    pub(crate) fn tell(&mut self, act: &str, i: usize, j: usize, ok: bool, known: bool, text: String) {
+        self.plots.events.push_front(Event {
+            at: self.tick,
+            pos: self.people[j].pos,
+            act: act.into(),
+            who: self.people[i].name.clone(),
+            target: self.people[j].name.clone(),
+            text,
+            known,
+            ok,
+        });
+        self.plots.events.truncate(EVENTS);
+    }
+    /// Adultos vivos que viram a cena entre `i` e `j`.
+    pub(crate) fn witnesses(&self, i: usize, j: usize) -> Vec<usize> {
+        (0..self.people.len())
+            .filter(|&k| k != i && k != j && self.schemer(k) && self.can_hear(k, j))
+            .collect()
+    }
+    /// O que a tela recebe. `me` vê os próprios segredos; dos outros, só o que o vale sabe.
+    pub(crate) fn plots_view(&self, me: Option<usize>) -> Value {
+        let mine = me.map(|i| self.people[i].name.as_str()).unwrap_or("");
+        let events: Vec<_> = self.plots.events.iter().take(24).map(|e| {
+            let open = e.known || e.who == mine;
+            json!({"at": e.at, "pos": e.pos, "act": e.act, "target": e.target, "ok": e.ok,
+                "known": open, "who": if open { e.who.as_str() } else { "" },
+                "text": if open { e.text.clone() } else { guide::veiled(e) }})
+        }).collect();
+        let gangs: Vec<_> = self.plots.gangs.iter().map(|(name, g)| json!({
+            "name": name, "boss": g.boss, "members": g.members, "grip": g.grip,
+            "vault": (g.members.iter().any(|m| m == mine) || g.boss == mine).then_some(g.vault),
+        })).collect();
+        json!({"events": events, "gangs": gangs,
+            "mine": me.map(|i| self.chances_view(i))})
+    }
+}
+/// Sorteio determinístico: mesma semente, mesmo vale.
+pub(crate) fn chaos(seed: u32, t: usize, i: usize) -> usize {
+    let mut n = (seed as u64) ^ ((t as u64) << 20) ^ ((i as u64 + 1) * 0x9E37_79B9);
+    n = (n ^ (n >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    n = (n ^ (n >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    ((n ^ (n >> 31)) >> 1) as usize
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn children_never_take_part() {
+        let mut w = Land::new(518, false);
+        w.add("Ana", 0, 0);
+        w.add("Davi", 1, 1);
+        w.people[1].adult = false;
+        w.people[1].pos = w.people[0].pos;
+        assert!(w.chances(0).iter().all(|c| c.target != 1));
+        assert!(w.chances(1).is_empty());
+        assert!(!w.choose_chance(0, "matar:Davi", "teste"));
+    }
+    #[test]
+    fn external_choice_must_be_possible() {
+        let mut w = Land::new(518, false);
+        w.add("Ana", 0, 0);
+        assert!(!w.choose_chance(0, "roubar:Ninguém", "teste"));
+        assert!(!w.choose_chance(0, "nada", "teste"));
+        assert!(w.people[0].life.shade.scheme.is_none());
+    }
+}

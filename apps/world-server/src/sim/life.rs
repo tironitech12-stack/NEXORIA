@@ -89,6 +89,7 @@ pub struct Life {
     pub last_contact: usize,
     pub last_talk: BTreeMap<String, usize>,
     pub specialty: String,
+    pub shade: super::schemes::Shade,
 }
 impl Life {
     pub fn born(&mut self, name: &str, born: usize) {
