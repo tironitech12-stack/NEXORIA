@@ -4,6 +4,7 @@ shader_type canvas_item;
 uniform float clock = 0.0;
 uniform float wind = 0.0;
 uniform float dark = 0.0;
+uniform float faint = 1.0; // com o mapa afastado as flores viram pontinhos: ficam mais discretas
 uniform bool still = false;
 uniform int crowd = 0;
 uniform vec3 feet[16];
@@ -35,6 +36,6 @@ void vertex() {
 		if (COLOR.b > 0.95 && !still) {
 			VERTEX.y += sin(clock * 0.9 + luck * 6.0) * 0.8;
 		}
-		COLOR = vec4(1.0);
+		COLOR = vec4(1.0, 1.0, 1.0, faint);
 	}
 }

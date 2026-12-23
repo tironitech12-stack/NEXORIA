@@ -561,8 +561,9 @@ func paint_patch(p: Patch):
 	for q in p.plants:
 		var at: Vector2 = q[1] - Vector2(12, 23)
 		var lily := 1.0 if q[0] == LILY else 0.0
+		# Sem recorte de UV (último argumento): o shader troca de quadro andando na folha.
 		# A cor leva os dados da figura ao shader: base e lado (módulo 64), tipo e flexibilidade.
-		p.draw_texture_rect_region(sheet, Rect2(at, Vector2(LOW, LOW)), Rect2(low_at + Vector2(q[2], SPECIES[q[0]][2]) * LOW, Vector2(LOW, LOW)), Color(2.0 + fposmod(at.y + LOW, 64) / 64, fposmod(at.x, 64) / 64, q[3] + lily, q[4]))
+		p.draw_texture_rect_region(sheet, Rect2(at, Vector2(LOW, LOW)), Rect2(low_at + Vector2(q[2], SPECIES[q[0]][2]) * LOW, Vector2(LOW, LOW)), Color(2.0 + fposmod(at.y + LOW, 64) / 64, fposmod(at.x, 64) / 64, q[3] + lily, q[4]), false, false)
 
 # ---------------------------------------------------------------- a cada quadro
 
@@ -622,6 +623,7 @@ func tick(dt: float):
 	skin.set_shader_parameter(&"clock", fmod(clock, 3600.0))
 	skin.set_shader_parameter(&"wind", gust)
 	skin.set_shader_parameter(&"dark", dark)
+	skin.set_shader_parameter(&"faint", remap(clampf(game.zoom, .5, 1.1), .5, 1.1, .5, 1.0))
 	skin.set_shader_parameter(&"still", Prefs.reduced)
 	usec_tick = Time.get_ticks_usec() - started
 	critters.tick(dt, inside)
@@ -745,8 +747,11 @@ func hover(dt: float, inside: bool):
 		return
 	probe = .12
 	card = []
-	if game.get_viewport().gui_get_hovered_control() != null:
-		return
+	if game.get_viewport().gui_get_hovered_control() == null:
+		seek(at)
+
+# O que está neste ponto da tela. Gente, animais e construções têm a vez: aqui só entra o enfeite.
+func seek(at: Vector2):
 	var world: Vector2 = game.world_from_screen(at)
 	for hit in game.person_hits:
 		if Rect2(hit[1] - Vector2(12, 34) * game.zoom, Vector2(24, 38) * game.zoom).has_point(at):
