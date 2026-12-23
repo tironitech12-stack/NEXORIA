@@ -18,7 +18,8 @@ impl Person {
         let folded = fold(msg);
         let previous = self.last_user_text();
         let reply = self
-            .creation_request(msg)
+            .housing_chat(&folded, t)
+            .or_else(|| self.creation_request(msg))
             .or_else(|| self.recognize(msg))
             .unwrap_or_else(|| self.answer(&folded, previous.as_deref(), t));
         self.hear(format!(
@@ -651,7 +652,12 @@ impl Person {
     }
 
     fn reply_shelter(&self) -> String {
-        if self.stage() >= 1 {
+        if let Some(home) = housing::TIERS.get((self.lodge.level as usize).wrapping_sub(2)) {
+            format!(
+                "Moro bem: {}, melhor que a cabana.",
+                home.title.to_lowercase()
+            )
+        } else if self.stage() >= 1 {
             "Já tenho uma casa de madeira, melhor que a cabana.".into()
         } else if self.home.is_some() {
             format!(

@@ -23,6 +23,7 @@ mod actions;
 mod cognition;
 mod conversation;
 mod creations;
+mod housing;
 mod kin;
 mod learning;
 pub mod life;
@@ -34,6 +35,7 @@ pub mod schemes;
 mod work;
 use bevy_ecs::prelude::*;
 use creations::{Creation, Design};
+pub use housing::staged;
 use navigation::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
@@ -179,6 +181,8 @@ pub struct Person {
     pub next_child: usize,
     #[serde(default)]
     pub romance: BTreeMap<String, u16>,
+    #[serde(default)]
+    pub lodge: housing::Lodge,
 }
 fn grown() -> bool {
     true
@@ -341,7 +345,7 @@ impl Land {
                     i != j && b.hp > 0 && b.business.order == Some(pos) && distance(b.pos, pos) <= 1
                 })
             });
-            let claims = self.holds();
+            let claims = self.claimed();
             let mother_pos = if self.people[i].adult {
                 None
             } else {
@@ -445,6 +449,7 @@ impl Land {
         self.finish_hails();
         self.family_life();
         self.settlement();
+        self.lodging();
         self.sync_buildings();
     }
     fn keep_pacts(&mut self) {
@@ -993,18 +998,7 @@ impl Person {
                 self.pos = q;
                 self.action = "Voltando ao abrigo".into()
             } else {
-                self.start(
-                    "Descansando",
-                    if self.stage() >= 1 {
-                        8
-                    } else if self.floor {
-                        9
-                    } else if self.home.is_some() {
-                        12
-                    } else {
-                        24
-                    },
-                )
+                self.start("Descansando", self.rest_time())
             }
         } else if self.life.dialogue.is_some() && self.hunger < 50 {
             self.action = "Conversando pessoalmente".into();
@@ -1108,6 +1102,8 @@ impl Person {
                 .any(|(&q, &v)| v == 4 && m.get(q) == Some(&4) && distance(p, q) <= 12)
         {
             self.seek(t, m, 4, "Buscando pedras", "Coletando", 8)
+        } else if self.lodge.job.is_some() && self.housing_work(m) {
+            // Casa nova: levar o material ao lote e erguer.
         } else if self.business.idea.is_some() {
             if t >= self.until {
                 cognition::decide(self, t);

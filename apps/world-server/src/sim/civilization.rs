@@ -97,8 +97,8 @@ fn recipe(item: &str) -> Option<&'static Recipe> {
 #[serde(default)]
 pub struct Village {
     pub(super) settled: bool,
-    era: usize,
-    stock: BTreeMap<String, u32>,
+    pub(super) era: usize,
+    pub(super) stock: BTreeMap<String, u32>,
     learned: BTreeSet<String>,
     built: BTreeSet<String>,
     job: Option<Job>,
@@ -117,6 +117,9 @@ pub struct Village {
     trades: u32,
     tax: u32,
     landmarks: Vec<Landmark>,
+    pub(super) order: Option<housing::Order>,
+    /// Antes deste tique a oficina não aceita nova encomenda de moradia.
+    pub(super) rest: usize,
 }
 #[derive(Serialize, Deserialize)]
 struct Family {
@@ -174,14 +177,14 @@ pub struct Citizen {
     pub work: u32,
 }
 impl Village {
-    fn qty(&self, k: &str) -> u32 {
+    pub(super) fn qty(&self, k: &str) -> u32 {
         self.stock.get(k).copied().unwrap_or(0)
     }
-    fn put(&mut self, k: &str, n: u32) {
+    pub(super) fn put(&mut self, k: &str, n: u32) {
         let v = self.stock.entry(k.into()).or_default();
         *v = v.saturating_add(n)
     }
-    fn take(&mut self, k: &str, n: u32) -> bool {
+    pub(super) fn take(&mut self, k: &str, n: u32) -> bool {
         if self.qty(k) < n {
             return false;
         }
@@ -190,13 +193,35 @@ impl Village {
         }
         true
     }
-    fn record(&mut self, t: usize, msg: String) {
+    pub(super) fn record(&mut self, t: usize, msg: String) {
         self.last = t;
         if self.history.len() >= 12 {
             self.history.pop_front();
         }
         self.history
             .push_back(format!("Dia {} · {msg}", t / 1440 + 1));
+    }
+    pub(super) fn collect(&mut self, coins: u32) {
+        self.tax += coins;
+    }
+    /// Vale montado em uma era, só para os cenários de teste de `housing::staged`.
+    pub(super) fn stage_era(&mut self, era: usize) {
+        self.settled = true;
+        self.era = era.min(ERAS.len() - 1);
+        for item in MILESTONES.iter().take(era).copied().flatten() {
+            self.built.insert((*item).into());
+            self.learned.insert((*item).into());
+            if PLACES.contains(item) {
+                self.stock.insert((*item).into(), 1);
+            }
+        }
+        self.stock.insert("Pão".into(), 90);
+        for (item, from) in [("Tijolo", 1), ("Aço", 2), ("Energia", 3), ("Vidro", 3)] {
+            if era >= from {
+                self.stock.insert(item.into(), 24);
+            }
+        }
+        self.status = "Mantendo reservas e serviços".into();
     }
     fn need(&self, item: &str) -> String {
         if let Some(r) = recipe(item) {
@@ -223,6 +248,9 @@ impl Village {
         }
         if self.herd > 0 && self.qty("Trigo") < 2 {
             return Some("Trigo");
+        }
+        if let Some(k) = self.order.as_ref().and_then(|o| o.missing(&self.stock)) {
+            return Some(k);
         }
         if self.era == 0 && self.crops < 3 && self.qty("Rebanho") > 0 {
             return Some("Trigo");
@@ -291,7 +319,28 @@ impl Village {
 }
 
 impl Land {
-    fn landmark_spot(&self) -> Option<usize> {
+    /// Marcos do vale como terreno ocupado.
+    pub(super) fn marks(&self) -> impl Iterator<Item = (usize, u8)> + '_ {
+        self.village.landmarks.iter().filter_map(|l| {
+            let i = PLACES.iter().position(|n| *n == l.name)?;
+            Some((l.pos, housing::MARK + i as u8))
+        })
+    }
+    /// Lugar limpo, sem cobrir casa, obra, árvore ou outro marco; em último caso, só um bloco vazio.
+    fn landmark_spot(&self, name: &str) -> Option<usize> {
+        let kind = housing::MARK + PLACES.iter().position(|n| *n == name)? as u8;
+        let mut used = self.claimed();
+        used.extend(self.buildings.iter().map(|b| (b.pos, b.kind)));
+        self.landmark_place(|w, p| w.lot_free(p, kind, usize::MAX, &used))
+            .or_else(|| {
+                self.landmark_place(|_, p| {
+                    used.iter()
+                        .all(|&(q, k)| !projects::sprites_overlap(p, kind, q, k))
+                })
+            })
+            .or_else(|| self.landmark_place(|_, _| true))
+    }
+    fn landmark_place(&self, fits: impl Fn(&Self, usize) -> bool) -> Option<usize> {
         let taken: BTreeSet<usize> = self.village.landmarks.iter().map(|l| l.pos).collect();
         let origin = self
             .people
@@ -315,7 +364,7 @@ impl Land {
             }
             let (x, y) = xy(p);
             let d = ox.abs_diff(x) + oy.abs_diff(y);
-            if d < 4 || d >= best_d {
+            if d < 4 || d >= best_d || !fits(self, p) {
                 continue;
             }
             best_d = d;
@@ -323,7 +372,7 @@ impl Land {
         }
         best
     }
-    fn ensure_landmarks(&mut self) {
+    pub(super) fn ensure_landmarks(&mut self) {
         let missing: Vec<&str> = PLACES
             .iter()
             .copied()
@@ -333,7 +382,7 @@ impl Land {
             })
             .collect();
         for name in missing {
-            let Some(pos) = self.landmark_spot() else {
+            let Some(pos) = self.landmark_spot(name) else {
                 break;
             };
             self.village.landmarks.push(Landmark {
@@ -424,7 +473,7 @@ impl Land {
         if !t.is_multiple_of(120) {
             return;
         }
-        let claims = self.holds();
+        let claims = self.claimed();
         for (kind, cap) in [(2, 110), (3, 420), (5, 110)] {
             if self.tiles.iter().filter(|&&v| v == kind).count() >= cap {
                 continue;
@@ -440,6 +489,11 @@ impl Land {
                             .iter()
                             .any(|a| a.pos == p || a.life.plot == Some(p))
                         && !projects::tile_taken(&self.tiles, &claims, p)
+                        // Copa alta: não cresce tapando a fachada de quem está logo atrás.
+                        && (kind != 3
+                            || p % STRIP < 128
+                            || (!projects::tile_taken(&self.tiles, &claims, p - 64)
+                                && !projects::tile_taken(&self.tiles, &claims, p - 128)))
                 })
             {
                 self.tiles[p] = kind;
@@ -696,7 +750,7 @@ impl Land {
         let v = &self.village;
         let current = MILESTONES.get(v.era).copied().unwrap_or(&[]);
         serde_json::json!({
-            "era":ERAS[v.era],"next":ERAS.get(v.era+1),"stock":v.stock,"status":v.status,
+            "era":ERAS[v.era],"house":self.housing_view(),"next":ERAS.get(v.era+1),"stock":v.stock,"status":v.status,
             "remaining":current.iter().filter(|k|!v.built.contains(**k)).collect::<Vec<_>>(),
             "members":self.people.iter().filter(|a|a.hp>0 && a.home.is_some()).count(),
             "harvests":v.harvests,"crops":v.crops,"herd":v.herd,"history":v.history,
