@@ -99,6 +99,10 @@ pub struct Shade {
     pub slain_by: String,
     /// Próximo tick em que volta a considerar uma trama.
     pub next: usize,
+    /// Recurso que o bando desta pessoa domina agora. Mantido por `power::upkeep`.
+    pub hold: String,
+    /// Quanto o preço sobe por causa de um monopólio (0..=3). Mantido por `power::upkeep`.
+    pub squeeze: u8,
 }
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -108,6 +112,8 @@ pub struct Gang {
     /// Recurso dominado: "madeira", "comida", "minério"... vazio se nenhum.
     pub grip: String,
     pub vault: u32,
+    /// Tributo pago em mercadoria: quase ninguém tem moeda no começo do vale.
+    pub stash: BTreeMap<String, u32>,
     pub since: usize,
 }
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
@@ -272,7 +278,19 @@ impl Land {
         if self.people[i].action.starts_with("Fugindo") {
             return;
         }
-        if distance(self.people[i].pos, self.people[j].pos) > 1 {
+        // Fome, sede e sono vêm antes da trama: solta a caminhada e deixa a vida agir.
+        if !self.people[i].guide_ready() {
+            let a = &mut self.people[i];
+            if a.seek == s.target {
+                a.seek.clear();
+                a.seek_cell = None;
+                a.focus.clear();
+                a.until = t;
+            }
+            return;
+        }
+        // `seek_friend` para a 2 casas; exigir menos deixaria a pessoa parada até desistir.
+        if distance(self.people[i].pos, self.people[j].pos) > 2 {
             // Reaproveita a caminhada até uma pessoa (`guide_seeks`).
             let a = &mut self.people[i];
             a.seek = s.target;
