@@ -199,8 +199,11 @@ const PROFILES=["Inventivo","Cauteloso","Coletor"]
 var music = preload("res://music.gd").new()
 var opening = preload("res://intro.gd").new()
 var pointer = preload("res://cursor.gd").new()
+const Touch=preload("res://touch.gd")
+var touch # camada de toque, só no celular
 const Land = preload("res://land.gd")
 var land = Land.new()
+var biomes = preload("res://biomes.gd").new() # BIOMA
 var ambient = preload("res://ambient.gd").new() # AMBIENTE
 var last_patch = null # AMBIENTE: remendo do servidor que gerou o estado atual
 
@@ -217,10 +220,16 @@ func _ready():
 		var side=24 if index>=preload("res://works.gd").NAMES.size()-3 else 32
 		texture.region=Rect2(index%16*32,index/16*32,side,side)
 		art["work_"+preload("res://works.gd").NAMES[index].to_lower()]=texture
+	biomes.load_art(art) # BIOMA
 	Land.pack(art)
 	land.setup(self)
+	biomes.setup(self) # BIOMA
 	add_child(land)
 	add_child(ui)
+	if Touch.on():
+		touch=Touch.new()
+		add_child(touch)
+		touch.setup(self)
 	if FileAccess.file_exists("user://local.key"):
 		key=FileAccess.get_file_as_string("user://local.key").strip_edges()
 	if key.length()!=64:
@@ -236,6 +245,7 @@ func _ready():
 	opening.fullscreen_requested.connect(toggle_window)
 	add_child(opening)
 	add_child(pointer)
+	if touch!=null:touch.dress_menu()
 	ambient.setup(self) # AMBIENTE
 	build()
 	connect_local()
@@ -250,12 +260,14 @@ func server_url():
 		return ("wss://" if https else "ws://")+host
 	if OS.has_environment("NEXORIA_WS"):
 		return OS.get_environment("NEXORIA_WS")
+	if Touch.on():return Touch.server()
 	return "ws://127.0.0.1:17343" if OS.has_environment("NEXORIA_TEST") else "ws://127.0.0.1:17342"
 
 func connect_local():
 	ws=WebSocketPeer.new()
 	ws.inbound_buffer_size=16777216
-	ws.connect_to_url(server_url())
+	var url=server_url()
+	if url!="":ws.connect_to_url(url)
 	ready_ws=false
 	state={}
 	rev=0
@@ -342,6 +354,7 @@ func _process(dt):
 		if smoke and elapsed>4 and screen=="world" and (data.me.action=="Testando amarras" or elapsed>17):
 			smoke=false
 			capture()
+	biomes.tick(dt) # BIOMA
 	if screen=="world":ambient.tick(dt,Rect2(world_from_screen(Vector2.ZERO),get_viewport_rect().size/zoom)) # AMBIENTE
 	queue_redraw()
 
@@ -384,7 +397,7 @@ func tree_name(i,tiles=null):
 	for d in [Vector2i.UP,Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT]:
 		if x+d.x>=-128 and x+d.x<=191 and y+d.y>=0 and y+d.y<640 and int(map[tile_id(x+d.x,y+d.y)])==1:
 			return "tree4"
-	return TREES[(i*17+i/64)%6]
+	return biomes.tree(i,x,y) # BIOMA: espécie pelo lugar
 
 func plant_name(i,k):
 	if k==2:return "berry" if (i*13)%3==0 else "fruit"
@@ -440,6 +453,7 @@ func _draw():
 	land.sync(offset,z,near)
 	land.draw_moving(elapsed)
 	ambient.draw_ground(self) # AMBIENTE: depois do chão, antes das figuras
+	biomes.draw_low(self) # BIOMA: bichos do chão e da água, antes das figuras
 	draw_mineral_name()
 	# MOVIMENTO: sombras e poeira no chão; os corpos entram em movers na ordem de profundidade.
 	moves.ground(self,false)
@@ -497,6 +511,7 @@ func _draw():
 	if worker()==null or not underground(int(worker().pos)):draw_labor()
 	draw_action()
 	draw_bursts()
+	biomes.draw_high(self) # BIOMA: bichos no ar
 	ambient.draw_over(self) # AMBIENTE
 	draw_set_transform(Vector2.ZERO)
 	draw_names(offset,z)
@@ -514,6 +529,7 @@ func _draw():
 	var night=clampf(-sin((data.tick/1440.0+0.08)*TAU)*0.46,0,0.46)
 	draw_rect(get_viewport_rect(),Color(0.035,0.07,0.26,night))
 	ambient.draw_glow(self) # AMBIENTE: luz própria, por cima da noite
+	biomes.draw_label(self) # BIOMA: nome do bicho ou da flor sob o mouse
 	draw_watch(offset,z)
 
 func covers(foot,people):
@@ -1291,6 +1307,7 @@ func step_dir(dx,dy):
 	follow=true
 
 func click_candidates(screen):
+	if Touch.on():return [screen] # o toque já chega nas unidades certas
 	var pts=[screen,get_viewport().get_mouse_position()]
 	var view=get_viewport_rect().size
 	var win=Vector2(DisplayServer.window_get_size())

@@ -18,6 +18,8 @@ var submit_cb
 var paste_box:=""
 
 func local_connection():
+	# No celular o servidor é outra máquina: a chave paga passaria pela rede.
+	if load("res://touch.gd").on():return false
 	if not OS.has_feature("web"):
 		return true
 	var host=str(JavaScriptBridge.eval("window.location.hostname"))

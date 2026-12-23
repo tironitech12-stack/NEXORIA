@@ -218,3 +218,4 @@ static func create(c):
 	press(c,"Atributos e objetivos   ›",383,608,355,func():c.Life.new().open(c))
 	press(c,"Voltar",175,608,162,c.back)
 	press(c,"Começar uma vida",804,608,283,func():c.send({"op":"Create","name":c.draft,"profile":c.profile,"look":c.look,"identity":c.identity,"traits":c.features,"model":c.model,"prompt":c.personality,"sex":c.gender,"style":style(c)}),true)
+	if c.touch!=null:c.touch.stack_create()
