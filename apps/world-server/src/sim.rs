@@ -279,9 +279,23 @@ impl Land {
         a.note(self.tick, "Cheguei ao vale.");
         self.people.push(a)
     }
+    pub fn living(&self) -> usize {
+        self.people.iter().filter(|p| p.hp > 0).count()
+    }
+    /// O vale comporta `MAX_PEOPLE` vivos. Mortos continuam na lista (os índices são identidades),
+    /// mas não ocupam vaga; o segundo teto só protege a memória.
+    pub fn full(&self) -> bool {
+        self.living() >= crate::MAX_PEOPLE || self.people.len() >= crate::MAX_PEOPLE * 20
+    }
     pub fn step(&mut self) {
         self.tick += 1;
         let t = self.tick;
+        if t.is_multiple_of(600) {
+            for a in self.people.iter_mut().filter(|a| a.hp <= 0) {
+                a.visits = vec![];
+                a.atlas = vec![];
+            }
+        }
         while self.animals.len() < 25 {
             let i = self.animals.len();
             self.animals.push(crate::sim::AREA);
@@ -701,9 +715,10 @@ impl Land {
         std::mem::swap(&mut a.life.visitor_name, &mut a.life.player_name);
         let archive = std::mem::take(&mut a.life.archive);
         let peers = std::mem::take(&mut a.chat_peers);
-        self.converse(i, text);
-        self.advise_seek(i, text);
-        self.advise_dismantle(i, text);
+        if !self.converse(i, text) {
+            self.advise_seek(i, text);
+            self.advise_dismantle(i, text);
+        }
         let a = &mut self.people[i];
         a.life.archive = archive;
         a.chat_peers = peers;
@@ -711,10 +726,15 @@ impl Land {
         std::mem::swap(&mut a.chat, &mut a.life.player_chat);
         a.life.player_chat.truncate(24);
     }
-    pub fn converse(&mut self, i: usize, text: &str) {
+    /// Devolve true se a fala era sobre tramas: aí o conselho já foi pesado e respondido.
+    pub fn converse(&mut self, i: usize, text: &str) -> bool {
+        if schemes::guide::hint(self, i, text) {
+            return true;
+        }
         let company = self.company(i);
         self.people[i].company = company;
         self.people[i].talk(text, self.tick);
+        false
     }
     #[allow(clippy::too_many_arguments)]
     pub fn apply_council(
@@ -1862,6 +1882,19 @@ mod checks {
             "{}",
             w.people[0].chat[0]
         );
+    }
+    #[test]
+    fn the_dead_leave_room_for_others() {
+        let mut w = Land::new(518, false);
+        for i in 0..crate::MAX_PEOPLE {
+            w.add(&format!("P{i}"), 0, 0);
+        }
+        assert!(w.full());
+        w.people[3].hp = 0;
+        assert!(!w.full());
+        w.tick = 599;
+        w.step();
+        assert!(w.people[3].visits.is_empty() && w.people[3].hp <= 0);
     }
     #[test]
     fn company_lists_the_other_inhabitant() {
