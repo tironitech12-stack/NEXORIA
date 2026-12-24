@@ -89,6 +89,7 @@ pub struct Life {
     pub last_contact: usize,
     pub last_talk: BTreeMap<String, usize>,
     pub specialty: String,
+    pub shade: super::schemes::Shade,
 }
 impl Life {
     pub fn born(&mut self, name: &str, born: usize) {
@@ -257,7 +258,13 @@ pub fn physiology(a: &mut Person, t: usize) {
         } else {
             370 - (26 - air) / 2 - if rain { 5 } else { 0 } + if a.clothes { 3 } else { 0 }
         };
-        l.temperature += (target - l.temperature).signum();
+        // Parede de tijolo ou melhor devolve o calor do corpo mais depressa.
+        let pace = if a.home == Some(a.pos) && a.lodge.level >= 3 {
+            2
+        } else {
+            1
+        };
+        l.temperature += (target - l.temperature).clamp(-pace, pace);
         l.stress = ((l.fear as i32 + l.pain as i32 + l.sleep as i32 + a.hunger + a.thirst) / 4)
             .min(100) as u8;
     }

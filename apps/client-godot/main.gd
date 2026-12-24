@@ -202,9 +202,11 @@ var pointer = preload("res://cursor.gd").new()
 const Touch=preload("res://touch.gd")
 var touch # camada de toque, só no celular
 const Land = preload("res://land.gd")
+const Homes = preload("res://homes.gd")
 var land = Land.new()
 var biomes = preload("res://biomes.gd").new() # BIOMA
 var ambient = preload("res://ambient.gd").new() # AMBIENTE
+var plots = preload("res://plots.gd").new() # TRAMAS
 var last_patch = null # AMBIENTE: remendo do servidor que gerou o estado atual
 
 func _ready():
@@ -221,6 +223,7 @@ func _ready():
 		texture.region=Rect2(index%16*32,index/16*32,side,side)
 		art["work_"+preload("res://works.gd").NAMES[index].to_lower()]=texture
 	biomes.load_art(art) # BIOMA
+	Homes.load_art(art)
 	Land.pack(art)
 	land.setup(self)
 	biomes.setup(self) # BIOMA
@@ -247,6 +250,7 @@ func _ready():
 	add_child(pointer)
 	if touch!=null:touch.dress_menu()
 	ambient.setup(self) # AMBIENTE
+	plots.setup(self) # TRAMAS
 	build()
 	connect_local()
 
@@ -330,6 +334,7 @@ func _process(dt):
 				update_valley(packet)
 				ambient.state_changed(data,last_patch,packet) # AMBIENTE
 				data=packet
+				plots.receive(packet) # TRAMAS
 				Custom.sync(self,packet)
 				if packet.error!="":
 					status.text=packet.error
@@ -350,7 +355,8 @@ func _process(dt):
 	if not data.is_empty():
 		moves.step(self,dt) # MOVIMENTO: anda, molas e poeira; atualiza positions
 		if screen=="world" and follow and data.id!=null:
-			cam=positions[camera_id()].lerp(cam,exp(-dt*7))
+			# Quem entra já morto não tem corpo no vale: vale a célula onde caiu.
+			cam=positions.get(camera_id(),point(int(data.people[camera_id()][0]))).lerp(cam,exp(-dt*7))
 		if smoke and elapsed>4 and screen=="world" and (data.me.action=="Testando amarras" or elapsed>17):
 			smoke=false
 			capture()
@@ -454,6 +460,7 @@ func _draw():
 	land.draw_moving(elapsed)
 	ambient.draw_ground(self) # AMBIENTE: depois do chão, antes das figuras
 	biomes.draw_low(self) # BIOMA: bichos do chão e da água, antes das figuras
+	plots.draw_ground(self) # TRAMAS: onde alguém caiu
 	draw_mineral_name()
 	# MOVIMENTO: sombras e poeira no chão; os corpos entram em movers na ordem de profundidade.
 	moves.ground(self,false)
@@ -487,15 +494,22 @@ func _draw():
 	var start_row=clampi(floori(near.position.y/24),0,640)
 	var end_row=clampi(ceili(near.end.y/24),0,640)
 	var next=0
+	var site=Homes.site_foot(self)
+	var folk=Homes.folk(self)
 	for row in range(start_row,end_row):
 		while next<movers.size() and movers[next][0]<row*24+12:
 			draw_mover(movers[next],behind)
 			next+=1
+		if floori(site.y/24)==row:Homes.draw_site(self)
 		var hidden=behind.get(row,[])
 		for x in range(land.area.position.x,land.area.end.x):
 			var part=land.chunks.get(Vector2i(x,row/Land.SIZE))
 			if part==null or part.objects.is_empty():continue
 			for o in part.objects[row%Land.SIZE]:
+				if o[0]==site:continue
+				if Homes.is_big(o[4]):
+					draw_texture_rect(o[1],o[2],false,Color(1,1,1,0.55) if Homes.covers(o[2],o[0],folk) else Color.WHITE)
+					continue
 				if o[3] and not hidden.is_empty():
 					if o[4].begins_with("tree") and chopping_tree(o[0]):
 						draw_chopped(o)
@@ -507,12 +521,14 @@ func _draw():
 	while next<movers.size():
 		draw_mover(movers[next],behind)
 		next+=1
+	Homes.draw_smoke(self,near)
 	draw_works()
 	if worker()==null or not underground(int(worker().pos)):draw_labor()
 	draw_action()
 	draw_bursts()
 	biomes.draw_high(self) # BIOMA: bichos no ar
 	ambient.draw_over(self) # AMBIENTE
+	plots.draw_over(self) # TRAMAS
 	draw_set_transform(Vector2.ZERO)
 	draw_names(offset,z)
 	if data.get("weather",[false])[0]:
@@ -528,6 +544,7 @@ func _draw():
 					draw_line(q,q+Vector2(side,1),Color(0.75,0.92,1,0.52*(1-ripple)),1)
 	var night=clampf(-sin((data.tick/1440.0+0.08)*TAU)*0.46,0,0.46)
 	draw_rect(get_viewport_rect(),Color(0.035,0.07,0.26,night))
+	Homes.draw_lights(self,offset,z,near)
 	ambient.draw_glow(self) # AMBIENTE: luz própria, por cima da noite
 	biomes.draw_label(self) # BIOMA: nome do bicho ou da flor sob o mouse
 	draw_watch(offset,z)
@@ -608,6 +625,7 @@ func back():
 	chat_who=-1
 	letter={}
 	headlines.clear()
+	plots.reset() # TRAMAS
 	inspect_pos=-1
 	inspect_who=-1
 	screen="menu"
@@ -858,6 +876,7 @@ func relations_text(a):
 		if not person.get("adult",true):extra+="  ·  %d anos"%int(person.get("age",0))
 		if person.get("expecting",false):extra+="  ·  esperando bebê"
 		lines.append("%s  ·  setor %s%s"%[person.name,person.get("cell","?"),extra])
+		if plots.tags(person)!="":lines.append("   "+plots.tags(person))
 		if not person.get("player",false):
 			lines.append("   "+str(person.get("action","")))
 			if person.get("ambition","")!="":lines.append("   Objetivo · "+person.ambition)
@@ -960,6 +979,7 @@ func draw_interior(offset,z):
 					for j in 4:
 						var u=fposmod(elapsed*0.37+j*0.25,1)
 						draw_circle(p+Vector2(sin(i+j+u*4)*9,-u*26),1,Color(tint,sin(u*PI)))
+	plots.draw_ground(self,true) # TRAMAS
 	moves.ground(self,true)
 	for i in data.people.size():
 		var cell=int(data.people[i][0])
@@ -978,6 +998,7 @@ func draw_interior(offset,z):
 				draw_arc(p-Vector2(0,8),2+7*u,0,PI,12,Color(0.55,0.94,1,1-u),1)
 	draw_bursts(true)
 	ambient.draw_over(self) # AMBIENTE
+	plots.draw_over(self) # TRAMAS
 	draw_set_transform(Vector2.ZERO)
 	if cave_shade==null:
 		cave_shade=GradientTexture2D.new()
@@ -1067,7 +1088,7 @@ func draw_hearths():
 		var act=str(a.get("action",""))
 		var mounting=act.begins_with("Montando")
 		var lighting=act=="Acendendo fogueira" or act=="Acendendo lareira"
-		if a.get("home")!=null and (a.get("hearth",false) or a.get("fire",false) or mounting or lighting):
+		if a.get("home")!=null and int(a.get("lodge",{}).get("level",0))<3 and (a.get("hearth",false) or a.get("fire",false) or mounting or lighting):
 			var spot=point(int(a.home))+Vector2(-24 if house else 20,16 if house else 12)
 			var art_name="fireplace" if house else "campfire"
 			if art.get(art_name)!=null:
@@ -1096,12 +1117,13 @@ func draw_hearths():
 			sprite("furnace",point(int(a.pos)),0.55+0.4*done)
 
 func building_art(k):
-	return {6:"hut",9:"house",10:"bench",11:"depot",12:"sawmill",13:"shop"}.get(int(k),"hut")
+	return {6:"hut",9:"house",10:"bench",11:"depot",12:"sawmill",13:"shop",26:"casa_tijolo",27:"casa_moderna",28:"predio_baixo",29:"predio_alto"}.get(int(k),"hut")
 
 func building_scale(k):
-	return {6:0.88,9:1.0,10:0.95,11:1.0,12:1.0,13:1.0}.get(int(k),0.88)
+	return {6:0.88,9:1.0,10:0.95,11:1.0,12:1.0,13:1.0,26:1.0,27:1.0,28:1.0,29:1.0}.get(int(k),0.88)
 
 func building_title(k):
+	if Homes.has(int(k)):return Homes.TITLES[int(k)]
 	return {6:"Cabana",9:"Casa de madeira",10:"Bancada",11:"Depósito",12:"Serraria manual",13:"Loja de madeira"}.get(int(k),"Construção")
 
 func world_buildings():
@@ -1111,7 +1133,7 @@ func world_buildings():
 	if data.get("tiles",[]).size()!=204800:return out
 	for i in 204800:
 		var k=int(data.tiles[i])
-		if k==6 or (k>=9 and k<=13):
+		if k==6 or (k>=9 and k<=13) or Homes.has(k):
 			out.append({"pos":i,"kind":k,"builder":"","owner":"","work":""})
 	return out
 
@@ -1139,6 +1161,11 @@ func pick_building(world):
 	return best
 
 func person_brief(person):
+	if not person.get("alive",true):
+		var last=[plots.fate(person),"","Setor · "+str(person.get("cell","?")),"Idade · %d anos"%int(person.get("age",0))]
+		if person.get("specialty","")!="":last.append("Ofício · "+person.specialty)
+		if plots.tags(person)!="":last.append(plots.tags(person))
+		return "\n".join(last)
 	var doing=str(person.get("action","")).strip_edges()
 	var goal=str(person.get("focus","")).strip_edges()
 	if goal=="":goal=str(person.get("ambition","")).strip_edges()
@@ -1157,6 +1184,7 @@ func person_brief(person):
 	lines.append("Estoque · Peixe %d · Carne %d · Fruta %d"%[int(goods.get("Peixe",0)),int(goods.get("Carne",0)),int(person.get("fruta",0))])
 	if person.get("role")!=null:lines.append("Minha parte · "+str(person.role))
 	if person.get("specialty","")!="":lines.append("Ofício · "+person.specialty)
+	if plots.tags(person)!="":lines.append(plots.tags(person))
 	if person.get("cell","")!="":lines.append("Setor · "+str(person.cell))
 	lines.append("Objetivo · "+(goal if goal!="" else "ainda escolhendo o próximo passo"))
 	if why!="":
@@ -1224,6 +1252,7 @@ func fill_inspect():
 	var owner=str(found.get("owner",""))
 	var work=str(found.get("work",""))
 	inspect_body.text="Célula   ·   %s\n\nQuem fez   ·   %s\nDono   ·   %s"%[cell_name(inspect_pos),builder if builder!="" else "sem registro",owner if owner!="" else "sem registro"]
+	inspect_body.text+=Homes.detail(found)
 	if work!="":
 		inspect_body.text+="\n\nConstruindo agora   ·   "+work
 	if int(found.kind)==6 and work!="":
@@ -1382,7 +1411,8 @@ func draw_works():
 	var origin=((get_viewport_rect().size/2)-cam*zoom).round()
 	draw_set_transform(origin,0,Vector2(zoom,zoom))
 	var a=worker()
-	if a!=null and FX.busy(a) and (str(a.action).begins_with("Construindo") or str(a.action)=="Erguendo abrigo"):
+	var raising=Homes.site_foot(self)
+	if a!=null and point(int(a.pos))!=raising and FX.busy(a) and (str(a.action).begins_with("Construindo") or str(a.action)=="Erguendo abrigo"):
 		var site=int(a.pos)
 		var plot=a.get("business",{}).get("plot",null)
 		if plot!=null and a.action!="Construindo em blocos":site=int(plot)
@@ -1390,7 +1420,7 @@ func draw_works():
 		if int(a.get("duration",0))>0:done=1.0-float(a.get("wait",0))/float(a.duration)
 		scaffold(point(site),done,str(a.action))
 	for b in world_buildings():
-		if str(b.get("work",""))=="":continue
+		if str(b.get("work",""))=="" or point(int(b.pos))==raising:continue
 		if a!=null and int(b.pos)==int(a.pos):continue
 		scaffold(point(int(b.pos)),0.45+0.15*sin(elapsed*3),str(b.work))
 

@@ -18,7 +18,8 @@ impl Person {
         let folded = fold(msg);
         let previous = self.last_user_text();
         let reply = self
-            .creation_request(msg)
+            .housing_chat(&folded, t)
+            .or_else(|| self.creation_request(msg))
             .or_else(|| self.recognize(msg))
             .unwrap_or_else(|| self.answer(&folded, previous.as_deref(), t));
         self.hear(format!(
@@ -651,7 +652,12 @@ impl Person {
     }
 
     fn reply_shelter(&self) -> String {
-        if self.stage() >= 1 {
+        if let Some(home) = housing::TIERS.get((self.lodge.level as usize).wrapping_sub(2)) {
+            format!(
+                "Moro bem: {}, melhor que a cabana.",
+                home.title.to_lowercase()
+            )
+        } else if self.stage() >= 1 {
             "Já tenho uma casa de madeira, melhor que a cabana.".into()
         } else if self.home.is_some() {
             format!(
@@ -743,18 +749,29 @@ impl Person {
     }
 
     fn reply_memory(&self, s: &str) -> String {
-        let hit = self.life.milestones.iter().find(|(_, _, text)| {
-            let folded = fold(text);
-            s.split_whitespace()
-                .filter(|w| w.len() > 3)
-                .any(|w| folded.contains(w))
-        });
-        if let Some((_, pos, text)) = hit.or_else(|| self.life.milestones.front()) {
+        // Só o próprio jogador ouve o que comprometeria a pessoa.
+        let safe = |line: &str| {
+            !line.contains(schemes::SECRET) && (self.player || !schemes::guide::private(line))
+        };
+        let hit = self
+            .life
+            .milestones
+            .iter()
+            .filter(|m| safe(&m.2))
+            .find(|(_, _, text)| {
+                let folded = fold(text);
+                s.split_whitespace()
+                    .filter(|w| w.len() > 3)
+                    .any(|w| folded.contains(w))
+            });
+        if let Some((_, pos, text)) =
+            hit.or_else(|| self.life.milestones.iter().find(|m| safe(&m.2)))
+        {
             format!("Lembro disto, na célula {}: {text}", atlas::pos_name(*pos))
         } else if let Some(event) = self
             .log
             .iter()
-            .find(|line| !line.contains("Recebi um conselho"))
+            .find(|line| !line.contains("Recebi um conselho") && safe(line))
         {
             format!("Do diário recente: {event}")
         } else {

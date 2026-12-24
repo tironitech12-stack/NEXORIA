@@ -153,6 +153,18 @@ impl Land {
             if !free(&self.people[i], self.tick) || group.iter().any(|row: &Value| row["id"] == i) {
                 continue;
             }
+            // Conversa privada com jogador nunca divide o pedido com outra pessoa.
+            let private = |k: usize| {
+                let life = &self.people[k].life;
+                !life.player_chat.is_empty() || !life.shade.tips.is_empty()
+            };
+            if i != anchor && (private(i) || private(anchor)) {
+                if !priority {
+                    *cursor = i;
+                    break;
+                }
+                continue;
+            }
             if &self.people[i].model != model {
                 if !priority {
                     *cursor = i;
@@ -178,13 +190,30 @@ impl Land {
             let born = self.people[i].born;
             let dialogue = self.people[i].life.dialogue.clone();
             let acordo = self.people[i].life.pact.as_ref().map(|p| p.with.clone());
+            // O grupo inteiro vai na mesma consulta e dela saem falas entre moradores.
             let mut row = self.mind_context(i);
+            schemes::guide::hush(&mut row);
             if let Some(obj) = row.as_object_mut() {
+                if let Value::Object(plot) = self.plot_context(i) {
+                    obj.extend(plot);
+                }
                 obj.insert("id".into(), json!(i));
                 obj.insert("born".into(), json!(born));
                 obj.insert("dialogo".into(), json!(dialogue));
                 obj.insert("vizinho".into(), json!(near));
                 obj.insert("acordo".into(), json!(acordo));
+            }
+            // Quem guarda conversa de jogador ou decide em particular (sem ninguém para ouvir),
+            // ou conversa sem levar os segredos ao pedido. Alterna para fazer as duas coisas.
+            if private(i) && let Some(obj) = row.as_object_mut() {
+                let talking = !obj["dialogo"].is_null();
+                if talking || (!obj["vizinho"].is_null() && (self.tick / 360).is_multiple_of(2)) {
+                    for k in ["conversas_com_jogador", "conselhos_sobre_tramas", "possibilidades"] {
+                        obj.remove(k);
+                    }
+                } else {
+                    obj.insert("vizinho".into(), Value::Null);
+                }
             }
             group.push(row);
             if group.len() == 16 {
@@ -242,7 +271,7 @@ impl Land {
             .collect();
         json!({
             "nome": a.name,
-            "perfil": clip(&a.prompt, 280),
+            "perfil": clip(&a.prompt, 700),
             "traços": a.traits,
             "vida_fome_sede_energia": [a.hp, a.hunger, a.thirst, a.energy],
             "atividade": a.action,
@@ -471,6 +500,8 @@ impl Land {
             if let Some(j) = a.life.dialogue.as_ref().map(|d| d.speaker).or(partner) {
                 speech.push((i, j, row, goal.clone()));
             }
+            // A trama anda à parte: se for escolhida, `pursue` conduz; se não, vale a ação acima.
+            self.heed(i, orig, row, task["model"].as_str().unwrap_or("GPT"));
             accepted.insert(i);
         }
         let mut spoken = std::collections::BTreeSet::new();
@@ -525,6 +556,26 @@ impl Land {
 mod tests {
     use super::*;
     #[test]
+    fn private_chat_is_consulted_alone() {
+        let mut w = Land::new(518, false);
+        for n in ["Ana", "Davi", "Lia", "Noa"] {
+            w.add(n, 0, 0);
+        }
+        w.people[1].life.player_chat.push_front("Você  ·  guarde este segredo".into());
+        let (mut cursor, mut seen) = (0, std::collections::BTreeSet::new());
+        for _ in 0..6 {
+            let group = w.round(&mut cursor);
+            let alone = group.iter().any(|r| r["id"] == 1);
+            assert!(!alone || group.len() == 1);
+            let speaks = alone && !(group[0]["vizinho"].is_null() && group[0]["dialogo"].is_null());
+            assert!(!speaks || !json!(group).to_string().contains("guarde este segredo"));
+            w.tick += 360;
+            assert!(alone || !json!(group).to_string().contains("guarde este segredo"));
+            seen.extend(group.iter().map(|r| r["id"].as_u64().unwrap()));
+        }
+        assert_eq!(seen.len(), 4);
+    }
+    #[test]
     fn decision_context_keeps_memory_and_partnerships() {
         let mut w = Land::new(518, false);
         w.add("Ana", 0, 0);
@@ -568,6 +619,21 @@ mod tests {
         assert_eq!(vale["chuva"], json!(life::weather(w.tick).0));
         assert!(vale["historia"].is_array());
         assert!(vale["clima_mudou"].is_boolean());
+    }
+    #[test]
+    fn group_answer_may_carry_a_plot_without_changing_the_action() {
+        let mut w = Land::new(518, false);
+        w.add("Iara", 0, 0);
+        w.tick = 50;
+        let row = w.round(&mut 0).remove(0);
+        assert!(row["possibilidades"].is_array() && row["temperamento"]["honra"].is_u64());
+        let task = json!({"model": "teste", "grupo": [row]});
+        let result =
+            json!({"decisoes":[{"id":0,"acao":"explorar","motivo":"x","trama":"matar:Ninguém"}]});
+        assert_eq!(w.enact(&task, &result), 1);
+        assert_eq!(w.people[0].focus, "explorar");
+        assert!(w.people[0].life.shade.scheme.is_none());
+        assert_eq!(w.people[0].life.shade.minded, 50);
     }
     #[test]
     fn full_pantry_stops_repeat_fishing() {

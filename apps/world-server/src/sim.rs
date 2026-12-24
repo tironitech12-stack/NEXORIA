@@ -23,6 +23,7 @@ mod actions;
 mod cognition;
 mod conversation;
 mod creations;
+mod housing;
 mod kin;
 mod learning;
 pub mod life;
@@ -30,9 +31,11 @@ mod memory;
 mod navigation;
 mod player;
 mod projects;
+pub mod schemes;
 mod work;
 use bevy_ecs::prelude::*;
 use creations::{Creation, Design};
+pub use housing::staged;
 use navigation::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
@@ -178,6 +181,8 @@ pub struct Person {
     pub next_child: usize,
     #[serde(default)]
     pub romance: BTreeMap<String, u16>,
+    #[serde(default)]
+    pub lodge: housing::Lodge,
 }
 fn grown() -> bool {
     true
@@ -199,6 +204,8 @@ pub struct Land {
     pub seed: u32,
     #[serde(default)]
     pub buildings: Vec<projects::Building>,
+    #[serde(default)]
+    pub plots: schemes::Chronicle,
 }
 impl Land {
     pub fn new(seed: u32, demo: bool) -> Self {
@@ -237,6 +244,7 @@ impl Land {
             animal_kinds: vec![],
             seed,
             buildings: vec![],
+            plots: Default::default(),
         };
         w.restore();
         if demo {
@@ -275,9 +283,23 @@ impl Land {
         a.note(self.tick, "Cheguei ao vale.");
         self.people.push(a)
     }
+    pub fn living(&self) -> usize {
+        self.people.iter().filter(|p| p.hp > 0).count()
+    }
+    /// O vale comporta `MAX_PEOPLE` vivos. Mortos continuam na lista (os índices são identidades),
+    /// mas não ocupam vaga; o segundo teto só protege a memória.
+    pub fn full(&self) -> bool {
+        self.living() >= crate::MAX_PEOPLE || self.people.len() >= crate::MAX_PEOPLE * 20
+    }
     pub fn step(&mut self) {
         self.tick += 1;
         let t = self.tick;
+        if t.is_multiple_of(600) {
+            for a in self.people.iter_mut().filter(|a| a.hp <= 0) {
+                a.visits = vec![];
+                a.atlas = vec![];
+            }
+        }
         while self.animals.len() < 25 {
             let i = self.animals.len();
             self.animals.push(crate::sim::AREA);
@@ -311,6 +333,7 @@ impl Land {
             self.animal_kinds[i] = cave::species(i, t, self.seed);
         }
         self.end_distant_talks();
+        self.schemes();
         self.guide_seeks();
         self.sync_social();
         self.keep_pacts();
@@ -322,7 +345,7 @@ impl Land {
                     i != j && b.hp > 0 && b.business.order == Some(pos) && distance(b.pos, pos) <= 1
                 })
             });
-            let claims = self.holds();
+            let claims = self.claimed();
             let mother_pos = if self.people[i].adult {
                 None
             } else {
@@ -426,6 +449,7 @@ impl Land {
         self.finish_hails();
         self.family_life();
         self.settlement();
+        self.lodging();
         self.sync_buildings();
     }
     fn keep_pacts(&mut self) {
@@ -651,6 +675,9 @@ impl Land {
                     "expecting": a.due.is_some(),
                     "goods": a.goods,
                     "fruta": a.bag[0],
+                    "gang": a.life.shade.gang,
+                    "notoriety": a.life.shade.notoriety,
+                    "slain_by": if a.life.shade.exposed { a.life.shade.slain_by.as_str() } else { "" },
                 })
             })
             .collect()
@@ -693,9 +720,10 @@ impl Land {
         std::mem::swap(&mut a.life.visitor_name, &mut a.life.player_name);
         let archive = std::mem::take(&mut a.life.archive);
         let peers = std::mem::take(&mut a.chat_peers);
-        self.converse(i, text);
-        self.advise_seek(i, text);
-        self.advise_dismantle(i, text);
+        if !self.converse(i, text) {
+            self.advise_seek(i, text);
+            self.advise_dismantle(i, text);
+        }
         let a = &mut self.people[i];
         a.life.archive = archive;
         a.chat_peers = peers;
@@ -703,10 +731,15 @@ impl Land {
         std::mem::swap(&mut a.chat, &mut a.life.player_chat);
         a.life.player_chat.truncate(24);
     }
-    pub fn converse(&mut self, i: usize, text: &str) {
+    /// Devolve true se a fala era sobre tramas: aí o conselho já foi pesado e respondido.
+    pub fn converse(&mut self, i: usize, text: &str) -> bool {
+        if schemes::guide::hint(self, i, text) {
+            return true;
+        }
         let company = self.company(i);
         self.people[i].company = company;
         self.people[i].talk(text, self.tick);
+        false
     }
     #[allow(clippy::too_many_arguments)]
     pub fn apply_council(
@@ -965,18 +998,7 @@ impl Person {
                 self.pos = q;
                 self.action = "Voltando ao abrigo".into()
             } else {
-                self.start(
-                    "Descansando",
-                    if self.stage() >= 1 {
-                        8
-                    } else if self.floor {
-                        9
-                    } else if self.home.is_some() {
-                        12
-                    } else {
-                        24
-                    },
-                )
+                self.start("Descansando", self.rest_time())
             }
         } else if self.life.dialogue.is_some() && self.hunger < 50 {
             self.action = "Conversando pessoalmente".into();
@@ -1080,6 +1102,8 @@ impl Person {
                 .any(|(&q, &v)| v == 4 && m.get(q) == Some(&4) && distance(p, q) <= 12)
         {
             self.seek(t, m, 4, "Buscando pedras", "Coletando", 8)
+        } else if self.lodge.job.is_some() && self.housing_work(m) {
+            // Casa nova: levar o material ao lote e erguer.
         } else if self.business.idea.is_some() {
             if t >= self.until {
                 cognition::decide(self, t);
@@ -1854,6 +1878,19 @@ mod checks {
             "{}",
             w.people[0].chat[0]
         );
+    }
+    #[test]
+    fn the_dead_leave_room_for_others() {
+        let mut w = Land::new(518, false);
+        for i in 0..crate::MAX_PEOPLE {
+            w.add(&format!("P{i}"), 0, 0);
+        }
+        assert!(w.full());
+        w.people[3].hp = 0;
+        assert!(!w.full());
+        w.tick = 599;
+        w.step();
+        assert!(w.people[3].visits.is_empty() && w.people[3].hp <= 0);
     }
     #[test]
     fn company_lists_the_other_inhabitant() {

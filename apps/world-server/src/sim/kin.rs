@@ -1,6 +1,5 @@
 use super::*;
 
-const VALE_CAP: usize = crate::MAX_PEOPLE;
 const ROMANCE_NEED: u16 = 6;
 const PREGNANCY: usize = 160;
 const STAGE_AT: [usize; 4] = [40, 110, 230, 400];
@@ -99,7 +98,7 @@ impl Land {
             if !ready {
                 continue;
             }
-            if self.people.len() >= VALE_CAP {
+            if self.full() {
                 continue;
             }
             let tick = self.tick;
@@ -126,7 +125,7 @@ impl Land {
             .map(|(i, _)| i)
             .collect();
         for i in due {
-            if self.people.len() >= VALE_CAP {
+            if self.full() {
                 self.people[i].due = Some(self.tick + 40);
                 continue;
             }
@@ -397,7 +396,7 @@ fn taste_near(pos: usize, tiles: &[u8], sex: u8) -> String {
         2 | 8 => "fruta doce".into(),
         3 => "a sombra das árvores".into(),
         4 => "pedras e o chão duro".into(),
-        6 | 9 => "o abrigo da família".into(),
+        6 | 9 | 26..=29 => "o abrigo da família".into(),
         _ if sex == 1 => "explorar o vale".into(),
         _ => "andar pelo vale".into(),
     }
