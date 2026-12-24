@@ -1,6 +1,6 @@
 extends RefCounted
 # Esqueleto dos sprites: descobre onde ficam olhos, mechas soltas, saia e pernas em cada aparência
-# (inclusive PNG importado) e monta uma folha única: corpo | mechas | rosto de olhos fechados.
+# (inclusive PNG importado) e monta uma folha única: corpo sem braços | mechas | rosto de olhos fechados | braços.
 # Se não reconhecer um traço, aquele detalhe simplesmente não é animado.
 
 class Person:
@@ -11,6 +11,8 @@ class Person:
 	var legs:=22         # linha em que as pernas se separam (abaixo da saia)
 	var skirt:=false
 	var strands:=0       # linhas de cabelo solto abaixo do rosto
+	var arms:=false      # braços recortados do tronco (arms.gd os movimenta)
+	var cloak:=false     # poncho: parados, os braços ficam por baixo
 	var source:Image
 	var ready:=true
 
@@ -42,7 +44,7 @@ static func dark(p:Color)->bool:
 
 static func build(source:Image)->Person:
 	var rig=Person.new()
-	var img=Image.create(60,29,false,Image.FORMAT_RGBA8)
+	var img=Image.create(70,29,false,Image.FORMAT_RGBA8)
 	var src=source.duplicate()
 	if src.is_compressed():src.decompress()
 	src.convert(Image.FORMAT_RGBA8)
@@ -52,6 +54,7 @@ static func build(source:Image)->Person:
 	rig.skin=face(src,rig.skin)
 	eyes(rig,src,img)
 	strands(rig,src,img)
+	limbs(rig,img)
 	skirt(rig,src)
 	rig.tex=ImageTexture.create_from_image(img)
 	return rig
@@ -123,6 +126,73 @@ static func strands(rig,src,img):
 	for at in moved:
 		img.set_pixel(20+at.x,at.y,src.get_pixel(at.x,at.y))
 		img.set_pixel(at.x,at.y,Color(0,0,0,0))
+
+# Tira do tronco os dois braços (manga, antebraço e mão), fecha o contorno do corpo e guarda cada um esticado:
+# coluna 0 = contorno de fora, 1 e 2 = braço, 3 = contorno de dentro; seis linhas do ombro à ponta dos dedos.
+static func limbs(rig,img):
+	var at=func(k,x,y):return img.get_pixel(x if k==1 else 19-x,y)
+	var put=func(k,x,y,p):img.set_pixel(x if k==1 else 19-x,y,p)
+	var solid=func(p):return p.a>0.5 and not dark(p)
+	var skin=func(p):return p.a>0.5 and not dark(p) and absf(angle_difference(p.h*TAU,rig.skin.h*TAU))<0.35 and p.v<rig.skin.v*1.12 and p.s>rig.skin.s*0.6
+	var none=Color(0,0,0,0)
+	var ink=Color("2a1b24")
+	var found=[false,false]
+	for k in 2:
+		found[k]=true
+		for y in [19,20]:found[k]=found[k] and at.call(k,3,y).a<=0.5 and dark(at.call(k,4,y)) and solid.call(at.call(k,5,y))
+		if found[k]:ink=at.call(k,4,20)
+	if not found[0] and not found[1]:
+		for y in [18,19]:
+			for k in 2:
+				if not dark(at.call(k,3,y)) or not solid.call(at.call(k,4,y)):return
+		rig.cloak=true
+		var cloth=[at.call(1,5,18),at.call(1,5,19)]
+		for k in 2:
+			for y in [21,22]:
+				if dark(at.call(k,4,y)) and skin.call(at.call(k,5,y)) and dark(at.call(k,6,y)):
+					put.call(k,4,y,none)
+					put.call(k,5,y,none)
+			var shade=rig.skin.darkened(0.2)
+			sleeve(img,k,[[cloth[0],cloth[0]],[cloth[0],cloth[0]],[cloth[1],cloth[1]],[shade,rig.skin],[shade,rig.skin]],at.call(1,3,19))
+		rig.arms=true
+		return
+	var rows=[[],[]]
+	for k in 2:
+		if not found[k]:continue
+		for y in range(17,22):
+			var edge=5 if y<19 else 4
+			var a=at.call(k,edge+1,y)
+			var b=at.call(k,edge+2,y)
+			var free=at.call(k,3,y).a<=0.5
+			if y==21:
+				# Bolsa por cima da mão: fica no tronco. Mão que acabou na linha de cima: só a ponta do contorno.
+				if not dark(at.call(k,4,y)) or not solid.call(a) or (not skin.call(a) and not skin.call(b)) or not free:break
+			if not solid.call(a):a=rows[k][-1][0] if not rows[k].is_empty() else rig.skin
+			if not solid.call(b) or (y<19 and skin.call(a) and not skin.call(b)):b=a
+			rows[k].append([a,b])
+			if y<19:
+				if at.call(k,4,y).a<=0.5:put.call(k,5,y,none)
+				put.call(k,6,y,ink)
+			else:
+				for x in [4,5,6]:put.call(k,x,y,none)
+				put.call(k,7,y,ink)
+		var under=17+rows[k].size()
+		if at.call(k,4,under).a<=0.5 and dark(at.call(k,5,under)) and dark(at.call(k,6,under)):put.call(k,5,under,none)
+	for k in 2:
+		var r=rows[k] if rows[k].size()>=rows[1-k].size() else rows[1-k]
+		if r.size()==4:r=[r[0],r[1],r[2],r[2],r[3]]
+		sleeve(img,k,r,ink)
+	rig.arms=true
+
+static func sleeve(img,k:int,rows:Array,ink:Color):
+	var x=60 if k==1 else 65
+	for y in 5:
+		img.set_pixel(x,y,ink)
+		img.set_pixel(x+1,y,rows[y][0])
+		img.set_pixel(x+2,y,rows[y][1])
+		if y>1:img.set_pixel(x+3,y,ink) # junto ao ombro o braço se funde ao corpo
+	img.set_pixel(x+1,5,ink)
+	img.set_pixel(x+2,5,ink)
 
 static func near(a:Color,b:Color)->bool:
 	return absf(a.r-b.r)+absf(a.g-b.g)+absf(a.b-b.b)<0.12

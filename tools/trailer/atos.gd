@@ -24,7 +24,7 @@ func montes(cor0,cor1,cor2,b=0.0):
 
 # ===== 1. fogueira: a câmera desce das estrelas pela fumaça até o acampamento =====
 func move_fogueira():
-	var u=io(t/(D*0.62))
+	var u=io(t/1.0) # a câmera assenta antes da legenda
 	cam=Vector2(p(0,2),lerpf(p(-52,-60),0,u))
 	zm=p(1.12,0.88)
 	tint=NOITE.lerp(AURORA,io(t/D))
@@ -130,7 +130,7 @@ func draw_estaca(i):
 			poeira(mx+18.6,gy,hit,6,Color(0.86,0.74,0.55),0.45,0.5)
 			# o marido chega com a tora que acabou de cortar
 			var a=anda(p(108,74),p(58,36),-0.5,D*0.94)
-			gente("h2",a[0],gy+p(3,8),{"face":-1,"rumo":-1,"go":a[1],"mao":Vector2(5,-28),"mao2":Vector2(-5,-28),"item":"tora","livre":true})
+			gente("h2",a[0],gy+p(3,8),{"face":-1,"rumo":-1,"go":a[1],"mao":Vector2(7,-9),"mao2":Vector2(-7,-9),"item":"tora","item_em":Vector2(0,-10),"livre":true})
 		3:light(p(-60,-50),-30,70,Color(1,0.85,0.5,0.18))
 
 # ===== 4. o lote: a mesma casa no mesmo lugar; a fumaça da fogueira vira a da chaminé =====
@@ -267,7 +267,7 @@ func draw_mercado(i):
 func cofre_x():return p(42.0,38.0)
 func move_cofre():
 	gy=p(34.0,56.0)
-	var q=io(ate(t,p(0.35,0.2),p(1.25,0.85)))
+	var q=io(ate(t,p(0.2,0.15),p(0.75,0.65)))
 	zm=lerpf(2.8,p(1.16,0.92),q)
 	cam=Vector2(cofre_x(),gy-30).lerp(Vector2(p(0,2),0),q)
 	tint=Color(0.80,0.62,0.56)
@@ -513,7 +513,7 @@ func draw_lampiao(i):
 				silhueta("m6",lerpf(p(-120,-92),p(-46,-42),chega),muro,lerpf(1.5,1.75,chega),0.62*f,1)
 			var vira=t>D*0.60
 			var susto=io(ate(t/D,0.60,0.66))
-			gente("h2",x,gy,{"face":-1 if vira else 1,"go":a[1],"mao":Vector2(9,-14-2*susto) if not vira else Vector2(-9,-14-2*susto),"ombro":-4.5 if vira else 4.5,"item":"lanterna","nod":-0.4*susto,"estica":0.03*susto,"cor":tint.lerp(Color(1.05,0.82,0.6),0.72*f)})
+			gente("h2",x,gy,{"face":-1 if vira else 1,"go":a[1],"mao":Vector2(9,-14-2*susto) if not vira else Vector2(-9,-14-2*susto),"tras":vira,"item":"lanterna","nod":-0.4*susto,"estica":0.03*susto,"cor":tint.lerp(Color(1.05,0.82,0.6),0.72*f)})
 		3:
 			light(lx,gy-10,11,Color(1,0.85,0.5,0.7*f))
 		4:

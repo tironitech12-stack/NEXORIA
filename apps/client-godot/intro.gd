@@ -467,7 +467,7 @@ func _draw():
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	if mark>0:
 		var font=ThemeDB.fallback_font
-		var credit="Um jogo criado pela Tironi Tech"
+		var credit="Pork Belly Studios · estúdio de games da TironiTech"
 		var spot=Vector2(0,720+position.y-46 if tall else 702)
 		var letter=int(12*Touch.unit(self)) if tall else 17
 		draw_string_outline(font,spot,credit,HORIZONTAL_ALIGNMENT_CENTER,1280,letter,5,Color(.16,.09,.11,.9*mark))

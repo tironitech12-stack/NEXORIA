@@ -266,13 +266,16 @@ static func mesh_of(layers)->ArrayMesh:
 # Cor da pele de quem está sendo desenhado (motion.gd ajusta antes de chamar).
 static var flesh=Color("efa96c")
 
-static func arm(c:Node2D,b:Vector2,h:Vector2):
-	var elbow=(b+h)*0.5+Vector2(-1,3)
-	c.draw_line(b,elbow,flesh.darkened(0.5),4)
-	c.draw_line(elbow,h,flesh,3)
-	dot(c,h,2,flesh.lightened(0.2))
+# Os braços são os do próprio boneco (arms.gd): aqui cada trabalho só diz onde quer as mãos (want) e
+# desenha a ferramenta onde elas estão de fato (held), em relação a base.
+static func grab(base:Vector2,held:Array,want:Array,k:int,at:Vector2)->Vector2:
+	want.resize(maxi(want.size(),k+1))
+	want[k]=at-base
+	for n in want.size():
+		if want[n]==null:want[n]=Vector2(3,-8) if n==0 else Vector2(-3,-8)
+	return base+held[k] if k<held.size() else at
 
-static func perform(c,a,base:Vector2,act:String,lift:float,t:float):
+static func perform(c,a,base:Vector2,act:String,lift:float,t:float,held:=[],want:=[]):
 	var u=cycle(t)
 	var age=(u-0.56)/0.44
 	var kind=int(c.data.tiles[int(a.pos)]) if act=="Coletando" else -1
@@ -291,7 +294,8 @@ static func perform(c,a,base:Vector2,act:String,lift:float,t:float):
 		var angle=lerpf(-2.35,-0.23 if axe else 0.34,lift)
 		var d=Vector2.from_angle(angle)
 		var n=d.orthogonal()*-1
-		var grip=base+Vector2(5+3*lift,-17+4*lift)
+		var grip=grab(base,held,want,0,base+Vector2(5+3*lift,-17+4*lift))
+		grab(base,held,want,1,base+Vector2(5+3*lift,-17+4*lift)-d*3)
 		var length=15 if axe or pick else 11
 		var head=grip+d*length
 		var contact=head+n*(6 if axe or pick else 4)
@@ -306,8 +310,6 @@ static func perform(c,a,base:Vector2,act:String,lift:float,t:float):
 			for j in 3:
 				c.draw_arc(grip,length+2-j*2,angle-1.25*lift,angle,8,Color(1,0.94,0.72,0.55-j*0.15),1.5)
 		handle(c,grip-d*5,head+d*2)
-		arm(c,shoulder,grip)
-		arm(c,shoulder-Vector2(6,0),grip+d*4)
 		c.draw_mesh(head_mesh("axe" if axe else "pick" if pick else "hammer"),null,Transform2D(d,n,head))
 		var impact=base+Vector2(24,-10) if axe else base+Vector2(20,-3)
 		burst(c,impact,age,Color("ce8945") if axe or wood else Color("8ca4af") if pick else Color("ff961e"),hot)
@@ -315,7 +317,8 @@ static func perform(c,a,base:Vector2,act:String,lift:float,t:float):
 	elif act in ["Desdobrando tora","Talhando cabos"] or act.begins_with("Preparando") or act.begins_with("Fabricando") or kind in [5,7,8]:
 		var knife=act=="Talhando cabos" or act.begins_with("Preparando") or kind>0
 		var slide=0.5-0.5*cos(TAU*u)
-		var h=base+Vector2(4+slide*10,-12+slide*4)
+		var h=grab(base,held,want,0,base+Vector2(5+slide*6,-11+slide*3))
+		grab(base,held,want,1,base+Vector2(6,-7))
 		var color=Color("87be49") if kind>0 else Color("c56847") if act.begins_with("Preparando") else Color("d69750")
 		c.draw_line(base+Vector2(7,-3),base+Vector2(27,-3),color.darkened(0.4),6)
 		c.draw_line(base+Vector2(7,-5),base+Vector2(27,-5),color,2)
@@ -326,7 +329,6 @@ static func perform(c,a,base:Vector2,act:String,lift:float,t:float):
 				var q=h.lerp(end,j/6.0)
 				c.draw_line(q,q+Vector2(1,3),Color("f3ffff"),1)
 		handle(c,h-Vector2(3,1),h+Vector2(2,1))
-		arm(c,shoulder,h)
 		burst(c,base+Vector2(19,-5),age,color)
 	elif act.begins_with("Caçando"):
 		var target=base+Vector2(34,-10)
@@ -340,14 +342,18 @@ static func perform(c,a,base:Vector2,act:String,lift:float,t:float):
 		var bow=act.contains("arco")
 		var tip=shoulder+dir*(17+lift*16)
 		if bow:
-			var center=shoulder+dir*6
+			var fist=grab(base,held,want,0,shoulder+dir*6)
+			var center=fist-dir*7
 			c.draw_arc(center,10,dir.angle()-1.25,dir.angle()+1.25,12,GOLD,2)
 			var string=center-dir*(8*smoothstep(0,0.48,u) if u<0.5 else 0.0)
 			for signum in [-1,1]:c.draw_line(center+dir*3+side*9*signum,string,Color.WHITE,1)
-			arm(c,shoulder,center+dir*10)
+			grab(base,held,want,1,string)
 			tip=(string+dir*16).lerp(target,smoothstep(0.5,0.87,u))
 			if u>0.87:return
-		else:arm(c,shoulder,tip-dir*16)
+		else:
+			var fist=grab(base,held,want,0,shoulder+dir*(2+lift*5))
+			grab(base,held,want,1,fist-dir*5)
+			tip=fist+dir*(14+lift*12)
 		c.draw_line(tip-dir*(16 if bow else 30),tip,Color("ca904a"),2 if bow else 3)
 		c.draw_colored_polygon(PackedVector2Array([tip+dir*3,tip-dir*4+side*2,tip-dir*4-side*2]),Color("e8f6ff"))
 	elif act=="Descansando":
@@ -355,38 +361,37 @@ static func perform(c,a,base:Vector2,act:String,lift:float,t:float):
 			var f=fposmod(t*0.65+j*0.5,1)
 			c.draw_string(ThemeDB.fallback_font,base+Vector2(6+f*9,-21-f*14),"z",0,-1,9+int(f*4),Color(0.8,0.96,1,1-f))
 	elif act.begins_with("Bebendo") or act=="Lavando-se":
-		arm(c,shoulder,hand)
+		hand=grab(base,held,want,0,hand)
 		dot(c,hand,2,Color("b8f4ff"))
 		c.draw_arc(base+Vector2(8,0),3+u*7,0,PI,12,Color(0.6,0.96,1,1-u),1)
 		burst(c,base+Vector2(8,0),age,Color("60cfea"),true)
 	elif act.begins_with("Acendendo") or act.begins_with("Alimentando"):
-		arm(c,shoulder,hand)
+		hand=grab(base,held,want,0,hand)
 		handle(c,hand,hand+Vector2(9,5))
 		flame(c,hand+Vector2(9,5),lift*0.4)
 	elif act=="Plantando sementes":
 		if a.get("hoe",false):
 			# Enxada da vila: bate na terra e puxa em direção aos pés.
 			var pull=smoothstep(0,0.5,age)*(1-smoothstep(0.5,1,age))*7
-			var grip=base+Vector2(6+2*lift-pull*0.5,-16+5*lift)
 			var d=Vector2.from_angle(lerpf(-1.9,0.42,lift))
+			var aim=base+Vector2(6+2*lift-pull*0.5,-16+5*lift)
+			var grip=grab(base,held,want,0,aim)
+			grab(base,held,want,1,aim-d*4)
 			var head=grip+d*17-Vector2(pull*0.5,0)
 			handle(c,grip-d*7,head)
-			arm(c,shoulder,grip)
-			arm(c,shoulder-Vector2(6,0),grip-d*5)
 			c.draw_mesh(head_mesh("blade"),null,Transform2D(0,head))
 			burst(c,base+Vector2(18,-1),age*1.3,Color("956033"))
 		else:
 			hand.y+=lift*11
-			arm(c,shoulder,hand)
+			grab(base,held,want,0,hand)
 			burst(c,base+Vector2(10,-1),age,Color("956033"))
 		for j in 3:dot(c,base+Vector2(6+j*4,-2),1.3,GOLD)
 	elif act=="Pescando":
 		# Linha e boia: a vara cede de leve com o puxão da água.
 		var dip=sin(t*2.3)*1.2+maxf(0,sin(t*0.9))*1.5
-		var grip=base+Vector2(8,-12)
+		var grip=grab(base,held,want,0,base+Vector2(8,-12+dip*0.3))
+		grab(base,held,want,1,grip-Vector2(3,-2))
 		var tip=grip+Vector2(15,-12+dip)
-		arm(c,shoulder,grip)
-		arm(c,shoulder-Vector2(6,0),grip-Vector2(3,-2))
 		c.draw_polyline(PackedVector2Array([grip-Vector2(4,-3),grip+Vector2(7,-7+dip*0.2),tip]),Color("8a5a2c"),2)
 		var float_at=base+Vector2(27,-1+sin(t*2.3)*0.8)
 		c.draw_polyline(PackedVector2Array([tip,(tip+float_at)*0.5+Vector2(-1.5,2),float_at]),Color(1,1,1,0.65),0.7)
@@ -394,16 +399,16 @@ static func perform(c,a,base:Vector2,act:String,lift:float,t:float):
 		c.draw_arc(float_at+Vector2(0,1),2+3*fposmod(t*0.6,1),0,PI,8,Color(0.75,0.95,1,0.6*(1-fposmod(t*0.6,1))),0.8)
 	elif act.begins_with("Costurando") or act.begins_with("Fazendo") or act=="Testando amarras":
 		c.draw_rect(Rect2(base+Vector2(5,-8),Vector2(12,7)),Color("a85a32"))
-		arm(c,shoulder,hand)
+		hand=grab(base,held,want,0,hand)
+		grab(base,held,want,1,base+Vector2(6,-8))
 		c.draw_line(hand,hand+Vector2(4,6),Color.WHITE,1)
 		c.draw_line(hand,base+Vector2(16,-5),GOLD,1)
 	elif act.contains("loja") or act.contains("preço") or act.contains("Negociando"):
-		arm(c,shoulder,hand)
+		hand=grab(base,held,want,0,hand)
 		c.draw_rect(Rect2(hand-Vector2(4,3),Vector2(9,7)),Color("ffe5a5"))
 		for j in 2:c.draw_line(hand+Vector2(-2,j*2-1),hand+Vector2(3,j*2-1),INK,1)
 	elif act.begins_with("Comendo") or kind>=0:
-		hand=base+Vector2(10-lift*6,-9-lift*6)
-		arm(c,shoulder,hand)
+		hand=grab(base,held,want,0,base+Vector2(10-lift*6,-9-lift*6))
 		dot(c,hand,3,Color("d94330"))
 		c.draw_line(hand+Vector2(0,-2),hand+Vector2(3,-5),Color("a9d456"),2)
 

@@ -1,6 +1,6 @@
 # Trailer 2 de NEXORIA: roteiro
 
-Horizontal 1920x1080, 86,0 s. Vertical 1080x1920, 60,0 s, reenquadrado plano a plano (posição, câmera e legenda próprias).
+Horizontal 1920x1080, 39,3 s. Vertical 1080x1920, 32,1 s (corte curto; as cenas fora dele continuam no código, com compasso None no roteiro.py), reenquadrado plano a plano (posição, câmera e legenda próprias).
 Os tempos vivem em `roteiro.py`: todo corte cai num compasso ou em meio compasso. Os protagonistas são moradores comuns do jogo:
 Flora (flor no cabelo), o marido (ruivo de barba), a amiga que trai, o bando e os vizinhos. Não há figura mística.
 
