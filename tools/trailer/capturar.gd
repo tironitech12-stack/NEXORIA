@@ -1,6 +1,7 @@
 extends SceneTree
 # Grava, sem janela, tudo o que o servidor manda para um cliente: uma linha "ms<TAB>pacote" por resposta.
-# Uso: godot --headless --path apps/client-godot --script <este arquivo> -- ws://127.0.0.1:17420 saida.log segundos demo|jogador
+# Uso: godot --headless --path apps/client-godot --script <este arquivo> -- ws://127.0.0.1:17420 saida.log segundos demo|roteiro.json
+# Roteiro: {"criar":{campos da criação},"falas":[[segundo,{pedido ao servidor}],…]}. Em "who", um nome vira número.
 const Delta=preload("res://delta.gd")
 const KEY="7a11e5c0de7a11e5c0de7a11e5c0de7a11e5c0de7a11e5c0de7a11e5c0de0001"
 var ws:=WebSocketPeer.new()
@@ -13,12 +14,8 @@ var player=false
 var hello=false
 var waiting=false
 var next=0
-var stage=0
-var stage_at=0
-var friend=-1
-var hunter=false
-# Ordens de trabalho do caçador: [segundo, tarefa]. São as mesmas do menu "Ações" do jogo.
-const ORDERS=[[2,"caçar"],[95,"madeira"],[150,"lenha"]]
+var roteiro={}
+var told={}
 
 func _initialize():
 	var a=OS.get_cmdline_user_args()
@@ -27,11 +24,19 @@ func _initialize():
 	out=FileAccess.open(a[1],FileAccess.WRITE)
 	seconds=float(a[2])
 	player=a[3]!="demo"
-	hunter=a[3]=="cacador"
+	if player:roteiro=JSON.parse_string(FileAccess.get_file_as_string(a[3]))
 	begin=Time.get_ticks_msec()
 
+# O JSON lido volta com 1.0 no lugar de 1, e o servidor recusa.
+func whole(v):
+	if v is float:return int(v)
+	if v is Array:return v.map(whole)
+	if v is Dictionary:
+		for k in v:v[k]=whole(v[k])
+	return v
+
 func send(msg):
-	ws.send_text(JSON.stringify(msg))
+	ws.send_text(JSON.stringify(whole(msg)))
 	waiting=true
 
 func _process(_dt):
@@ -62,61 +67,35 @@ func _process(_dt):
 		return true
 	return false
 
-# Roteiro do jogador: nasce, chega perto de alguém, chama e conversa.
+# Nasce, depois faz cada pedido no segundo marcado. Anota na saída o que o vale respondeu.
 func act(now):
-	var wait=now-stage_at
-	if hunter:
-		if stage<ORDERS.size() and now-begin>ORDERS[stage][0]*1000:
-			send({"op":"Work","action":ORDERS[stage][1],"project":""})
-			stage+=1
-			return true
-		return false
-	match stage:
-		0:
-			if state.me!=null and state.me.hp>0:stage=1
-			else:
-				go(1,now)
-				send({"op":"Create","name":"Viajante","profile":0,"look":0,"traits":[0,0,0,2,1,2],"identity":{"points":[2,2,2,3,3,2,3,3,3,1,3,3],"goal":1,"value":3,"belief":"Compartilhar fortalece o grupo."},"sex":0,"style":{"gender":0,"wear":[2,3],"sprite":""},"model":"","prompt":""})
-				return true
-		1:
-			if state.me!=null and wait>3000:
-				friend=nearest()
-				if friend<0:return false
-				go(2,now)
-				print("Chamando ",state.people[friend][3])
-				send({"op":"Hail","who":friend})
-				return true
-		2:
-			if str(state.me.get("hail",""))!="" and wait>1200:
-				go(3,now)
-				send({"op":"Talk","text":"Onde tem água?"})
-				return true
-			elif wait>25000:go(1,now)
-		3:
-			if wait>9000:
-				go(4,now)
-				send({"op":"Talk","text":"Siga-me"})
-				return true
-		4:
-			if wait>9000:
-				go(5,now)
-				send({"op":"Talk","text":"Obrigado"})
-				return true
-	return false
-
-func go(n,now):
-	stage=n
-	stage_at=now
-
-func nearest():
-	var best=-1
-	var low=1e9
-	var me=int(state.me.pos)
-	for i in state.people.size():
-		var p=state.people[i]
-		if i==int(state.id) or not p[2] or p[6]:continue
-		var d=absi(int(p[0])%64-me%64)+absi(int(p[0])/64-me/64)
-		if d<low:
-			low=d
-			best=i
-	return best
+	var t=(now-begin)/1000.0
+	for e in state.get("plots",{}).get("events",[]):
+		var line=str(e.text)
+		if not told.has(line):
+			told[line]=true
+			print("%.1f s · %s · %s"%[t,e.act,line])
+	if state.me==null:
+		var ask={"op":"Create","name":"Flora","profile":0,"look":0,"traits":[0,0,0,2,1,2],"identity":{"points":[2,2,2,3,3,2,3,3,3,1,3,3],"goal":1,"value":3,"belief":"Compartilhar fortalece o grupo."},"sex":0,"style":{"gender":0,"wear":[2,2],"sprite":""},"model":"","prompt":""}
+		ask.merge(roteiro.get("criar",{}),true)
+		if roteiro.has("modelo"):
+			# O mesmo que escolher um modelo pronto no editor de desenho do jogo.
+			var px=load("res://pixels.gd")
+			ask.style.sprite=px.encode(px.from_image(load("res://art/models/"+roteiro.modelo+".png").get_image()))
+		send(ask)
+		return true
+	if str(state.get("error",""))!="" and not told.has(state.error):
+		told[state.error]=true
+		print("%.1f s · erro: %s"%[t,state.error])
+	if roteiro.has("modelo") and not told.has("desenho"):
+		told.desenho=true
+		send({"op":"Sprites","ids":[int(state.id)]})
+		return true
+	if roteiro.falas.is_empty() or t<roteiro.falas[0][0]:return false
+	var ask=roteiro.falas.pop_front()[1]
+	if ask.get("who") is String:
+		for i in state.people.size():
+			if state.people[i][3]==ask.who:ask.who=i
+	print("%.1f s · pedido %s"%[t,JSON.stringify(ask)])
+	send(ask)
+	return true
