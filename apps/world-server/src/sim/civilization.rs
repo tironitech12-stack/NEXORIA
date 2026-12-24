@@ -201,10 +201,6 @@ impl Village {
         self.history
             .push_back(format!("Dia {} · {msg}", t / 1440 + 1));
     }
-    #[cfg(test)]
-    pub(super) fn status_line(&self) -> &str {
-        &self.status
-    }
     pub(super) fn collect(&mut self, coins: u32) {
         self.tax += coins;
     }

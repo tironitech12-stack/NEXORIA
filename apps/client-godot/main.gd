@@ -490,6 +490,7 @@ func _draw():
 	var end_row=clampi(ceili(near.end.y/24),0,640)
 	var next=0
 	var site=Homes.site_foot(self)
+	var folk=Homes.folk(self)
 	for row in range(start_row,end_row):
 		while next<movers.size() and movers[next][0]<row*24+12:
 			draw_mover(movers[next],behind)
@@ -502,7 +503,7 @@ func _draw():
 			for o in part.objects[row%Land.SIZE]:
 				if o[0]==site:continue
 				if Homes.is_big(o[4]):
-					draw_texture_rect(o[1],o[2],false,Color(1,1,1,0.4) if Homes.covers(o[2],o[0],positions.values()) else Color.WHITE)
+					draw_texture_rect(o[1],o[2],false,Color(1,1,1,0.55) if Homes.covers(o[2],o[0],folk) else Color.WHITE)
 					continue
 				if o[3] and not hidden.is_empty():
 					if o[4].begins_with("tree") and chopping_tree(o[0]):

@@ -11,6 +11,8 @@ pub const TOWER: u8 = 29;
 /// Marcos do vale entram na reserva de terreno com códigos a partir deste.
 pub const MARK: u8 = 200;
 const REACH: usize = 14;
+/// Árvores, moitas e pedras que o dono aceita tirar do lote quando não há um já limpo.
+const CLEARING: usize = 8;
 const PATIENCE: usize = 4 * 1440;
 
 pub struct Tier {
@@ -377,17 +379,33 @@ impl Land {
     }
     /// A casa `kind` cabe em `pos`? `old` é a casa atual, que sai dali.
     pub fn lot_free(&self, pos: usize, kind: u8, old: usize, taken: &[(usize, u8)]) -> bool {
+        self.lot_clears(pos, kind, old, taken, 0)
+    }
+    fn lot_clears(
+        &self,
+        pos: usize,
+        kind: u8,
+        old: usize,
+        taken: &[(usize, u8)],
+        most: usize,
+    ) -> bool {
         let Some((body, front)) = lot(pos, kind) else {
             return false;
         };
-        body.iter()
-            .all(|&q| self.tiles[q] == 0 || (q == old && is_home(self.tiles[q])))
-            && front
-                .iter()
-                .all(|&q| !matches!(self.tiles[q], 3 | 4) && navigation::passable(self.tiles[q]))
-            && taken
-                .iter()
-                .all(|&(q, k)| q == old || !sprites_overlap(pos, kind, q, k))
+        let mut wild = 0;
+        let mut count = |tile: u8, yes: bool| {
+            wild += usize::from(yes && matches!(tile, 2..=5));
+            yes && wild <= most
+        };
+        body.iter().all(|&q| {
+            let k = self.tiles[q];
+            matches!(k, 2..=5) && count(k, true) || k == 0 || (q == old && is_home(k))
+        }) && front.iter().all(|&q| {
+            let k = self.tiles[q];
+            matches!(k, 3 | 4) && count(k, true) || (!matches!(k, 3 | 4) && navigation::passable(k))
+        }) && taken
+            .iter()
+            .all(|&(q, k)| q == old || !sprites_overlap(pos, kind, q, k))
     }
     fn neighbors_of_lot(&self, who: usize) -> Vec<(usize, u8)> {
         let mut taken = self.holds();
@@ -431,10 +449,44 @@ impl Land {
             .collect();
         spots.sort_by_key(|&q| (distance(q, home), q));
         let mut steps = None;
-        spots.into_iter().find(|&q| {
-            self.lot_free(q, kind, home, &taken)
-                && steps.get_or_insert_with(|| walk_steps(home, &self.tiles))[q] != u16::MAX
+        let mut search = |most: usize| {
+            spots.iter().copied().find(|&q| {
+                self.lot_clears(q, kind, home, &taken, most)
+                    && steps.get_or_insert_with(|| walk_steps(home, &self.tiles))[q] != u16::MAX
+            })
+        };
+        search(0).or_else(|| {
+            if self.lot_clears(home, kind, home, &taken, CLEARING) {
+                return Some(home);
+            }
+            search(CLEARING)
         })
+    }
+    /// Tira o mato do lote e entrega tudo à oficina do vale.
+    fn clear_lot(&mut self, pos: usize, kind: u8) -> usize {
+        let Some((body, front)) = lot(pos, kind) else {
+            return 0;
+        };
+        let mut cut = 0;
+        for (q, ahead) in body
+            .into_iter()
+            .map(|q| (q, false))
+            .chain(front.into_iter().map(|q| (q, true)))
+        {
+            let gains: &[(&str, u32)] = match self.tiles[q] {
+                2 if !ahead => &[("Fruta", 1)],
+                3 => &[("Tora", 2), ("Lenha", 1)],
+                4 => &[("Pedra", 4)],
+                5 if !ahead => &[("Fibra", 1)],
+                _ => continue,
+            };
+            self.tiles[q] = 0;
+            cut += 1;
+            for &(k, n) in gains {
+                self.village.put(k, n);
+            }
+        }
+        cut
     }
     /// Troca a casa no mapa e leva junto todos os que moravam nela.
     pub(super) fn raise_home(&mut self, who: usize, pos: usize, kind: u8) {
@@ -564,7 +616,8 @@ impl Land {
         }
         let home = self.people[o.who].home.unwrap();
         let taken = self.neighbors_of_lot(o.who);
-        let free = self.lot_free(o.pos, o.kind, home, &taken);
+        let most = if o.paid { 0 } else { CLEARING };
+        let free = self.lot_clears(o.pos, o.kind, home, &taken, most);
         if !o.paid {
             if !free {
                 match self.find_lot(o.who, o.kind) {
@@ -584,6 +637,7 @@ impl Land {
                     self.village.take(k, n);
                 }
                 o.paid = true;
+                let cut = self.clear_lot(o.pos, o.kind);
                 let a = &mut self.people[o.who];
                 a.lodge.done = false;
                 a.lodge.job = Some(Site {
@@ -591,6 +645,12 @@ impl Land {
                     kind: o.kind,
                 });
                 a.note(t, &format!("Recebi os materiais · {}.", spec.title));
+                if cut > 0 {
+                    a.note(
+                        t,
+                        "Limpei o lote e entreguei a madeira e as pedras à oficina.",
+                    );
+                }
             }
             self.village.order = Some(o);
             return;
@@ -913,9 +973,6 @@ mod tests {
             care(&mut w);
             w.step();
             let now = w.people[0].lodge.level;
-            if w.tick.is_multiple_of(1000) {
-                eprintln!("{} {} {:?} {:?}", w.tick, w.village.status_line(), w.village.order, w.people[0].action);
-            }
             if seen.last() != Some(&now) && now > 0 {
                 seen.push(now);
                 eprintln!("nível {now} no tique {}", w.tick);
@@ -1089,7 +1146,7 @@ mod tests {
                 "{} preso",
                 a.name
             );
-            let steps = walk_steps(a.home.unwrap(), &w.tiles);
+            let steps = walk_steps(a.home.unwrap_or(a.pos), &w.tiles);
             assert!(
                 (0..AREA).any(|q| w.tiles[q] == 1 && adjacent(q).any(|r| steps[r] != u16::MAX))
             );

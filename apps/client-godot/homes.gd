@@ -22,6 +22,14 @@ static func is_big(n: String) -> bool:
 static func figure(k: int) -> String:
 	return "house" if k == 9 else ART.get(k, "")
 
+# Só gente: bicho atrás da casa não deixa ela transparente.
+static func folk(game) -> Array:
+	var out := []
+	for i in game.data.people.size():
+		if game.data.people[i][2] and game.positions.has(i):
+			out.append(game.positions[i])
+	return out
+
 # Gente atrás da casa: a figura inteira conta, não só a altura de uma árvore.
 static func covers(rect: Rect2, foot: Vector2, people: Array) -> bool:
 	for at in people:
@@ -88,7 +96,7 @@ static func draw_lights(game, offset: Vector2, z: float, near: Rect2):
 	if dark <= 0.02:
 		return
 	var site = game.data.get("civilization", {}).get("house")
-	var people: Array = game.positions.values()
+	var people := folk(game)
 	game.draw_set_transform(offset, 0, Vector2(z, z))
 	for b in game.world_buildings():
 		var k := int(b.kind)
@@ -98,7 +106,7 @@ static func draw_lights(game, offset: Vector2, z: float, near: Rect2):
 		if str(b.get("owner", "")) == "" and b.get("residents", []).is_empty():
 			continue
 		var area := spot(game, b)
-		var see := 0.4 if k >= 26 and covers(area, game.point(int(b.pos)), people) else 1.0
+		var see := 0.55 if k >= 26 and covers(area, game.point(int(b.pos)), people) else 1.0
 		game.draw_texture_rect(game.art[figure(k) + "_luz"], area, false, Color(1, 1, 1, 0.92 * dark * see))
 	game.draw_set_transform(Vector2.ZERO)
 
