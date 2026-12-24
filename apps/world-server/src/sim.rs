@@ -677,7 +677,7 @@ impl Land {
                     "fruta": a.bag[0],
                     "gang": a.life.shade.gang,
                     "notoriety": a.life.shade.notoriety,
-                    "slain_by": a.life.shade.slain_by,
+                    "slain_by": if a.life.shade.exposed { a.life.shade.slain_by.as_str() } else { "" },
                 })
             })
             .collect()

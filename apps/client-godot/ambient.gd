@@ -285,8 +285,8 @@ func touch(p: Vector2):
 func became(i: int, old: int, new: int, p: Vector2, before: Dictionary, now: Dictionary):
 	if old == 3 and new != 3:
 		topple(i, p, before, now)
-	elif new == 6 or new >= 9 and new <= 13:
-		built(p, 26.0)
+	elif new == 6 or new >= 9 and new <= 13 or new >= 26 and new <= 29:
+		built(p, 26.0 if new <= 13 else 40.0)
 	elif new == 3 and old == 0:
 		# Muda nova: um punhado de folhas, sem fingir que cresceu na hora.
 		scatter(Bits.LEAF, p, 9, [Color("8fce58"), Color("5fa84a")], 24.0, 22.0)
@@ -762,7 +762,7 @@ func find_fires():
 		if a == null:
 			continue
 		var action := str(a.get("action", ""))
-		if a.get("home") != null and (a.get("fire", false) or action in ["Acendendo fogueira", "Acendendo lareira"]):
+		if a.get("home") != null and int(a.get("lodge", {}).get("level", 0)) < 3 and (a.get("fire", false) or action in ["Acendendo fogueira", "Acendendo lareira"]):
 			var house: bool = a.get("business", {}).get("sites", []).size() >= 1
 			fires.append([game.point(int(a.home)) + Vector2(-24 if house else 20, 8 if house else 4), 1.0])
 		if a.get("furnace") != null and int(a.get("furnace_fuel", 0)) > 0:

@@ -462,6 +462,12 @@ fn reply(
     {
         l.remove("observed");
         l.remove("archive");
+        // Nem a própria vítima recebe um nome que o vale ainda não descobriu.
+        if let Some(shade) = l.get_mut("shade").and_then(|s| s.as_object_mut())
+            && shade.get("exposed") != Some(&json!(true))
+        {
+            shade.remove("slain_by");
+        }
     }
     if let Some(me) = view.get_mut("me").and_then(|a| a.as_object_mut()) {
         me.remove("visits");

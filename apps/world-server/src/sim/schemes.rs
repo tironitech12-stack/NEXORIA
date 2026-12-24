@@ -107,6 +107,8 @@ pub struct Shade {
     pub thefts: u32,
     /// Nome de quem matou esta pessoa, se foi morta.
     pub slain_by: String,
+    /// O vale sabe quem matou. Enquanto não sabe, `slain_by` não vai para a tela de ninguém.
+    pub exposed: bool,
     /// Próximo tick em que volta a considerar uma trama.
     pub next: usize,
     /// Recurso que o bando desta pessoa domina agora. Mantido por `power::upkeep`.
@@ -310,7 +312,10 @@ impl Land {
             return;
         }
         // Fome, sede e sono vêm antes da trama: solta a caminhada e deixa a vida agir.
-        if !self.people[i].guide_ready() {
+        // Exceção: quem vai roubar com fome está justamente indo atrás de comida.
+        let body = &self.people[i];
+        let starving = s.act == "roubar" && body.thirst < 55 && body.energy >= 18;
+        if !body.guide_ready() && !starving {
             let a = &mut self.people[i];
             if a.seek == s.target {
                 a.seek.clear();
@@ -323,9 +328,12 @@ impl Land {
         // `seek_friend` para a 2 casas; exigir menos deixaria a pessoa parada até desistir.
         if distance(self.people[i].pos, self.people[j].pos) > 2 {
             // Reaproveita a caminhada até uma pessoa (`guide_seeks`).
+            let dest = self.people[j].pos;
             let a = &mut self.people[i];
             a.seek = s.target;
             a.seek_cell = None;
+            // `guide_seeks` ignora quem tem fome; sem destino a pessoa ficaria parada.
+            a.target = Some(dest);
             a.focus = "encontrar".into();
             a.until = t + 40;
             return;
@@ -374,6 +382,7 @@ impl Land {
         let gangs: Vec<_> = self.plots.gangs.iter().map(|(name, g)| json!({
             "name": name, "boss": g.boss, "members": g.members, "grip": g.grip,
             "vault": (g.members.iter().any(|m| m == mine) || g.boss == mine).then_some(g.vault),
+            "stash": (g.members.iter().any(|m| m == mine) || g.boss == mine).then_some(&g.stash),
         })).collect();
         json!({"events": events, "gangs": gangs,
             "mine": me.map(|i| self.chances_view(i))})

@@ -216,6 +216,9 @@ impl Village {
             }
         }
         self.stock.insert("Pão".into(), 90);
+        if era > 0 {
+            self.stock.insert("Fornalha".into(), 1);
+        }
         for (item, from) in [("Tijolo", 1), ("Aço", 2), ("Energia", 3), ("Vidro", 3)] {
             if era >= from {
                 self.stock.insert(item.into(), 24);
@@ -468,7 +471,7 @@ impl Land {
         self.village.status = format!("{} · coleta de {k}", a.name);
         true
     }
-    fn ecology(&mut self) {
+    pub(super) fn ecology(&mut self) {
         let t = self.tick;
         if !t.is_multiple_of(120) {
             return;
@@ -491,9 +494,10 @@ impl Land {
                         && !projects::tile_taken(&self.tiles, &claims, p)
                         // Copa alta: não cresce tapando a fachada de quem está logo atrás.
                         && (kind != 3
-                            || p % STRIP < 128
-                            || (!projects::tile_taken(&self.tiles, &claims, p - 64)
-                                && !projects::tile_taken(&self.tiles, &claims, p - 128)))
+                            || p % STRIP < 192
+                            || (1..=3).all(|n| {
+                                !projects::tile_taken(&self.tiles, &claims, p - 64 * n)
+                            }))
                 })
             {
                 self.tiles[p] = kind;
