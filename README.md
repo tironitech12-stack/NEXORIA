@@ -45,6 +45,14 @@ No modo online, o servidor pode consultar o modelo uma vez a cada dois minutos r
 
 O inventário rolável inclui ferramentas e recursos novos. A picareta extrai minério, a lança e o arco permitem caça. Presas retornam gradualmente em terra livre, longe dos habitantes. A caça bem-sucedida rende carne, couro e osso. Ainda não há receitas para couro e osso. O sistema mantém os campos das primeiras ferramentas para compatibilidade com partidas antigas.
 
+## Tramas, morte e moradias
+
+Cada adulto pode roubar, ameaçar, brigar, matar, vingar, denunciar, proteger, fazer as pazes, monopolizar, formar bando, cobrar tributo, espalhar boato, chantagear, subornar, dar golpe ou romper. Nada é obrigatório: as possibilidades nascem do temperamento, do prompt e do que a pessoa viveu, e a IA dela (local, GPT ou Jev) decide. Na conversa você aconselha ou desaconselha; quem é pacífico recusa matar. Crianças nunca participam.
+
+"Boatos do vale" fica dentro de Relações (tecla B). O autor de um crime só aparece quando o vale descobre. A morte é definitiva, também para o jogador: a despedida leva a criar outro personagem.
+
+As casas vão da cabana ao prédio alto conforme a era do vale: veja `docs/MORADIAS.md`.
+
 ## Carpintaria
 
 A madeira antiga representa toras. Com machado, uma árvore fornece duas toras e uma lenha. Uma tora vira três tábuas e uma lasca. Uma tábua dá dois cabos para picareta e lança. Duas tábuas permitem instalar um assoalho no abrigo, reduzindo o descanso de 12 para 9 ciclos.
