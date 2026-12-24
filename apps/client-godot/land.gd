@@ -203,7 +203,8 @@ func paint(c: Chunk):
 			var p := Vector2(col * 24 + 12, row * 24 + 12)
 			cells.append([i, k, p, row, col])
 			# Os primeiros 4096 blocos já estão na pintura do vale.
-			if i >= 4096 or k >= 30:
+			# Um recurso que nasce nele fica sobre a própria pintura: copiar grama de outro canto deixava um quadrado escuro.
+			if i >= 4096:
 				if not (k in [1, 23, 25, 37, 58] or row > 565 and k == 31):
 					c.draw_texture_rect_region(game.art.vale, Rect2(p - Vector2(12, 12), Vector2(24, 24)), Rect2(posmod(col, 20) * 24, (row % 64) * 24, 24, 24))
 	game.biomes.tint(c) # BIOMA

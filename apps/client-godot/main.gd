@@ -206,6 +206,7 @@ const Homes = preload("res://homes.gd")
 var land = Land.new()
 var biomes = preload("res://biomes.gd").new() # BIOMA
 var ambient = preload("res://ambient.gd").new() # AMBIENTE
+var plots = preload("res://plots.gd").new() # TRAMAS
 var last_patch = null # AMBIENTE: remendo do servidor que gerou o estado atual
 
 func _ready():
@@ -249,6 +250,7 @@ func _ready():
 	add_child(pointer)
 	if touch!=null:touch.dress_menu()
 	ambient.setup(self) # AMBIENTE
+	plots.setup(self) # TRAMAS
 	build()
 	connect_local()
 
@@ -332,6 +334,7 @@ func _process(dt):
 				update_valley(packet)
 				ambient.state_changed(data,last_patch,packet) # AMBIENTE
 				data=packet
+				plots.receive(packet) # TRAMAS
 				Custom.sync(self,packet)
 				if packet.error!="":
 					status.text=packet.error
@@ -352,7 +355,8 @@ func _process(dt):
 	if not data.is_empty():
 		moves.step(self,dt) # MOVIMENTO: anda, molas e poeira; atualiza positions
 		if screen=="world" and follow and data.id!=null:
-			cam=positions[camera_id()].lerp(cam,exp(-dt*7))
+			# Quem entra já morto não tem corpo no vale: vale a célula onde caiu.
+			cam=positions.get(camera_id(),point(int(data.people[camera_id()][0]))).lerp(cam,exp(-dt*7))
 		if smoke and elapsed>4 and screen=="world" and (data.me.action=="Testando amarras" or elapsed>17):
 			smoke=false
 			capture()
@@ -456,6 +460,7 @@ func _draw():
 	land.draw_moving(elapsed)
 	ambient.draw_ground(self) # AMBIENTE: depois do chão, antes das figuras
 	biomes.draw_low(self) # BIOMA: bichos do chão e da água, antes das figuras
+	plots.draw_ground(self) # TRAMAS: onde alguém caiu
 	draw_mineral_name()
 	# MOVIMENTO: sombras e poeira no chão; os corpos entram em movers na ordem de profundidade.
 	moves.ground(self,false)
@@ -523,6 +528,7 @@ func _draw():
 	draw_bursts()
 	biomes.draw_high(self) # BIOMA: bichos no ar
 	ambient.draw_over(self) # AMBIENTE
+	plots.draw_over(self) # TRAMAS
 	draw_set_transform(Vector2.ZERO)
 	draw_names(offset,z)
 	if data.get("weather",[false])[0]:
@@ -619,6 +625,7 @@ func back():
 	chat_who=-1
 	letter={}
 	headlines.clear()
+	plots.reset() # TRAMAS
 	inspect_pos=-1
 	inspect_who=-1
 	screen="menu"
@@ -869,6 +876,7 @@ func relations_text(a):
 		if not person.get("adult",true):extra+="  ·  %d anos"%int(person.get("age",0))
 		if person.get("expecting",false):extra+="  ·  esperando bebê"
 		lines.append("%s  ·  setor %s%s"%[person.name,person.get("cell","?"),extra])
+		if plots.tags(person)!="":lines.append("   "+plots.tags(person))
 		if not person.get("player",false):
 			lines.append("   "+str(person.get("action","")))
 			if person.get("ambition","")!="":lines.append("   Objetivo · "+person.ambition)
@@ -971,6 +979,7 @@ func draw_interior(offset,z):
 					for j in 4:
 						var u=fposmod(elapsed*0.37+j*0.25,1)
 						draw_circle(p+Vector2(sin(i+j+u*4)*9,-u*26),1,Color(tint,sin(u*PI)))
+	plots.draw_ground(self,true) # TRAMAS
 	moves.ground(self,true)
 	for i in data.people.size():
 		var cell=int(data.people[i][0])
@@ -989,6 +998,7 @@ func draw_interior(offset,z):
 				draw_arc(p-Vector2(0,8),2+7*u,0,PI,12,Color(0.55,0.94,1,1-u),1)
 	draw_bursts(true)
 	ambient.draw_over(self) # AMBIENTE
+	plots.draw_over(self) # TRAMAS
 	draw_set_transform(Vector2.ZERO)
 	if cave_shade==null:
 		cave_shade=GradientTexture2D.new()
@@ -1151,6 +1161,11 @@ func pick_building(world):
 	return best
 
 func person_brief(person):
+	if not person.get("alive",true):
+		var last=[plots.fate(person),"","Setor · "+str(person.get("cell","?")),"Idade · %d anos"%int(person.get("age",0))]
+		if person.get("specialty","")!="":last.append("Ofício · "+person.specialty)
+		if plots.tags(person)!="":last.append(plots.tags(person))
+		return "\n".join(last)
 	var doing=str(person.get("action","")).strip_edges()
 	var goal=str(person.get("focus","")).strip_edges()
 	if goal=="":goal=str(person.get("ambition","")).strip_edges()
@@ -1169,6 +1184,7 @@ func person_brief(person):
 	lines.append("Estoque · Peixe %d · Carne %d · Fruta %d"%[int(goods.get("Peixe",0)),int(goods.get("Carne",0)),int(person.get("fruta",0))])
 	if person.get("role")!=null:lines.append("Minha parte · "+str(person.role))
 	if person.get("specialty","")!="":lines.append("Ofício · "+person.specialty)
+	if plots.tags(person)!="":lines.append(plots.tags(person))
 	if person.get("cell","")!="":lines.append("Setor · "+str(person.cell))
 	lines.append("Objetivo · "+(goal if goal!="" else "ainda escolhendo o próximo passo"))
 	if why!="":
