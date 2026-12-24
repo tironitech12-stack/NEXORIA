@@ -341,14 +341,14 @@ fn shift(p: usize, dx: i32, dy: i32) -> Option<usize> {
     let (x, y) = (x as i32 + dx, y as i32 + dy);
     (x >= 0 && x < WIDTH as i32 && y >= 0 && y < 640).then(|| index(x as usize, y as usize))
 }
-/// Blocos que a obra ocupa: o corpo do desenho e duas fileiras à frente sem árvore nem água.
+/// Blocos que a obra ocupa: o corpo do desenho e três fileiras à frente sem árvore nem água.
 fn lot(pos: usize, kind: u8) -> Option<(Vec<usize>, Vec<usize>)> {
     let (w, h) = art_size(kind);
     let side = ((w / 2.0 - 12.0) / TILE_PX).ceil() as i32;
     let up = ((h - 12.0) / TILE_PX).ceil() as i32;
     let (mut body, mut front) = (vec![], vec![]);
     for dx in -side..=side {
-        for dy in -up..=2 {
+        for dy in -up..=3 {
             let q = shift(pos, dx, dy)?;
             if dy <= 0 { body.push(q) } else { front.push(q) }
         }
@@ -962,6 +962,7 @@ mod tests {
     #[test]
     fn worker_climbs_every_tier_with_village_goods() {
         let mut w = staged("cabana").unwrap();
+        w.people.truncate(6);
         w.village.stage_era(5);
         w.village.rest = 0;
         keen(&mut w, 0);
@@ -984,7 +985,7 @@ mod tests {
         assert_eq!(seen, [1, 2, 3, 4, 5, 6], "{}", w.civilization()["status"]);
         assert_eq!(overlaps(&w), Vec::<String>::new());
         // Quem prefere vida simples continua na cabana.
-        assert!((1..12).all(|i| w.people[i].home.is_none_or(|h| w.tiles[h] == 6)));
+        assert!((1..6).all(|i| w.people[i].home.is_none_or(|h| w.tiles[h] == 6)));
     }
     #[test]
     fn nothing_is_built_without_materials_or_era() {

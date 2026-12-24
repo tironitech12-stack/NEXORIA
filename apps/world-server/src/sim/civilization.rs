@@ -494,9 +494,10 @@ impl Land {
                         && !projects::tile_taken(&self.tiles, &claims, p)
                         // Copa alta: não cresce tapando a fachada de quem está logo atrás.
                         && (kind != 3
-                            || p % STRIP < 128
-                            || (!projects::tile_taken(&self.tiles, &claims, p - 64)
-                                && !projects::tile_taken(&self.tiles, &claims, p - 128)))
+                            || p % STRIP < 192
+                            || (1..=3).all(|n| {
+                                !projects::tile_taken(&self.tiles, &claims, p - 64 * n)
+                            }))
                 })
             {
                 self.tiles[p] = kind;
