@@ -325,7 +325,9 @@ func settings():
 	var fx=slider_row(panel,"Efeitos",232,roundf(Prefs.sfx*100),0,100,func(v): Prefs.set_value("sfx",v/100.0))
 	fx.drag_ended.connect(func(_changed): Sfx.play("click"))
 	check_row(panel,"Silenciar música e efeitos (M)",274,Prefs.muted,func(v): Prefs.set_value("muted",v))
-	var full=check_row(panel,"Tela cheia (F11)",316,get_window().mode==Window.MODE_FULLSCREEN,func(_v): fullscreen_requested.emit())
+	var web_full=Touch.web_screen() if OS.has_feature("web") and Touch.on() else ""
+	var full=check_row(panel,"Tela cheia (F11)",316,web_full in ["cheia","app"] or get_window().mode==Window.MODE_FULLSCREEN,func(_v): fullscreen_requested.emit())
+	full.disabled=web_full in ["app","instalar"]
 	check_row(panel,"Reduzir animações do HUD",358,reduced,func(v): reduced=v)
 	check_row(panel,"Mostrar FPS",400,Prefs.show_fps,func(v): Prefs.set_value("show_fps",v))
 	first.grab_focus()
@@ -352,7 +354,18 @@ func build_mute_button():
 	Prefs.changed.connect(icon.queue_redraw)
 
 func leave():
-	if OS.has_feature("web"):
+	if OS.has_feature("web") and Touch.on():
+		if Touch.web_screen()!="instalar":
+			Touch.toggle_web_screen()
+			return
+		var panel=block("Instalar no celular",580,420,250)
+		var text=Label.new()
+		text.position=Vector2(32,84)
+		text.size=Vector2(panel.size.x-64,200)
+		text.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		text.text="No Safari, toque em Compartilhar e depois em “Adicionar à Tela de Início”. Pelo ícone, o jogo abre em tela cheia.\n\nInstale antes de criar o personagem: o ícone não enxerga quem foi criado no Safari."
+		panel.add_child(text)
+	elif OS.has_feature("web"):
 		var panel=block("Sair")
 		var text=Label.new()
 		text.position=Vector2(32,100)

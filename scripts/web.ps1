@@ -58,6 +58,9 @@ if ($Export -or !(Test-Path (Join-Path $web 'index.pck')) -or !(Test-Path (Join-
     $export = Start-Process $godot -ArgumentList '--headless --path apps/client-godot --export-release Web ../../web/index.html' -WindowStyle Hidden -Wait -PassThru
     if ($export.ExitCode -or !(Test-Path (Join-Path $web 'index.html'))) { throw 'Falha no export web. Instale os templates de exportacao do Godot 4.8.' }
 }
+# As musicas ficam fora do pacote e sao baixadas quando tocam.
+Get-ChildItem 'apps/client-godot/audio/music/*.ogg' -Exclude caverna.ogg, misterio.ogg |
+    ForEach-Object { Copy-Item $_.FullName (Join-Path $web "index.musica-$($_.Name)") -Force }
 $env:NEXORIA_PUBLIC = if ($Lan) { '1' } else { '0' }
 $env:NEXORIA_BIND = if ($Lan) { '0.0.0.0' } else { '127.0.0.1' }
 $env:NEXORIA_WEB = $web

@@ -31,17 +31,58 @@ var wanted := ""
 var wanted_at := 0.0
 var started := false
 var day_track := ""
+var loading := "" # faixa que está sendo baixada na web
+var retry_at := 0.0
 
 func _ready():
 	for track in TRACKS:
 		var player := AudioStreamPlayer.new()
-		var stream: AudioStreamOggVorbis = load("res://audio/music/" + track + ".ogg")
-		stream.loop = not (track in DAY)
-		stream.loop_offset = LOOPS.get(track, 0.0)
-		player.stream = stream
 		player.volume_db = -80
 		add_child(player)
 		players[track] = player
+		# O pacote web vem sem as músicas: cada uma é baixada quando for tocar.
+		if ResourceLoader.exists(path_of(track)):
+			set_stream(track, load(path_of(track)))
+
+func path_of(track: String) -> String:
+	return "res://audio/music/" + track + ".ogg"
+
+func set_stream(track: String, stream: AudioStreamOggVorbis):
+	stream.loop = not (track in DAY)
+	stream.loop_offset = LOOPS.get(track, 0.0)
+	players[track].stream = stream
+
+func fetch(track: String):
+	if loading != "" or clock < retry_at or not OS.has_feature("web") or Prefs.muted or Prefs.music <= 0:
+		return
+	loading = track
+	var http := HTTPRequest.new()
+	add_child(http)
+	http.request_completed.connect(func(result, code, _headers, body):
+		http.queue_free()
+		loading = ""
+		var stream: AudioStreamOggVorbis = AudioStreamOggVorbis.load_from_buffer(body) if result == HTTPRequest.RESULT_SUCCESS and code == 200 else null
+		if stream != null:
+			set_stream(track, stream)
+		else:
+			retry_at = clock + 10.0)
+	var url := str(JavaScriptBridge.eval("new URL('index.musica-%s.ogg', location.href).href" % track))
+	if http.request(url) != OK:
+		http.queue_free()
+		loading = ""
+		retry_at = clock + 10.0
+
+# Começa a faixa da vez assim que ela existir; até lá fica o silêncio.
+func cue() -> bool:
+	if started or DisplayServer.get_name() == "headless":
+		return true
+	if players[sounding].stream == null:
+		fetch(sounding)
+		return false
+	players[sounding].volume_linear = 0.0
+	players[sounding].play(0.0 if sounding in URGENT else positions.get(sounding, 0.0))
+	started = true
+	return true
 
 func world_track(tick: int, in_cave: bool, me: Dictionary = {}, rain: bool = false) -> String:
 	var action := str(me.get("action", ""))
@@ -106,10 +147,8 @@ func _process(delta):
 		if gap > 0.0 or current == "":
 			return
 		sounding = current
-		if DisplayServer.get_name() != "headless":
-			players[sounding].volume_linear = 0.0
-			players[sounding].play(0.0 if sounding in URGENT else positions.get(sounding, 0.0))
-			started = true
+		started = false
+		cue()
 	elif started and sounding in DAY and not players[sounding].playing:
 		# Acabou: a próxima do rodízio entra depois do respiro.
 		positions[sounding] = 0.0
@@ -118,7 +157,7 @@ func _process(delta):
 		day_track = current
 		changed_at = clock
 		gain = 0.0
-	elif sounding != "":
+	elif sounding != "" and cue():
 		gain = move_toward(gain, 1.0, delta / FADE_SECONDS)
 	set_volume()
 

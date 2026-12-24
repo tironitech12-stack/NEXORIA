@@ -13,6 +13,8 @@ const ZOOM_MAX=5.0
 const CLOSER=1.4
 const NARROW=400.0 # largura das janelas em pé
 static var enabled=null
+static var web_edges=PackedFloat64Array()
+static var web_edges_at=-9999
 
 var game
 var fingers={} # dedos que começaram no mapa: índice -> posição
@@ -23,6 +25,7 @@ var stages={}
 var shape=[]
 var standing=false
 var web_check=0.0
+var web_mode=""
 var web_keyboard=0.0
 var check=0.0
 var keyboard=-1.0 # altura do teclado em pixels; os testes trocam o valor
@@ -100,12 +103,32 @@ static func safe(node):
 	if OS.has_environment("NEXORIA_SAFE"):
 		var given=OS.get_environment("NEXORIA_SAFE").split_floats(",")
 		for i in mini(4,given.size()):edges[i]=given[i]
+	elif OS.has_feature("web"):
+		var found=web_safe()
+		for i in mini(4,found.size()):edges[i]=found[i]
 	elif OS.has_feature("mobile"):
 		var area=Rect2(DisplayServer.get_display_safe_area())
 		var window=Rect2(DisplayServer.window_get_position(),DisplayServer.window_get_size())
 		if area.has_area():edges=[area.position.x-window.position.x,area.position.y-window.position.y,window.end.x-area.end.x,window.end.y-area.end.y]
 	for i in 4:edges[i]=maxf(0,edges[i])/stretch(node)
 	return view.grow_individual(-edges[0],-edges[1],-edges[2],-edges[3])
+
+# Recorte e barras segundo o navegador, em pixels. A leitura mexe na página, então vale por um instante.
+static func web_safe():
+	if Time.get_ticks_msec()-web_edges_at>300:
+		web_edges_at=Time.get_ticks_msec()
+		web_edges=str(JavaScriptBridge.eval("(function(){var d=window.nexoriaSafe;if(!d){d=document.createElement('div');d.style.cssText='position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';document.body.appendChild(d);window.nexoriaSafe=d}var s=getComputedStyle(d),r=window.devicePixelRatio||1;return [s.paddingLeft,s.paddingTop,s.paddingRight,s.paddingBottom].map(function(v){return parseFloat(v)*r}).join(',')})()")).split_floats(",")
+	return web_edges
+
+# --- Tela cheia no navegador ---
+
+# "cheia": já está; "app": aberto pelo ícone; "pode": o navegador permite; "instalar": iPhone, só pelo ícone.
+static func web_screen():
+	return str(JavaScriptBridge.eval("(function(){var d=document;if(d.fullscreenElement||d.webkitFullscreenElement)return 'cheia';if(navigator.standalone||matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: fullscreen)').matches)return 'app';var e=d.documentElement;return e.requestFullscreen||e.webkitRequestFullscreen?'pode':'instalar'})()"))
+
+# A página inteira, e não só o canvas: o campo do teclado virtual fica fora do canvas.
+static func toggle_web_screen():
+	JavaScriptBridge.eval("(function(){var d=document,e=d.documentElement,p;if(d.fullscreenElement||d.webkitFullscreenElement)p=(d.exitFullscreen||d.webkitExitFullscreen).call(d);else p=(e.requestFullscreen||e.webkitRequestFullscreen).call(e,{navigationUI:'hide'});if(p&&p.catch)p.catch(function(){})})()")
 
 # --- Endereço do servidor ---
 
@@ -443,6 +466,7 @@ func _process(dt):
 	if check<=0:
 		# Girar o aparelho 180° troca o lado do recorte sem mudar o tamanho da janela.
 		check=.4
+		if OS.has_feature("web"):web_mode=web_screen()
 		var now=[safe(self),unit(self)]
 		if now!=shape:
 			shape=now
@@ -534,9 +558,7 @@ func stand_menu():
 	area.position-=opening.position
 	var u=unit(self)
 	var shown=opening.buttons.duplicate()
-	if OS.has_feature("web") or OS.has_feature("ios"):
-		opening.buttons[3].hide()
-		shown.pop_back()
+	if not last_button():shown.pop_back()
 	if not OS.has_feature("web"):shown.append(server_button)
 	server_button.visible=not OS.has_feature("web") and opening.buttons[2].visible
 	var wide=minf(300*u,area.size.x-40*u)
@@ -548,6 +570,17 @@ func stand_menu():
 		y+=64*u
 	opening.mute_button.scale=Vector2.ONE*u*.86
 	opening.mute_button.position=Vector2(area.end.x-60*u,area.position.y+12*u)
+
+# iOS e web não fecham o jogo sozinhos. Na web o lugar de "Sair" vira a tela cheia.
+func last_button():
+	var b=game.opening.buttons[3]
+	if OS.has_feature("web") and web_mode in ["cheia","pode","instalar"]:
+		b.text={"cheia":"Sair da tela cheia","pode":"Tela cheia","instalar":"Instalar no celular"}[web_mode]
+		return true
+	if OS.has_feature("web") or OS.has_feature("ios"):
+		b.hide()
+		return false
+	return true
 
 func place_menu():
 	var opening=game.opening
@@ -566,8 +599,7 @@ func place_menu():
 		var b=opening.buttons[i]
 		var rise=clampf(b.position.y-(380+i*73),0,20)
 		b.position=Vector2(182+i%2*464,408+i/2*92+rise)
-	if OS.has_feature("ios") or OS.has_feature("web"):opening.buttons[3].hide() # ali o jogo não se fecha sozinho
-	if OS.has_feature("web"):opening.buttons[2].position.x=414
+	if not last_button() and OS.has_feature("web"):opening.buttons[2].position.x=414
 	server_button.position=Vector2(182,592)
 	server_button.visible=opening.buttons[2].visible and not OS.has_feature("web")
 	name_server()
