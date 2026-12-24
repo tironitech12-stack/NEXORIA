@@ -1,6 +1,5 @@
-"""Pinta o que o trailer novo precisa e o jogo não tem em tamanho de cena: sobrado, casa moderna, prédios, fábrica,
-foguete, torre, cofre, túmulo, laboratório, moinho. Mesma paleta e mesmo contorno da arte do jogo.
-Quando a evolução das casas do jogo estiver pronta, ponha `casa_<etapa>.png` na pasta de arte: ela tem preferência.
+"""Pinta o que o jogo só tem em ícone e o trailer mostra em tamanho de cena: fábrica, foguete, torre, cofre, túmulo,
+computador, moinho, banca. Mesma paleta e mesmo contorno da arte do jogo. As moradias são as do próprio jogo.
 Uso: PYTHONPATH=<numpy> python arte_nova.py <pasta de saída> <ffmpeg>"""
 import sys
 from pathlib import Path
@@ -72,67 +71,6 @@ class Tela:
         A.write(nome, self.a)
 
 
-def sobrado():
-    """O térreo e o telhado são os da casa de madeira do jogo, com um andar caiado entre eles."""
-    casa = A.read("house")
-    t = Tela(72, 82)
-    t.a[22:] = casa
-    t.a[22:22 + 30] = 0
-    t.c(10, 27, 52, 27, "e8d3a8", "cdb083", "f7e8c6")
-    for x in (10, 34, 60):
-        t.r(x, 27, 2, 27, "6b3f28")
-    t.r(10, 39, 52, 1, "6b3f28")
-    t.janela(17, 30, 11, 11).janela(44, 30, 11, 11)
-    t.r(8, 50, 56, 4, INK).r(9, 51, 54, 2, "9a6238")          # sacada
-    for x in range(10, 63, 4):
-        t.r(x, 45, 1, 6, "9a6238")
-    t.r(9, 44, 54, 1, "c98a4c")
-    topo = casa[:32].copy()
-    m = topo[..., 3] > .5
-    t.a[0:32][m] = topo[m]
-    t.salva("casa_sobrado")
-
-
-def moderna():
-    t = Tela(84, 66)
-    t.c(6, 26, 74, 36, "e9e6dd", "cfccc6", "ffffff")           # térreo
-    t.c(24, 6, 48, 24, "f6f3ea", "dcd8d0", "ffffff")           # andar de cima
-    t.c(20, 3, 56, 5, "5b6470", "474f5a", "8a94a0")
-    t.c(2, 24, 80, 5, "5b6470", "474f5a", "8a94a0")
-    t.r(28, 12, 24, 14, INK).r(29, 13, 22, 12, "78c6dc").r(29, 13, 22, 2, "c9f0f4").r(40, 13, 1, 12, INK)
-    t.r(56, 12, 12, 14, "a8653b").r(56, 15, 12, 1, "8a4e2e").r(56, 19, 12, 1, "8a4e2e").r(56, 23, 12, 1, "8a4e2e")
-    t.r(10, 34, 28, 20, INK).r(11, 35, 26, 18, "78c6dc").r(11, 35, 26, 2, "c9f0f4").r(24, 35, 1, 18, INK)
-    t.r(43, 34, 13, 28, INK).r(44, 35, 11, 26, "a8653b", "8a4e2e").r(53, 48, 1, 3, "f6d36b")
-    t.r(61, 34, 15, 12, INK).r(62, 35, 13, 10, "78c6dc").r(62, 35, 13, 1, "c9f0f4")
-    t.r(0, 62, 84, 4, INK).r(1, 63, 82, 2, "8f9298")
-    for x, c in ((8, "4f9a52"), (15, "68b257"), (22, "4f9a52"), (62, "68b257"), (69, "4f9a52")):
-        t.r(x, 57, 7, 5, c).r(x + 2, 55, 3, 2, c)
-    t.salva("casa_moderna")
-
-
-def predio(nome, w, andares, parede, sombra, faixa, colunas):
-    h = andares * 13 + 24
-    t = Tela(w, h)
-    t.c(2, 8, w - 4, h - 11, parede, sombra, faixa)
-    t.c(0, 5, w, 5, faixa, sombra)
-    t.c(w // 2 - 6, 0, 12, 6, "7d8791", "616a74")
-    passo = (w - 10) // colunas
-    x0 = (w - passo * colunas) // 2
-    for a in range(andares):
-        y = 13 + a * 13
-        t.r(3, y + 10, w - 6, 1, sombra)
-        for k in range(colunas):
-            x = x0 + k * passo + (passo - 8) // 2
-            t.r(x, y, 8, 9, INK).r(x + 1, y + 1, 6, 7, "78c6dc").r(x + 1, y + 1, 6, 2, "c9f0f4")
-    y = h - 14
-    t.r(3, y, w - 6, 11, sombra)
-    t.r(w // 2 - 7, y, 14, 11, INK).r(w // 2 - 6, y + 1, 5, 10, "78c6dc").r(w // 2 + 1, y + 1, 5, 10, "78c6dc")
-    t.r(w // 2 - 10, y - 2, 20, 3, INK).r(w // 2 - 9, y - 1, 18, 1, "d8543f")
-    t.r(0, h - 3, w, 3, INK).r(1, h - 2, w - 2, 1, "8f9298")
-    t.salva(nome)
-    return [[x0 + k * passo + (passo - 8) // 2 + 1, 14 + a * 13] for a in range(andares) for k in range(colunas)]
-
-
 def fabrica():
     t = Tela(112, 78)
     for x in (74, 90):                                          # chaminés
@@ -191,7 +129,7 @@ def objetos():
         t.a[d < raio, 3] = 1
     t.r(9, 6, 2, 8, "b87327").r(7, 8, 6, 1, "b87327").r(7, 11, 6, 1, "b87327").r(5, 4, 3, 1, "fffbe0")
     t.salva("moeda")
-    t = Tela(56, 34)                                            # cofre aberto: tampa atrás, frente separada
+    t = Tela(56, 18)                                            # cofre aberto: tampa atrás, frente separada
     t.c(2, 0, 52, 18, "5a3524", "472818", "7a4a30").r(5, 4, 46, 11, "2a1a22")
     for x in (10, 42):
         t.r(x, 0, 4, 18, "c99a3c")
@@ -243,13 +181,6 @@ def objetos():
 
 if __name__ == "__main__":
     A.OUT, A.FFMPEG = Path(sys.argv[1]), sys.argv[2]
-    sobrado()
-    moderna()
-    import json
-    V = {"casa_predio": predio("casa_predio", 58, 6, "d9b48a", "b98f68", "f0d6ae", 4),
-         "predio_b": predio("predio_b", 46, 8, "8fa3b4", "718496", "b9c9d4", 3),
-         "predio_c": predio("predio_c", 52, 5, "c47a5c", "a05c46", "e0a080", 3)}
-    (A.OUT / "janelas.json").write_text(json.dumps(V))
     fabrica()
     foguete()
     torre()
