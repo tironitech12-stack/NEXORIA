@@ -196,3 +196,58 @@ fn village_builds_a_personal_rocket_from_raw_matter() {
         "a oficina não some na obra"
     );
 }
+
+#[test]
+fn another_name_costs_the_same() {
+    let listed = |k: &str| {
+        let k = fold(k);
+        WORKS.iter().any(|n| n.words.split('|').any(|w| w == k))
+            || catalog::WORKS.iter().any(|w| fold(w.name) == k)
+    };
+    let rocket = judge("Foguete", "", true).parts;
+    assert_eq!(judge("Um foguete", "", true).parts, rocket);
+    for w in catalog::WORKS {
+        let real = judge(w.name, "", true).parts;
+        assert_eq!(judge(&format!("uma {}", w.name), "", true).parts, real, "{}", w.name);
+        for other in w.aliases.iter().map(|a| a.to_string()).chain([format!("uma {}", w.name)]) {
+            // Quem tem nome ou custo próprio ("posto de saúde", "base lunar") vale o seu.
+            if catalog::infer(&other, "").name == w.name {
+                let got = judge(&other, "", true).parts;
+                assert!(got == real || listed(&other), "{other} · {}", w.name);
+            }
+        }
+    }
+    let mut a = maker();
+    assert!(a.propose_creation("um foguete", ""));
+    assert_eq!(a.business.waiting[0].parts, rocket);
+}
+
+#[test]
+fn projects_spare_daily_needs_and_belong_to_residents() {
+    let mut w = village();
+    w.people[0].business.waiting.clear();
+    assert!(w.people[0].propose_made("Balança elétrica", "", &json!({"Energia": 9, "Aço": 2})));
+    let home = w.people[0].home.take();
+    w.village.put("Energia", 7);
+    w.village.put("Aço", 9);
+    let held = |w: &Land, k: &str| {
+        let d = w.people[0].business.waiting.iter().find(|d| d.name.starts_with("Balança"));
+        d.unwrap().held.get(k).copied().unwrap_or(0)
+    };
+    w.deliver_parts();
+    assert_eq!(held(&w, "Aço"), 0, "sem casa, só com os próprios bens");
+    w.people[0].home = home.or(Some(w.people[0].pos));
+    let had = w.village.qty("Energia");
+    w.deliver_parts();
+    assert_eq!(held(&w, "Aço"), 2);
+    assert_eq!(held(&w, "Energia"), had - 5);
+    assert_eq!(w.village.qty("Energia"), 5);
+}
+
+#[test]
+fn the_queue_of_projects_has_an_end() {
+    let mut a = maker();
+    let made = (0..90).filter(|i| a.propose_made(&format!("Robô modelo {i}x"), "", &json!({"Aço": 1}))).count();
+    assert_eq!((made, a.business.waiting.len()), (40, 40));
+    assert_eq!(a.business.pending().len(), 8);
+}

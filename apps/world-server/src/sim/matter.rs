@@ -800,18 +800,36 @@ pub(super) struct Verdict {
     pub law: &'static str,
 }
 
+/// Nome que o catálogo dá ao que ele não conhece.
+const FREE: &str = "Obra livre";
+
 /// O que a realidade cobra por esta ideia. Vazio: madeira, pedra e trabalho bastam.
 pub(super) fn judge(name: &str, detail: &str, catalogued: bool) -> Verdict {
-    let key = fold(name);
+    let said = fold(name);
+    // "Um foguete" e "nave espacial" custam o mesmo que "Foguete".
+    let plain = ["uma ", "um "]
+        .iter()
+        .find_map(|a| said.trim().strip_prefix(a))
+        .unwrap_or(said.trim());
+    let cost = |key: &str| {
+        WORKS
+            .iter()
+            .find(|n| n.words.split('|').any(|w| w == key))
+    };
+    let work = catalog::infer(name, "");
+    // O nome próprio de uma obra vence o apelido de outra: "Pista" não é um aeródromo.
+    let named = || catalog::WORKS.iter().any(|w| fold(w.name) == plain);
+    let key = if work.name == FREE || cost(plain).is_some() || named() {
+        plain.to_string()
+    } else {
+        fold(work.name)
+    };
     let mut out = Verdict::default();
     let first = key
         .split(|c: char| !c.is_alphanumeric())
         .find(|w| !w.is_empty() && !matches!(*w, "um" | "uma" | "o" | "a"))
         .unwrap_or("");
-    let ideas: Vec<&Need> = if let Some(exact) = WORKS
-        .iter()
-        .find(|n| n.words.split('|').any(|w| w == key.trim()))
-    {
+    let ideas: Vec<&Need> = if let Some(exact) = cost(&key) {
         vec![exact]
     } else if catalogued || ABOUT.contains(&first) {
         return out;
@@ -905,6 +923,11 @@ impl Land {
     /// Entrega às obras à espera o que já foi produzido e devolve o que sobrou de quem morreu.
     pub(super) fn deliver_parts(&mut self) {
         let t = self.tick;
+        let pop = self
+            .people
+            .iter()
+            .filter(|a| a.hp > 0 && a.home.is_some())
+            .count() as u32;
         for i in 0..self.people.len() {
             let a = &mut self.people[i];
             if a.hp <= 0 {
@@ -933,11 +956,15 @@ impl Land {
                     if own > 0 {
                         *a.goods.get_mut(k).unwrap() -= own;
                     }
-                    let spare = self
-                        .village
-                        .qty(k)
-                        .saturating_sub(civilization::reserve(k))
-                        .min(n - have - own);
+                    // O estoque do vale é de quem mora nele. Comida, remédio e energia do dia ficam.
+                    let spare = if a.home.is_some() {
+                        self.village
+                            .qty(k)
+                            .saturating_sub(civilization::reserve(k).max(civilization::daily(k, pop)))
+                            .min(n - have - own)
+                    } else {
+                        0
+                    };
                     if spare > 0 {
                         self.village.take(k, spare);
                     }

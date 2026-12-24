@@ -131,6 +131,9 @@ impl Design {
     }
 }
 
+/// Projetos e ideias descartadas que uma pessoa guarda ao mesmo tempo.
+const QUEUE: usize = 40;
+
 impl Person {
     pub fn propose_creation(&mut self, name: &str, description: &str) -> bool {
         self.propose_made(name, description, &serde_json::Value::Null)
@@ -174,6 +177,10 @@ impl Person {
             self.business.wish = Some(name);
             self.business.idea = Some(design);
         } else {
+            // Só protege o tamanho do save. Terminar um projeto abre vaga.
+            if self.business.waiting.len() >= QUEUE {
+                return false;
+            }
             if self.business.idea.is_none() {
                 self.business.wish = None;
             }
@@ -314,6 +321,8 @@ impl Person {
                 .filter(|(_, n)| *n > 0)
                 .collect();
             format!("{} ainda espera {}.", d.name, matter::list(&left))
+        } else if self.business.waiting.len() >= QUEUE {
+            format!("já tenho {QUEUE} projetos esperando peças. Quando um sair, começo {name}.")
         } else if let Some(idea) = &self.business.idea {
             format!("já tenho {} em andamento.", idea.name)
         } else {
@@ -420,6 +429,9 @@ impl Person {
             self.bag[1] -= idea.logs;
             self.note(t, &format!("Testei {}. {}", idea.name, law));
             self.business.refuted.push(idea.name);
+            if self.business.refuted.len() > QUEUE {
+                self.business.refuted.remove(0);
+            }
             self.business.idea = None;
             self.business.wish = None;
             return;

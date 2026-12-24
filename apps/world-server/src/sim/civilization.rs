@@ -132,6 +132,16 @@ pub(super) fn made_of(item: &str) -> Option<String> {
     Some(format!("{item} leva {}{place}", inputs.join(", ")))
 }
 /// Oficinas e marcos do vale: a última unidade não sai para obra de ninguém.
+/// O que o vale guarda para viver antes de ceder a um projeto. Mesmos pisos de `urgent`.
+pub(super) fn daily(item: &str, pop: u32) -> u32 {
+    match item {
+        "Pão" => 2 * pop + 4,
+        "Energia" => 5,
+        "Trigo" => 2,
+        "Medicamento" => 1,
+        _ => 0,
+    }
+}
 pub(super) fn reserve(item: &str) -> u32 {
     u32::from(PLACES.contains(&item) || BOOK.iter().any(|r| r.station == item))
 }

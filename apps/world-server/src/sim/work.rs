@@ -54,7 +54,7 @@ impl Person {
                 if !project.trim().is_empty()
                     && !self.propose_creation(project, "Projeto escolhido pelo jogador")
                 {
-                    return Err("Obra repetida, já testada ou em andamento.");
+                    return Err("Obra repetida, já testada, em andamento ou com a fila cheia.");
                 }
                 if !project.trim().is_empty() && self.awaits(project.trim()).is_some() {
                     self.note(

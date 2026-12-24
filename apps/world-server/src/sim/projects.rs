@@ -376,6 +376,7 @@ impl Enterprise {
     pub fn pending(&self) -> Vec<serde_json::Value> {
         self.waiting
             .iter()
+            .take(8)
             .map(|d| {
                 let left: matter::Parts = d
                     .parts
