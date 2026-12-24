@@ -186,6 +186,7 @@ var inspect_who := -1
 var inspect_lock_until := 0
 var draw_offset := Vector2.ZERO
 var draw_zoom := 2.35
+var cam_shift := 0.0 # no celular em pé, quanto a câmera desce para o painel não cobrir o habitante
 var person_hits := []
 var inspect_title: Label
 var inspect_body: RichTextLabel
@@ -356,7 +357,7 @@ func _process(dt):
 		moves.step(self,dt) # MOVIMENTO: anda, molas e poeira; atualiza positions
 		if screen=="world" and follow and data.id!=null:
 			# Quem entra já morto não tem corpo no vale: vale a célula onde caiu.
-			cam=positions.get(camera_id(),point(int(data.people[camera_id()][0]))).lerp(cam,exp(-dt*7))
+			cam=positions.get(camera_id(),point(int(data.people[camera_id()][0]))).lerp(cam-Vector2(0,cam_shift/zoom),exp(-dt*7))+Vector2(0,cam_shift/zoom)
 		if smoke and elapsed>4 and screen=="world" and (data.me.action=="Testando amarras" or elapsed>17):
 			smoke=false
 			capture()
@@ -633,7 +634,7 @@ func back():
 	data={}
 	positions.clear()
 	cam=Vector2(660,780)
-	zoom=2.35
+	zoom=2.35*Touch.closer(self)
 	connect_local()
 	build()
 
@@ -1072,7 +1073,7 @@ func recenter():
 	if data.get("me")!=null and underground(int(data.me.pos)):
 		cam=positions.get(int(data.id),point(int(data.me.pos)))
 	follow=true
-	zoom=2.35
+	zoom=2.35*Touch.closer(self)
 
 func toggle_window():
 	get_window().mode=Window.MODE_WINDOWED if get_window().mode==Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN

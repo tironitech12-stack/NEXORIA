@@ -72,11 +72,15 @@ func draw_lens(pic):
 	pic.draw_arc(Vector2(7,7)*s,4.5*s,0,TAU,24,Color(T.GOLD),2*s)
 
 func fit_touch():
-	var w=(size.x-8)/choices.size()
+	# Em pé, duas fileiras de quatro.
+	var rows=2 if size.y>80 else 1
+	var cols=choices.size()/rows
+	var w=(size.x-8)/cols
+	var h=(size.y-8)/rows
 	for i in choices.size():
 		var b=choices[i]
-		b.position=Vector2(round(5+i*w),5)
-		b.size=Vector2(floorf(w-2),size.y-10)
+		b.position=Vector2(round(5+i%cols*w),5+i/cols*h)
+		b.size=Vector2(floorf(w-2),h-2)
 		parts[i][0].size=Vector2(24,24)
 		parts[i][0].position=Vector2(round((b.size.x-24)/2),2)
 		parts[i][2].position=Vector2(0,b.size.y-19)

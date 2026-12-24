@@ -1,5 +1,6 @@
 extends Node
-# Camada de toque do celular (Android e iOS). No computador e na web ela não é criada.
+# Camada de toque do celular: Android, iOS e navegador do celular. No computador ela não é criada.
+# Em pé (`tall`) o HUD, o menu e as janelas usam uma coluna; deitado, o layout de sempre.
 # Para testar no computador: NEXORIA_TOUCH=<pixels por ponto>, NEXORIA_SAFE=<esq,topo,dir,base em pixels>.
 const T=preload("res://theme.gd")
 const Hit=preload("res://touch_button.gd")
@@ -9,6 +10,8 @@ const FILE="user://servidor.cfg"
 const CREATE=Rect2(136,48,670,880) # tela de criação em duas colunas
 const ZOOM_MIN=.39
 const ZOOM_MAX=5.0
+const CLOSER=1.4
+const NARROW=400.0 # largura das janelas em pé
 static var enabled=null
 
 var game
@@ -18,6 +21,9 @@ var moved=false # este gesto já virou arraste ou pinça: soltar não é clique
 var pan={} # dedo que rola uma lista ou uma tela maior que a área visível
 var stages={}
 var shape=[]
+var standing=false
+var web_check=0.0
+var web_keyboard=0.0
 var check=0.0
 var keyboard=-1.0 # altura do teclado em pixels; os testes trocam o valor
 var server_button
@@ -56,8 +62,22 @@ class Stage:
 			thumb.position=Vector2(minf(zone.end.x-8,zone.get_center().x+content.size.x*zoom/2+4),zone.position.y+(zone.size.y-tall)*scroll/room())
 
 static func on():
-	if enabled==null:enabled=OS.has_feature("mobile") or OS.has_environment("NEXORIA_TOUCH")
+	if enabled==null:enabled=OS.has_feature("mobile") or OS.has_environment("NEXORIA_TOUCH") or web_touch()
 	return enabled
+
+# No navegador vale o dedo como ponteiro principal: pega o iPad, que se apresenta como Mac,
+# e deixa de fora o notebook com tela de toque.
+static func web_touch():
+	return OS.has_feature("web") and (OS.has_feature("web_android") or OS.has_feature("web_ios") or bool(JavaScriptBridge.eval("navigator.maxTouchPoints>0&&matchMedia('(pointer:coarse)').matches")))
+
+static func tall(node):
+	if not on():return false
+	var view=node.get_tree().root.get_visible_rect().size
+	return view.y>view.x
+
+# Em pé a tela é estreita: a câmera chega mais perto para gente e botões terem o mesmo tamanho.
+static func closer(node):
+	return CLOSER if tall(node) else 1.0
 
 # Pixels por ponto. No Android 1 dp são 160 dpi; no iOS a escala da tela já é 2 ou 3.
 static func density():
@@ -177,6 +197,8 @@ func dress_menu():
 	server_button.size=Vector2(916,84)
 	server_button.clip_text=true
 	server_button.add_theme_font_size_override("font_size",26)
+	standing=tall(self)
+	if standing:game.zoom*=CLOSER
 	opening.buttons[0].pressed.connect(func():
 		if game.data.is_empty():ask_server())
 	var layer=CanvasLayer.new()
@@ -195,6 +217,9 @@ func dress_menu():
 
 # Criação de personagem: a terceira coluna desce e a tela rola, em vez de encolher tudo.
 func stack_create():
+	if tall(self):
+		stand_create()
+		return
 	for node in game.ui.get_children():
 		if not node is Control or node.is_queued_for_deletion() or node==game.status:continue
 		if node is Panel and node.size.x>1000:node.size=CREATE.size
@@ -209,6 +234,34 @@ func stack_create():
 				node.size.x=236
 		elif node.position.x>=800:node.position+=Vector2(-320,366)
 		elif node is TextEdit:node.size=Vector2(270,190)
+
+# Em pé: uma coluna só. Cada campo é o par rótulo + controle da tela original.
+const STAND={
+	Vector2(485,112):[0,430],Vector2(485,184):[1,430],Vector2(485,256):[0,502],Vector2(485,328):[1,502],
+	Vector2(485,400):[0,574],Vector2(805,328):[1,574],Vector2(805,112):[0,646],Vector2(805,184):[1,646],
+	Vector2(805,256):[2,718],Vector2(805,400):[2,790]}
+const STAND_CREATE=Rect2(150,48,320,1196)
+func stand_create():
+	for node in game.ui.get_children():
+		if not node is Control or node.is_queued_for_deletion() or node==game.status:continue
+		var at=node.position
+		if node is Panel and node.size.x>1000:
+			node.size=STAND_CREATE.size
+			node.position.x=STAND_CREATE.position.x
+		elif at.y>=600:
+			node.position=Vector2(160,1100 if at.x>800 else (1046 if at.x>300 else 1154))
+			node.size=Vector2(300,48)
+		elif node is TextEdit:
+			node.position=Vector2(160,942)
+			node.size=Vector2(300,90)
+		elif at.x<450 and at.y>=480:node.position=Vector2(160,916)
+		elif at.x>=480:
+			var row=at if STAND.has(at) else at-Vector2(0,26)
+			if not STAND.has(row):continue
+			var slot=STAND[row]
+			node.position=Vector2(160+(154 if slot[0]==1 else 0),slot[1]+50+at.y-row.y)
+			node.size.x=300 if slot[0]==2 else 146
+		elif at==Vector2(174,66):node.position.x=164
 
 func make_thumb(parent):
 	var thumb=ColorRect.new()
@@ -248,6 +301,7 @@ func fit_menu(menu):
 func dress_window(win):
 	if not is_instance_valid(win) or win.is_queued_for_deletion() or stages.has(win):return
 	forget()
+	arrange(win)
 	var stage=Stage.new()
 	stage.node=win
 	stage.content=Rect2(Vector2.ZERO,Vector2(win.size))
@@ -267,6 +321,102 @@ func dress_window(win):
 		stages.erase(win)
 		forget())
 	fit_window(stage)
+
+# --- Janelas em pé ---
+
+# Refaz a janela em uma coluna, ou devolve o desenho original quando a tela volta a deitar.
+func arrange(win):
+	if win.has_method("stand"):
+		win.stand(tall(self))
+		return
+	var root=win
+	var items=controls(win)
+	if items.size()==1 and items[0].get_child_count()>1:
+		root=items[0]
+		items=controls(root)
+	if not win.has_meta("wide"):
+		var wide=[Vector2(win.size)]
+		for c in items:wide.append([c,Rect2(c.position,c.size),c.autowrap_mode if c is Label else 0])
+		win.set_meta("wide",wide)
+		if not tall(self):return
+	var plan=win.get_meta("wide")
+	var full=plan[0]
+	if not tall(self):
+		for p in plan.slice(1):
+			if not is_instance_valid(p[0]):continue
+			if p[0] is Label:p[0].autowrap_mode=p[2]
+			p[0].position=p[1].position
+			p[0].size=p[1].size
+		if root!=win:root.size=full
+		win.size=Vector2i(full)
+		return
+	for p in plan.slice(1):
+		if not is_instance_valid(p[0]):continue
+		# Sem isto o texto comprido impõe a própria largura.
+		if p[0] is Label or p[0] is OptionButton:p[0].clip_text=true
+		if p[0] is OptionButton:p[0].fit_to_longest_item=false
+	var tall_size=Vector2(NARROW,flow(plan.slice(1).filter(func(p):return is_instance_valid(p[0])),full))
+	for p in plan.slice(1):
+		if p[1].size.x>=full.x-1 and p[1].size.y>=full.y-1:p[0].size=tall_size
+	if root!=win:root.size=tall_size
+	win.size=Vector2i(tall_size)
+
+func controls(node):
+	return node.get_children().filter(func(c):return c is Control and not c.is_queued_for_deletion())
+
+# Distribui as peças em linhas de até NARROW de largura e devolve a altura usada.
+func flow(plan,full):
+	const PAD=14.0
+	const GAP=8.0
+	var inner=NARROW-PAD*2
+	var parts=plan.filter(func(p):return p[1].size.x<full.x-1 or p[1].size.y<full.y-1)
+	parts.sort_custom(func(a,b):return a[1].position.y<b[1].position.y if absf(a[1].position.y-b[1].position.y)>12 else a[1].position.x<b[1].position.x)
+	var rows=[]
+	for p in parts:
+		if rows.is_empty() or p[1].position.y-rows[-1][0][1].position.y>12:rows.append([])
+		rows[-1].append(p)
+	# Fileiras de botões iguais viram um bloco só, para não sobrar buraco.
+	var blocks=[]
+	for row in rows:
+		var grid=row.size()>2 and row.all(func(p):return p[0] is Button)
+		if grid and not blocks.is_empty() and blocks[-1].grid==row.size() and row[0][1].position.y-blocks[-1].items[-1][1].end.y<20:blocks[-1].items.append_array(row)
+		else:blocks.append({"grid":row.size() if grid else 0,"items":row.duplicate()})
+	var y=PAD
+	for block in blocks:
+		var items=block.items
+		var need=0.0
+		for p in items:need=maxf(need,wish(p[0]))
+		var cols=clampi(int((inner+GAP)/(need+GAP)),1,items.size())
+		if items.size()==2 and wish(items[0][0])+wish(items[1][0])+GAP<=inner:cols=2
+		var i=0
+		while i<items.size():
+			var line=items.slice(i,i+cols)
+			i+=cols
+			var width=(inner-GAP*(line.size()-1))/line.size()
+			var x=PAD
+			var high=0.0
+			for k in line.size():
+				var c=line[k][0]
+				var w=width
+				if line.size()==2 and need>width:w=maxf(wish(c),inner-GAP-wish(line[1-k][0])) if k==0 else inner-GAP-line[0][0].size.x
+				var h=line[k][1].size.y
+				if c is Label:
+					c.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+					var text=c.get_theme_font("font").get_multiline_string_size(c.text,HORIZONTAL_ALIGNMENT_LEFT,w,c.get_theme_font_size("font_size"))
+					h=maxf(h,text.y+6)
+				elif c is BaseButton or c is LineEdit:h=maxf(h,46)
+				c.position=Vector2(x,y)
+				c.size=Vector2(w,h)
+				x+=w+GAP
+				high=maxf(high,h)
+			y+=high+GAP
+	return y+PAD-GAP
+
+# Largura mínima para o texto caber; campo e lista aceitam qualquer uma.
+func wish(c):
+	if c is Label or c is Button and not c is OptionButton:
+		return c.get_theme_font("font").get_string_size(c.text,HORIZONTAL_ALIGNMENT_LEFT,-1,c.get_theme_font_size("font_size")).x+(24 if c is Button else 4)
+	return 110.0
 
 func fit_window(stage):
 	var area=safe(self)
@@ -296,16 +446,19 @@ func _process(dt):
 		var now=[safe(self),unit(self)]
 		if now!=shape:
 			shape=now
+			if tall(self)!=standing:turn()
 			for key in stages:
 				if key is Window:fit_window(stages[key])
 			if game.screen=="world" and is_instance_valid(game.hud):game.hud.layout()
+	if OS.has_feature("web"):watch_web_keyboard(dt)
 	if game.screen=="menu":place_menu()
 	var menu=stages.menu
 	var create=stages.create
 	if game.screen=="create":
-		create.content=CREATE
+		create.content=STAND_CREATE if standing else CREATE
 		fit_screen(create)
-		game.status.position=Vector2(175,892)
+		if standing:create.zoom=minf(create.zone.size.x/create.content.size.x,1.35*unit(self))
+		game.status.position=Vector2(160,1212) if standing else Vector2(175,892)
 		game.status.z_index=1 # o aviso de erro fica sobre o painel, que cobre a tela
 	else:
 		create.scroll=0
@@ -342,13 +495,14 @@ func place_meter():
 	if not meter.visible:return
 	var area=safe(self)
 	var middle=area.get_center().x
-	if game.screen=="world" and is_instance_valid(game.hud):
+	if standing:middle=area.position.x+area.size.x*.45
+	elif game.screen=="world" and is_instance_valid(game.hud):
 		var hud=game.hud
 		var left=hud.card.position.x+(214.0 if hud.folds.card.folded() else hud.LEFT)
 		var right=(hud.folds.clock.tab if hud.folds.clock.folded() else hud.chip).position.x
 		middle=hud.position.x+(left+right)/2*hud.scale.x
 	meter.scale=Vector2.ONE*unit(self)
-	meter.position=Vector2(middle-meter.size.x*meter.scale.x/2,area.position.y+4)
+	meter.position=Vector2(middle-meter.size.x*meter.scale.x/2,area.position.y+(66*unit(self) if standing and game.screen=="world" else 4.0))
 
 # Letras desenhadas no tamanho final; no vale, quem cuida disso é o HUD.
 func sharpen(zoom):
@@ -360,30 +514,79 @@ func fit_screen(stage):
 	stage.zone=safe(self)
 	stage.zoom=minf(stage.zone.size.x/stage.content.size.x,clampf(stage.zone.size.y/stage.content.size.y,1.1*unit(self),1.35*unit(self)))
 
+# Girou o aparelho com o jogo aberto.
+func turn():
+	standing=tall(self)
+	game.zoom=clampf(game.zoom*(CLOSER if standing else 1/CLOSER),ZOOM_MIN,ZOOM_MAX*closer(self))
+	for key in stages:
+		if key is Window:
+			arrange(key)
+			stages[key].content=Rect2(Vector2.ZERO,Vector2(key.size))
+			stages[key].scroll=0
+			fit_window(stages[key])
+	if game.screen=="create":game.build()
+	elif game.screen=="menu" and game.opening.popup.visible:game.opening.close_popup()
+
+# Em pé: uma coluna de botões grandes no chão do vale.
+func stand_menu():
+	var opening=game.opening
+	var area=safe(self)
+	area.position-=opening.position
+	var u=unit(self)
+	var shown=opening.buttons.duplicate()
+	if OS.has_feature("web") or OS.has_feature("ios"):
+		opening.buttons[3].hide()
+		shown.pop_back()
+	if not OS.has_feature("web"):shown.append(server_button)
+	server_button.visible=not OS.has_feature("web") and opening.buttons[2].visible
+	var wide=minf(300*u,area.size.x-40*u)
+	var y=area.end.y-(shown.size()*64+52)*u
+	for b in shown:
+		b.size=Vector2(wide,56*u)
+		b.position=Vector2(area.get_center().x-wide/2,y)
+		b.add_theme_font_size_override("font_size",int((14 if b==server_button else 20)*u))
+		y+=64*u
+	opening.mute_button.scale=Vector2.ONE*u*.86
+	opening.mute_button.position=Vector2(area.end.x-60*u,area.position.y+12*u)
+
 func place_menu():
 	var opening=game.opening
+	if standing:
+		stand_menu()
+		name_server()
+		return
+	for b in opening.buttons:
+		b.size=Vector2(452,84)
+		b.add_theme_font_size_override("font_size",30)
+	server_button.size=Vector2(916,84)
+	server_button.add_theme_font_size_override("font_size",26)
 	var area=safe(self)
 	area.position-=opening.position
 	for i in 4:
 		var b=opening.buttons[i]
 		var rise=clampf(b.position.y-(380+i*73),0,20)
 		b.position=Vector2(182+i%2*464,408+i/2*92+rise)
-	if OS.has_feature("ios"):opening.buttons[3].hide() # no iOS o app não se fecha sozinho
-	var last=opening.buttons[3]
+	if OS.has_feature("ios") or OS.has_feature("web"):opening.buttons[3].hide() # ali o jogo não se fecha sozinho
+	if OS.has_feature("web"):opening.buttons[2].position.x=414
 	server_button.position=Vector2(182,592)
-	server_button.visible=opening.buttons[2].visible
+	server_button.visible=opening.buttons[2].visible and not OS.has_feature("web")
+	name_server()
+	opening.mute_button.scale=Vector2.ONE*1.45
+	opening.mute_button.position=area.end-Vector2(96,96)
+
+func name_server():
+	var opening=game.opening
+	var last=opening.buttons[3]
 	server_button.disabled=last.disabled
 	server_button.modulate.a=last.modulate.a
 	var url=game.server_url()
 	server_button.text="Servidor  ·  "+(url if url!="" else "toque para informar o endereço")
 	if game.data.is_empty():opening.buttons[0].text="Informar servidor" if url=="" else "Conectando..."
 	if opening.popup.visible:opening.mute_button.hide() # ficaria por cima das opções ampliadas
-	opening.mute_button.scale=Vector2.ONE*1.45
-	opening.mute_button.position=area.end-Vector2(96,96)
 
 # Quanto subir a tela para o campo em foco ficar acima do teclado virtual.
 func raise():
-	var height=keyboard if keyboard>=0 else float(DisplayServer.virtual_keyboard_get_height()) if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0.0
+	var height=raise_height()
 	if height<=0:return 0.0
 	var field=typing()
 	if field==null:return 0.0
@@ -394,6 +597,17 @@ func raise():
 	var bottom=top+field.size.y*pose.get_scale().y
 	var free=get_viewport().get_visible_rect().size.y-height/stretch(self)
 	return clampf(bottom+8-free,0,maxf(0,top-safe(self).position.y-(stages[win].zone.position.y if stages.has(win) else 0.0)))
+
+# O navegador não informa a altura do teclado: é o que a área visível perdeu.
+func watch_web_keyboard(dt):
+	web_check-=dt
+	if web_check>0:return
+	web_check=.15
+	if typing()==null:
+		web_keyboard=0.0
+		return
+	var lost=JavaScriptBridge.eval("(function(){var v=window.visualViewport;return v?Math.max(0,window.innerHeight-v.height-v.offsetTop)*(window.devicePixelRatio||1):0})()")
+	web_keyboard=float(lost) if lost!=null and float(lost)>80*density() else 0.0
 
 func typing():
 	var win=top_window()
@@ -517,7 +731,7 @@ func drag_map(e):
 func pinch(from,to,factor):
 	var center=get_viewport().get_visible_rect().size/2
 	var held=game.cam+(from-center)/game.zoom
-	game.zoom=clampf(game.zoom*factor,ZOOM_MIN,ZOOM_MAX)
+	game.zoom=clampf(game.zoom*factor,ZOOM_MIN,ZOOM_MAX*closer(self))
 	# Seguindo o habitante, a pinça só aproxima; com a câmera livre, o ponto fica sob os dedos.
 	if not game.follow:look_at_point(held-(to-center)/game.zoom)
 
@@ -536,6 +750,7 @@ func lift_finger(e):
 
 func raise_height():
 	if keyboard>=0:return keyboard
+	if OS.has_feature("web"):return web_keyboard
 	return float(DisplayServer.virtual_keyboard_get_height()) if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0.0
 
 # --- Sistema ---

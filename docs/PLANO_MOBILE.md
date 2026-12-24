@@ -101,7 +101,7 @@ Tamanhos: M1 grande, M2 médio, M3 pequeno a médio (muita configuração e pouc
 1. ~~Primeiro alvo~~ **Respondido: os dois (web e Android).**
 2. iOS entra no escopo? Você tem Mac e conta Apple?
 3. Quem hospeda e paga o servidor, e o jogo terá conta ou continua só com chave local?
-4. Paisagem apenas na v1?
+4. ~~Paisagem apenas na v1?~~ **Respondido: no navegador do celular o jogo funciona em pé e deitado; o app Android/iOS segue só deitado.**
 5. Nome do app e da loja: "NEXORIA" ou "Terra Viva"? Pacote (`tech.tironi...`)?
 6. A integração com OpenAI sai do mobile na v1?
 
@@ -110,3 +110,10 @@ Tamanhos: M1 grande, M2 médio, M3 pequeno a médio (muita configuração e pouc
 2. **Toolchain Android** (precisa de downloads grandes, vou pedir confirmação): JDK 17, Android SDK, export templates do Godot 4.8 e um keystore de teste. Depois, criar o preset Android e gerar um APK de teste.
 3. **HUD de toque:** alvos de 48 dp, área segura, teclado virtual e botão Voltar. Depende do HUD novo (inventário em coluna) que está em outro prompt, então convém fazer depois dele.
 4. **Servidor público:** autenticação, limites e backup (frente A) antes de qualquer lançamento.
+
+## 8. Web no celular
+
+Feito: modo toque ligado sozinho no navegador do celular e tela em pé (menu, criação, HUD, painéis e janelas), com giro a qualquer momento.
+Teste: `test_celular.gd`, com `NEXORIA_TOUCH=<pixels por ponto>` e `NEXORIA_SIZE=390x844`; as capturas saem em `NEXORIA_SHOTS`.
+
+Falta: tela cheia e instalar na tela inicial, área segura do navegador, download menor (compressão e música sob demanda) e teste em aparelhos reais.
