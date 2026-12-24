@@ -15,6 +15,11 @@ var prefixo=""
 var log_={}
 var clipe
 var legenda_atual=null
+var porco
+var antigo          # último quadro do plano anterior, sem letras: some por cima do novo
+var mistura=0       # quadros que faltam da passagem
+var limpo=false     # desenhando só para guardar esse quadro
+const PASSAGEM=0.36 # s de fusão entre planos
 var W
 var H
 var V
@@ -37,6 +42,7 @@ func setup():
 	stage.V=V
 	stage.W=float(W)
 	stage.H=float(H)
+	porco=ImageTexture.create_from_image(Image.load_from_file(here+"/porco.png"))
 	out.add_child(stage)
 	veu=Sprite2D.new()
 	veu.texture=vinheta()
@@ -96,8 +102,20 @@ func shot():
 		warm=1
 		show()
 		return
-	out.grab()
-	if frame%3==0:log_.quadros[str(frame)]=stage.boxes.duplicate()
+	if limpo:
+		# Este desenho não entra no filme: é o plano que sai, guardado para a fusão.
+		antigo=ImageTexture.create_from_image(out.get_texture().get_image())
+		limpo=false
+		mistura=passagem()
+	else:
+		out.grab()
+		if frame%3==0:log_.quadros[str(frame)]=stage.boxes.duplicate()
+		if mistura>0:mistura-=1
+		var q=plano()
+		if frame+1==int(q.de+q.quadros) and frame+1<int(R.total):
+			limpo=true
+			top.queue_redraw()
+			return
 	frame+=1
 	if frame>=int(R.total):
 		RenderingServer.frame_post_draw.disconnect(shot)
@@ -108,6 +126,9 @@ func shot():
 		quit()
 	else:show()
 
+func passagem()->int:
+	return roundi(PASSAGEM*float(R.fps))
+
 func linha(texto,cx,y,cell,in_t,out_t,tipo="legenda"):
 	Letras.paint(top,texto,cx,y,cell,in_t,out_t)
 	var w=Letras.width(texto.to_upper())*cell
@@ -117,6 +138,10 @@ func titles():
 	var s=frame/float(R.fps)
 	var q=plano()
 	if not stage.visible:reserva(q)
+	if limpo:return
+	if mistura>0:
+		var k:float=mistura/float(passagem()+1)
+		top.draw_texture_rect(antigo,Rect2(0,0,W,H),false,Color(1,1,1,k*k*(3-2*k)))
 	var cx=(60+960)/2.0 if V else 960.0
 	for g in R.legendas:
 		if s<g.de or s>=g.ate:continue
@@ -141,8 +166,18 @@ func titles():
 			top.draw_set_transform(Vector2.ZERO)
 			var w=Letras.width("NEXORIA")*cell
 			stage.boxes.append(["titulo","Nexoria",cx-w/2,y,w,7*cell,"",false])
-			if e>0.6:linha("Um jogo de Tironi Tech",cx,y+cell*7+(56 if V else 44),6.0,e-0.6,9,"titulo")
-	# clarão curto na virada para o salto tecnológico e fim em preto
+			if e>0.6:
+				# A assinatura do estúdio: o porquinho, o nome e de quem ele é.
+				var yy=y+cell*7+(56 if V else 44)
+				var alto=66.0
+				var largo=alto*porco.get_width()/porco.get_height()
+				var nome=Letras.width("PORK BELLY STUDIOS")*6.0
+				var x0=cx-(largo+22+nome)/2.0
+				top.draw_texture_rect(porco,Rect2(x0,yy-14,largo,alto),false,Color(1,1,1,clampf((e-0.6)/0.3,0,1)))
+				linha("Pork Belly Studios",x0+largo+22+nome/2.0,yy,6.0,e-0.6,9,"titulo")
+				linha("Estúdio de games da TironiTech",cx,yy+72,4.0,e-0.85,9,"titulo")
+	# começa e termina em preto
+	if s<0.45:top.draw_rect(Rect2(0,0,W,H),Color(0,0,0,1-s/0.45))
 	var fim=R.total/float(R.fps)-s
 	if fim<0.5:top.draw_rect(Rect2(0,0,W,H),Color(0,0,0,1-fim/0.5))
 

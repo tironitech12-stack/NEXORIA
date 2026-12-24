@@ -4,6 +4,8 @@ import sys
 from math import gcd
 from pathlib import Path
 
+from collections import defaultdict
+
 import numpy as np
 import pyloudnorm
 import soundfile as sf
@@ -235,7 +237,9 @@ def build(f):
         for j in range(k):
             put(at + j * cada, step(rng.uniform(.8, 1.2)), db, de + (para - de) * j / k)
 
-    P = {p["nome"]: (p["inicio"], p["dura"], p["compasso"] / 4) for p in r["planos"]}
+    # Cena fora do corte: o som dela cai depois do fim e não entra.
+    P = defaultdict(lambda: (r["total"] / R.FPS + 10, 1.0, .5))
+    P.update({p["nome"]: (p["inicio"], p["dura"], p["compasso"] / 4) for p in r["planos"]})
     # 1 a 4: fogo, machado, martelo, casas (os golpes usam a mesma conta das cenas)
     t, d, b = P["fogueira"]
     bed(t, fire(d + .5), -15); bed(t, crickets(d + .3), -23); bed(t, wind(d), -24)
@@ -324,7 +328,7 @@ def build(f):
     put(t, boom(1.6, 50), -9)
     for k in range(3):
         put(t + ac - (3 - k) * b, pop(880), -17)
-    voo = d - ac + P["subida"][1]
+    voo = d - ac + next((p["dura"] for p in r["planos"] if p["nome"] == "subida"), 0)
     x = motor(voo + 1.0)
     u = np.linspace(0, 1, len(x))
     put(t + ac, x * np.minimum(1, u * 22) * (1 - u) ** .8, -7); put(t + ac, boom(3, 36), -2)

@@ -6,6 +6,7 @@ extends RefCounted
 
 const FX=preload("res://effects.gd")
 const Rig=preload("res://rig.gd")
+const Arms=preload("res://arms.gd")
 enum {REST,WALK,TALK,SLEEP,FLEE,CARRY,HIT,CUT,HUNT,CARE,SEW,FISH,OTHER}
 
 const CELL=24.0
@@ -39,6 +40,9 @@ class Body:
 	var squash_v:=0.0
 	var hair:=0.0
 	var hair_v:=0.0
+	var hands:=[Arms.HANG[0],Arms.HANG[1]] # mão em relação ao ombro, com mola
+	var hand_v:=[Vector2.ZERO,Vector2.ZERO]
+	var want:=[Vector2.ZERO,Vector2.ZERO]  # onde o trabalho pede as mãos (effects.gd)
 	var act:=""
 	var kind:=REST
 	var base:=REST            # pose pelo texto da ação, antes de olhar a espera
@@ -368,6 +372,8 @@ func chase(b:Body,h:float,cruise:float,accel:float,brake:float)->Vector2:
 
 # Tudo no lugar e sem mola em movimento.
 func quiet(b:Body)->bool:
+	for k in 2:
+		if b.hand_v[k].length_squared()>0.01 or b.hands[k].distance_squared_to(Arms.HANG[k])>0.04:return false
 	return b.speed==0 and b.path.is_empty() and b.go==0 and b.face==b.side and absf(b.lean_v)+absf(b.squash_v)+absf(b.hair_v)<0.004 and absf(b.lean)+absf(b.squash)+absf(b.hair)<0.002
 
 func springs(b:Body,h:float,lean_to:float):
@@ -419,8 +425,50 @@ func human(b:Body,i:int,h:float,toward:float):
 			b.squash_v-=1.5
 			b.hair_v-=2.4
 		b.beat=u
+	arms(b,i,h)
 	# Quem trabalha ou conversa segue ativo; os demais descansam quando a pose termina.
 	b.still=b.kind in [REST,SLEEP] and b.work==0 and b.sit==0 and b.talk==0 and b.rest==(1.0 if laid else 0.0) and quiet(b)
+
+# Para onde cada mão vai; a mola dá o peso: atrasa, passa um pouco do ponto e assenta.
+func arms(b:Body,i:int,h:float):
+	var alive:=0.0 if calm else 1.0
+	var speaking:=speech(b)
+	for k in 2:
+		var s:=1.0-2.0*k
+		var to:Vector2=Arms.HANG[k]
+		var w:=15.0
+		var z:=0.55
+		if b.go>0:
+			# Oposto às pernas; na fuga, dobrados e altos; com peso, mais juntos do corpo.
+			var wave:=-sin((b.phase+k+0.5)*PI)*b.go
+			var along:=clampf(b.vel.x/40.0,-1,1)
+			to+=Vector2(wave*(2.6*absf(along)+0.3*s),-absf(wave)*0.7-(1-absf(along))*wave*1.5)
+			if b.kind==FLEE:to+=Vector2(2.2,-3.6+wave)*b.go
+			elif b.load>0.35:to=to.lerp(Vector2(s*0.3,4),0.6)
+		var lively:=speaking if k==0 else speaking*clampf(sin(clock*1.3+i)*3,0,1)
+		if lively>0:
+			var gesture:=Vector2(4.6+sin(clock*5.1)*1.4*alive,-1+cos(clock*3.7)*2.2*alive) if k==0 else Vector2(-3.5+sin(clock*4.3)*alive,0.5+cos(clock*3.3)*alive)
+			to=to.lerp(gesture,lively)
+		elif b.talk>0:to+=Vector2(s*0.4,-0.3)*b.talk
+		if b.kind==CARRY and b.rest<=0:
+			# Tábuas e toras no colo, pelas duas pontas; o saco de sementes na mão da frente.
+			if b.act.contains("sementes"):
+				if k==0:to=Vector2(3.5,1)
+			else:to=Vector2(s*3.6,2.4)
+			w=28.0
+		if b.rest>0.3:to=Arms.HANG[k]
+		elif b.work>0.12 and b.kind!=OTHER:
+			to=Arms.HANG[k].lerp(b.want[k],b.work) if b.want[k]!=Vector2.ZERO else to
+			w=34.0
+			z=0.8
+		Arms.drive(b.hands,b.hand_v,k,to,0.0 if calm else w,z,h)
+
+# Quanto a pessoa está com a palavra neste instante.
+func speech(b:Body)->float:
+	if b.talk<=0:return 0.0
+	var mine=(int(clock/2.6)+b.turn)&1==0
+	var u:=fposmod(clock,2.6)
+	return b.talk*(1.0 if mine else 0.0)*smoothstep(0,0.3,u)*(1-smoothstep(2.2,2.6,u))
 
 # A árvore treme no ritmo de FX.cycle(elapsed); por isso só o martelo e os vizinhos têm fase própria.
 func swing_time(b:Body,i:int)->float:
@@ -617,10 +665,8 @@ func draw_person(c,b:Body,i:int):
 		# No alto o tronco recua; no golpe ele acompanha a ferramenta.
 		lean+=(lift*0.17-0.05)*b.work*power
 		nod+=maxf(0,lift)*0.8*power
-	var speaking:=0.0
+	var speaking:=speech(b)
 	if b.talk>0:
-		var mine=(int(clock/2.6)+b.turn)&1==0
-		speaking=b.talk*(1.0 if mine else 0.0)*smoothstep(0,0.3,fposmod(clock,2.6))*(1-smoothstep(2.2,2.6,fposmod(clock,2.6)))
 		nod+=alive*b.talk*(maxf(0,sin(clock*6.5))*0.7*speaking+maxf(0,sin(clock*3.1+i))**6*1.1*(1-speaking))
 		tilt=0.05*sin(clock*2.4+i)*b.talk*alive
 	tilt+=b.hair*0.22
@@ -632,6 +678,7 @@ func draw_person(c,b:Body,i:int):
 		pen.draw_set_transform_matrix(root)
 		FX.raft(c,Vector2.ZERO,b.go>0.3)
 		upper(b,rig,root,sx,sy,lean,Vector2(0,-2),nod,tilt,i,false,22)
+		limbs(b,rig,root,sx,sy,lean,Vector2(0,-2))
 		return
 	if laid>0:
 		root=view*Transform2D(-PI/2*0.94*laid*signf(sx),base+Vector2(12.5*signf(sx),-3.5)*laid)
@@ -659,31 +706,48 @@ func draw_person(c,b:Body,i:int):
 		limb.y=maxf(limb.y,0.3)
 		pen.draw_set_transform_matrix(root*Transform2D(Vector2(sx,0),limb,top))
 		pen.draw_texture_rect_region(rig.tex,Rect2(column-10,0,7,length),Rect2(column,rig.legs,7,length))
+	var off:=Vector2(0,drop-bob-(b.squash*14 if b.kind==CARRY else 0.0))
 	upper(b,rig,root,sx,sy,lean,Vector2(0,drop-bob),nod,tilt,i,b.rest>0.6,rig.hip)
 	FX.flesh=rig.skin
 	var out:=signf(sx)
-	# Sem a análise do desenho (primeiros quadros) a cor da pele é desconhecida: sem braço sobreposto.
-	if b.go>0.05 and b.work<0.2 and rig.ready:arms(b,root,lean,bob,out,fleeing)
 	if b.kind==CARRY and b.rest<=0:bundle(b,root,lean,bob,out)
-	if speaking>0.02:
-		# Gesto de quem está com a palavra: a mão sobe e desenha a frase no ar.
-		pen.draw_set_transform_matrix(root*Transform2D(Vector2(out,0),Vector2(0,1),Vector2.ZERO))
-		var hand=Vector2(7,-9).lerp(Vector2(11+sin(clock*5.1)*2.2*alive,-15+cos(clock*3.7)*2.4*alive),speaking)
-		limb_line(Vector2(4.5,-13+drop),hand,rig.skin)
-		if sin(clock*1.3+i)>0.2:limb_line(Vector2(-4.5,-13+drop),Vector2(-7.5,-9).lerp(Vector2(-10+sin(clock*4.3)*1.5*alive,-12),speaking),rig.skin)
 	if b.rest>0.9:
 		pen.draw_set_transform_matrix(view)
 		FX.perform(c,b.info,base+Vector2(-4*out,8),"Descansando",0.28,clock)
 	elif b.work>0.12 and b.kind!=OTHER:
 		var at=Vector2.ZERO
+		# Caça mira no mundo; o resto trabalha virado para o lado do corpo.
+		var mirror:=out
+		var rise:=drop-bend
 		if b.kind==HUNT:
 			pen.draw_set_transform_matrix(view)
 			at=base
-		else:pen.draw_set_transform_matrix(view*Transform2D(Vector2(out,0),Vector2(0,1),base+Vector2(0,drop-bend)))
-		FX.perform(c,b.info,at,b.act,lift,swing_at)
+			mirror=1.0
+			rise=0.0
+		else:pen.draw_set_transform_matrix(view*Transform2D(Vector2(out,0),Vector2(0,1),base+Vector2(0,rise)))
+		# As ferramentas saem das mãos de verdade, e o trabalho diz onde elas precisam estar.
+		var trunk:=Transform2D(Vector2(sx*(1-0.6*b.squash),0),Vector2(-lean,sy),off)
+		var held:=[]
+		for k in 2:
+			var p:Vector2=trunk*(Arms.JOINTS[k]+b.hands[k])
+			held.append(Vector2(p.x*mirror,p.y-rise))
+		var want:=[]
+		FX.perform(c,b.info,at,b.act,lift,swing_at,held,want)
+		var back:=trunk.affine_inverse()
+		for k in 2:
+			b.want[k]=back*Vector2(want[k].x*mirror,want[k].y+rise)-Arms.JOINTS[k] if k<want.size() else Vector2.ZERO
 		var item=FX.hand_item(b.info,c.data.tiles)
 		if item in ["Fruta","Fibra","Tora","Pedra","Tábua","Metal","Minério","Agulha de osso","Peixe","Carne"]:
-			pen.draw_texture_rect(c.art[c.ICONS[item]],Rect2(at+Vector2(7,-15+lift*3),Vector2(10,10)),false)
+			pen.draw_texture_rect(c.art[c.ICONS[item]],Rect2(at+held[0]+Vector2(-2,-8),Vector2(10,10)),false)
+	limbs(b,rig,root,sx,sy,lean,off)
+
+# Os braços por cima do que seguram: o punho fecha sobre o cabo.
+func limbs(b:Body,rig:Rig.Person,root:Transform2D,sx:float,sy:float,lean:float,off:Vector2):
+	if not rig.arms or b.rest>0.6:return
+	pen.draw_set_transform_matrix(root*Transform2D(Vector2(sx*(1-0.6*b.squash),0),Vector2(-lean,sy),off))
+	for k in [1,0]:
+		if rig.cloak and b.hands[k].distance_squared_to(Arms.HANG[k])<0.4:continue
+		Arms.paint(pen,rig,k,Arms.JOINTS[k],b.hands[k])
 
 # De longe a pessoa tem poucos pixels: corpo inteiro com passo e balanço, em três chamadas.
 func small(b:Body,rig:Rig.Person,base:Vector2):
@@ -700,6 +764,10 @@ func small(b:Body,rig:Rig.Person,base:Vector2):
 		pen.draw_set_transform_matrix(view*Transform2D(Vector2(1,0),Vector2(-b.lean,1),base-Vector2(0,bob)))
 		FX.flesh=rig.skin
 		bundle(b,view*Transform2D(0,base),b.lean,bob,signf(sx))
+	if rig.arms:
+		pen.draw_set_transform_matrix(view*Transform2D(Vector2(sx,0),Vector2(-b.lean,1+b.squash),base-Vector2(0,bob)))
+		for k in [1,0]:
+			if not rig.cloak:Arms.paint(pen,rig,k,Arms.JOINTS[k],b.hands[k])
 
 # Tronco, barra da roupa, cabeça e cabelo. Cada parte gira na junta, então nada se solta.
 func upper(b:Body,rig:Rig.Person,root:Transform2D,sx:float,sy:float,lean:float,off:Vector2,nod:float,tilt:float,i:int,asleep:bool,hip:int):
@@ -730,42 +798,22 @@ func blink(i:int)->bool:
 	var span=3.1+(i*7%5)*0.45-1.2*tired
 	return fposmod(clock+i*1.37,span)<0.12+0.2*tired
 
-func limb_line(a:Vector2,h:Vector2,skin:Color):
-	pen.draw_line(a,h,skin.darkened(0.45),3.2)
-	pen.draw_line(a,h,skin,2)
-
-# Braços em oposição às pernas; na fuga, dobrados e altos; com carga, seguram o peso.
-func arms(b:Body,root:Transform2D,lean:float,bob:float,out:float,fleeing:bool):
-	pen.draw_set_transform_matrix(root*Transform2D(Vector2(1,0),Vector2(-lean,1),Vector2(0,-bob)))
-	var along:=clampf(b.vel.x/40.0,-1,1)
-	for leg in 2:
-		var s:=float(leg*2-1)
-		var wave:=-sin((b.phase+leg+0.5)*PI)*b.go
-		if b.kind==CARRY and (s==out or not b.act.contains("sementes")):continue
-		var from=Vector2(s*5,-12)
-		var hand=Vector2(s*6+along*wave*2.6,-8-absf(wave)*0.8-(1-absf(along))*wave*1.6)
-		if fleeing:hand+=Vector2(out*2.5,-4.5+wave*1.5)
-		elif b.load>0.35:hand=hand.lerp(Vector2(s*5+out,-7.5),0.6)
-		pen.draw_line(from,hand,FX.flesh,2)
-
 # "Levando ...": o volume pesa a cada passo.
 func bundle(b:Body,root:Transform2D,lean:float,bob:float,out:float):
 	var bounce=b.squash*14
 	pen.draw_set_transform_matrix(root*Transform2D(Vector2(out,0),Vector2(-lean*out,1),Vector2(0,-bob-bounce)))
 	if b.act.contains("sementes"):
-		FX.dot(pen,Vector2(8,-10),3.4,Color("6a4a2a"))
-		FX.dot(pen,Vector2(8,-10),2.5,Color("b98a52"))
-		pen.draw_line(Vector2(6.5,-13),Vector2(9.5,-13),Color("ffce76"),1.4)
-		limb_line(Vector2(4.5,-13),Vector2(8,-12.5),FX.flesh)
+		FX.dot(pen,Vector2(7,-9),3.4,Color("6a4a2a"))
+		FX.dot(pen,Vector2(7,-9),2.5,Color("b98a52"))
+		pen.draw_line(Vector2(5.5,-12),Vector2(8.5,-12),Color("ffce76"),1.4)
 		return
-	# Tábuas e toras vão na cabeça, seguras pelas duas mãos, e afundam um pouco a cada passo.
-	for side in [-1.0,1.0]:limb_line(Vector2(side*5,-13),Vector2(side*9.5,-23.5),FX.flesh)
+	# Tábuas e toras no colo: os braços passam por cima e seguram pelas pontas.
 	if planks==null:
 		var layers=[]
 		for j in 3:
-			layers.append([box(-14,-26.8-j*2.5,28,3.6),Color("462919")])
-			layers.append([box(-14,-26.0-j*2.5,28,2),Color("d0924a") if j%2==0 else Color("aa6033")])
-		for x in [-6.0,6.0]:layers.append([box(x-0.6,-31.8,1.3,8.2),Color("edcf85")])
+			layers.append([box(-10,-9.6-j*2.3,20,3.2),Color("462919")])
+			layers.append([box(-10,-8.9-j*2.3,20,1.8),Color("d0924a") if j%2==0 else Color("aa6033")])
+		for x in [-5.0,4.0]:layers.append([box(x,-14.2,1.2,7.6),Color("edcf85")])
 		planks=FX.mesh_of(layers)
 	pen.draw_mesh(planks,null)
 

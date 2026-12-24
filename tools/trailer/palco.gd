@@ -5,6 +5,7 @@ extends Node2D
 const U=8.0
 const Rig=preload("res://rig.gd")
 const FX=preload("res://effects.gd")
+const Arms=preload("res://arms.gd")
 var folder=""
 var V=false
 var W=1920.0
@@ -50,6 +51,7 @@ func show_at(nome,seg,abs_,dura,tempo):
 	D=dura
 	beat=tempo
 	boxes=[]
+	vez={}
 	cam=Vector2.ZERO
 	zm=1.0
 	shake=Vector2.ZERO
@@ -364,8 +366,6 @@ func gente(id,x,y,o={}):
 		var rows=float(r.legs-r.hip+1)
 		c.draw_set_transform_matrix(trunk*Transform2D(Vector2(1,0),Vector2(sin(fase*PI)*0.10*go,1),Vector2(0,r.hip-29)))
 		c.draw_texture_rect_region(r.tex,Rect2(-10,0,20,rows),Rect2(0,r.hip,20,rows),cor)
-	# braço de trás antes do tronco
-	var pele=r.skin*cor
 	c.draw_set_transform_matrix(trunk)
 	c.draw_texture_rect_region(r.tex,Rect2(-10,-15,20,r.hip-13),Rect2(0,14,20,r.hip-13),cor)
 	var nod=o.get("nod",0.0)+0.5*go*(1-absf(sin(fase*PI-0.5)))
@@ -377,29 +377,43 @@ func gente(id,x,y,o={}):
 		var h=sin(T*1.6+seed_)*0.05-0.10*go
 		c.draw_set_transform_matrix(neck*Transform2D(Vector2(1,0),Vector2(h,1),Vector2(0,-2)))
 		c.draw_texture_rect_region(r.tex,Rect2(-10,0,20,r.strands),Rect2(20,13,20,r.strands),cor)
-	c.draw_set_transform_matrix(trunk)
-	if o.has("mao"):
-		if o.has("mao2"):braco(Vector2(-3.5,-12),o.mao2,pele)
-		if o.has("item"):
-			c.draw_set_transform_matrix(trunk*Transform2D(o.get("ang",0.0),o.mao))
-			call("item_"+o.item,cor)
-			c.draw_set_transform_matrix(trunk)
-		braco(Vector2(o.get("ombro",4.5),-12),o.mao,pele)
-	elif go>0.05:
-		for leg in 2:
-			var q=float(leg*2-1)
-			var wave=-sin((fase+leg+0.5)*PI)*go
-			braco(Vector2(q*4.6,-12),Vector2(q*5.0+wave*1.9,-7.6-absf(wave)*0.5),pele)
+	bracos(r,id,o,trunk,fase,go,seed_,cor)
 	c.draw_set_transform(Vector2.ZERO)
 	reg("pessoa",o.get("nome",id),Rect2(foot+Vector2(-9,-28)*s,Vector2(18,28)*s),o)
 	return trunk
 
-func braco(a,h,pele):
-	var e=(a+h)*0.5+Vector2(-0.5,1.2)
-	c.draw_line(a,e,pele.darkened(0.45),3.2)
-	c.draw_line(e,h,pele.darkened(0.45),3.2)
-	c.draw_line(a,e,pele,2)
-	c.draw_line(e,h,pele,2)
+# Os braços são os do próprio boneco (arms.gd), com mola: atrasam, passam um pouco e assentam.
+# o.mao e o.mao2 dizem onde a mão da frente e a de trás querem estar; o.tras manda o objeto para a de trás.
+var maos={}
+var vez={}
+func bracos(r,id,o,trunk,fase,go,seed_,cor):
+	var quem="%s:%s"%[scene,o.get("nome",id)]
+	vez[quem]=vez.get(quem,0)+1
+	var chave="%s:%d"%[quem,vez[quem]]
+	var tras=o.get("tras",false)
+	var alvo=[Vector2.ZERO,Vector2.ZERO]
+	for k in 2:
+		var nome="mao" if k==(1 if tras else 0) else ("" if tras else "mao2")
+		var to:Vector2=Arms.HANG[k]+Vector2(0,sin(T*2.1+seed_+k)*0.25)
+		if nome!="" and o.has(nome):to=o[nome]-Arms.JOINTS[k]
+		elif go>0.05:
+			var wave=-sin((fase+k+0.5)*PI)*go
+			to+=Vector2(wave*(2.6+0.3*(1-2*k)),-absf(wave)*0.7)
+		alvo[k]=Arms.reach(k,to)
+	var m=maos.get(chave)
+	if m==null or t-m.t>0.2 or t<m.t:
+		m={"hands":alvo.duplicate(),"v":[Vector2.ZERO,Vector2.ZERO],"t":t}
+		maos[chave]=m
+	for k in 2:Arms.drive(m.hands,m.v,k,alvo[k],30.0,0.62,t-m.t)
+	m.t=t
+	if o.has("item"):
+		var k=1 if tras else 0
+		c.draw_set_transform_matrix(trunk*Transform2D(o.get("ang",0.0),o.get("item_em",Arms.JOINTS[k]+m.hands[k])))
+		call("item_"+o.item,cor)
+	c.draw_set_transform_matrix(trunk)
+	for k in [1,0]:
+		if r.cloak and m.hands[k].distance_squared_to(Arms.HANG[k])<0.4:continue
+		Arms.paint(c,r,k,Arms.JOINTS[k],m.hands[k],cor)
 
 # Itens: a mão está na origem; +x é a ponta.
 func cabo(n,cor):
