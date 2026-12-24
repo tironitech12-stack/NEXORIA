@@ -45,12 +45,12 @@ BATIDA = 60 / 116
 CONSELHO = "Rouba a madeira do Davi."
 # painel: [x, y, altura, escala] em pixels do vídeo; câmera: [tempo, desvio x, desvio y (em blocos), zoom]
 RECORTES = {
-    "conselho_h": [("flora", painel("Conversa", 6.75, 4.0, [1240, 90, 760, 2.0], [0, 5, -1.6, 5], largura=960, nomes=["Flora"], direto=True, digita=[[-.1, 1.35, CONSELHO]]))],
-    "conselho_v": [("flora", painel("Conversa", 7.6, 2.4, [120, 672, 848, 2.5], [0, -0.5, 2.5, 5], largura=540, nomes=["Flora"], direto=True, rola=999, digita=[[-.6, .5, CONSELHO]]))],
-    "trama_h": [("vera", painel("Boatos", 462.2, 2.95, [1270, 120, 790, 2.0], [0, 3, 0, 5], largura=960, nomes=[]))],
+    "conselho_h": [("flora", painel("Conversa", 6.75, 4.0, [1240, 90, 760, 2.0], [0, 6.2, -1.6, 5], largura=960, nomes=["Flora"], direto=True, digita=[[-.1, 1.35, CONSELHO]]))],
+    "conselho_v": [("flora", painel("Conversa", 7.6, 2.4, [120, 690, 831, 2.45], [0, -0.5, 2.46, 4.7], largura=540, nomes=[], direto=True, rola=999, digita=[[-.6, .5, CONSELHO]]))],
+    "trama_h": [("vera", painel("Boatos", 462.2, 2.95, [1270, 120, 758, 2.0], [0, 3, 0, 5], largura=960, nomes=[]))],
     "trama_v": [("vera", painel("Boatos", 462.25, 1.95, [110, 830, 690, 2.8], [0, 0, 3, 6], largura=540, nomes=[]))],
     "cidade_h": cidade(FASES, 12.5, 30.7, 4.4, 5.0, BATIDA, 3.15),
-    "cidade_v": cidade(["madeira", "tijolo", "moderna", "torre"], 15, 31, 4.6, 5.0, BATIDA, 2.1),
+    "cidade_v": cidade(["madeira", "tijolo", "moderna", "torre"], 15.4, 28.7, 4.3, 4.6, BATIDA, 2.1),
 }
 
 

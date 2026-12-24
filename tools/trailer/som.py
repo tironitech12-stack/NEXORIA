@@ -257,6 +257,17 @@ def build(f):
     for k in (1, 2, 3):
         put(t + k * d / 4, boom(1.1, 62), -11); put(t + k * d / 4 + .02, chop(), -9); put(t + k * d / 4 - .25, whoosh(.3), -17)
     bed(t + d * .7, crickets(d * .4), -23)
+    # gameplay real: os instantes são os de recortes.py (digitação, resposta, moedas, troca de fase)
+    t, d, b = P["j_conselho"]
+    manda = .57 if V else 1.42
+    for k in range(int((manda - .15) / .075)):
+        put(t + .02 + k * .075 + rng.uniform(0, .02), key(), -17, .4)
+    put(t + manda, pop(620), -13, .4); bed(t, rain(d), -27); bed(t, birds(d, 6), -24)
+    t, d, b = P["j_trama"]
+    put(t + .12, moedas(), -13, -.3); bed(t, rain(d), -26)
+    t, d, b = P["j_cidade"]
+    for k in range(4 if V else 6):
+        put(t + k * 60 / 116, boom(1.0, 58), -10 + k * .4); put(t + k * 60 / 116 + .02, hammer(), -14)
     # 6 e 7: a moeda
     t, d, b = P["mercado"]
     put(t + d * .34, moeda(), -17, .2); put(t + d * .58, moeda(), -20, .1); put(t + d * .83, whoosh(.45, 300, 1800), -18, .1)

@@ -22,6 +22,14 @@ var chase=null
 var frame=0
 var photo=""
 
+# Só estes nomes sobre as cabeças: numa roda de gente eles se empilhariam. Roda depois de o jogo receber o pacote
+# e antes de desenhar, senão os nomes piscariam a cada pacote.
+class Nomes extends Node:
+	var dono
+	func _process(_dt):
+		for p in dono.game.data.get("people",[]):
+			if not p[3] in dono.clip.nomes:p[3]=""
+
 func _initialize():
 	setup.call_deferred()
 
@@ -57,6 +65,11 @@ func setup():
 	root.add_child(view)
 	game=load("res://main.tscn").instantiate()
 	view.add_child(game)
+	if clip.has("nomes"):
+		var n=Nomes.new()
+		n.dono=self
+		n.process_priority=1000
+		root.add_child(n)
 	game.demo=clip.get("modo","demo")=="demo"
 	game.subject=int(clip.get("pessoa",0))
 	var pic=TextureRect.new()
@@ -119,10 +132,6 @@ func step():
 	started=true
 	clock+=float(clip.get("velocidade",1.0))/60.0
 	var t=maxf(0,frame/60.0)
-	if clip.has("nomes"):
-		# Só estes nomes sobre as cabeças: numa roda de gente eles se empilhariam.
-		for p in game.data.people:
-			if not p[3] in clip.nomes:p[3]=""
 	camera(t)
 	panel(t)
 
