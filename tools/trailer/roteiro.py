@@ -19,7 +19,7 @@ SECOES = {
 CAUDA = {"h": 3.2, "v": 2.3}
 
 # (cena, seção, compasso, compasso no vertical ou None). O fim de um plano é o começo do próximo.
-# Nome com "j_": gameplay real, gravado na fase 2; por ora aparece um quadro com o lugar marcado.
+# Nome com "j_": gameplay real, gravado por recortes.py.
 PLANOS = [
     ("fogueira", "M", 0, 0),
     ("machado", "M", 2, 1.5),

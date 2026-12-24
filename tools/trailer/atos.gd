@@ -780,7 +780,7 @@ func draw_ideia(i):
 			tela(cx,liga)
 			var digita=sin(t*21)*0.8
 			var pronto=io(ate(t/D,0.5,0.62))
-			gente("m7",cx-44,gy,{"face":1,"mao":Vector2(9,-15+digita).lerp(Vector2(11,-20),pronto),"mao2":Vector2(6,-14-digita),"nod":-0.5*pronto,"grupo":"mesa"})
+			gente("m7",cx-48,gy,{"k":1.7,"face":1,"mao":Vector2(9,-17+digita).lerp(Vector2(11,-20),pronto),"mao2":Vector2(7,-17-digita),"nod":-0.5*pronto,"grupo":"mesa"})
 		3:light(cx,gy-56,36,Color(0.3,0.75,0.95,0.28*liga))
 
 # A tela: linhas de código, depois o foguete em traço azul.
@@ -951,9 +951,9 @@ func draw_titulo(i):
 			for r in rua:casa(r[1],r[0],gy-p(20,27),{"k":r[2],"luz":1.0,"sombra":false})
 			moinho(p(108,64),gy-p(20,27),p(0.5,0.5))
 			fumaca(p(-4,-14)+p(8.2,10.7),gy-p(45,60),{"alto":26,"a":0.3,"n":8,"grosso":0.6})
-			var fila=p([["m5",-62],["h1",-37],["m1",-12],["m4",13],["h4",38],["m7",63]],[["h1",-40],["m1",-14],["m4",12],["m7",38]])
+			var fila=p([["m5",-59],["h1",-23],["m1",16],["m4",26],["m7",58]],[["h1",-34],["m1",5],["m4",13]])
 			for j in fila.size():
-				gente(fila[j][0],fila[j][1],gy+8,{"face":1 if j%2==0 else -1,"nod":-0.7,"olha":0.03*sin(T*0.9+j),"cor":tint.lerp(Color(1,0.85,0.7),0.4)})
+				gente(fila[j][0],fila[j][1],gy-p(14,20),{"k":p(0.6,0.7),"face":1 if j%2==0 else -1,"nod":-0.7,"olha":0.03*sin(T*0.9+j),"cor":tint.lerp(Color(1,0.85,0.7),0.4)})
 		3:
 			var rua=p([[-42.0,18],[-4.0,18],[37.0,20],[79.0,30]],[[-55.0,16],[-14.0,18],[31.0,30]])
 			for r in rua:light(r[0],gy-p(30,38),r[1],Color(1,0.62,0.25,0.30))

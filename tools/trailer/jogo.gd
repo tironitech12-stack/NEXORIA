@@ -11,6 +11,7 @@ var peer
 var asked=false
 var state={}
 var rev=0
+var drawn={} # desenhos próprios que passaram pela captura
 var clock=-PREROLL
 var game
 var view
@@ -33,7 +34,10 @@ func setup():
 		var line=f.get_line()
 		if line=="":continue
 		var cut=line.find("\t")
-		packets.append([float(line.substr(0,cut))/1000.0,line.substr(cut+1)])
+		# "s" é o segundo da captura em que o recorte começa; o que veio antes só monta o estado do vale.
+		var when=float(line.substr(0,cut))/1000.0-float(clip.get("s",0.0))
+		if when<-PREROLL:take(line.substr(cut+1))
+		else:packets.append([when,line.substr(cut+1)])
 	var port=int(clip.get("porta",17431))
 	assert(tcp.listen(port,"127.0.0.1")==OK,"Porta do eco ocupada")
 	OS.set_environment("NEXORIA_WS","ws://127.0.0.1:%d"%port)
@@ -76,7 +80,7 @@ func serve():
 	while peer.get_available_packet_count()>0:
 		var req=JSON.parse_string(peer.get_packet().get_string_from_utf8())
 		asked=true
-		if req.op=="Hello" or (req.op=="Poll" and int(req.get("have",0))!=rev):
+		if req.op in ["Hello","Sprites"] or (req.op=="Poll" and int(req.get("have",0))!=rev):
 			due()
 			full()
 	if not asked or packets.is_empty() or packets[0][0]>clock:return
@@ -93,6 +97,8 @@ func take(text):
 	var raw=JSON.parse_string(text)
 	state=Delta.apply(state,raw.delta) if raw.has("delta") else raw
 	rev=int(raw.rev)
+	for part in [raw,raw.get("delta",{})]:
+		if part.get("sprites") is Dictionary:drawn.merge(part.sprites,true)
 
 func due():
 	while not packets.is_empty() and (state.is_empty() or packets[0][0]<=clock):take(packets.pop_front()[1])
@@ -100,6 +106,7 @@ func due():
 func full():
 	var packet=state.duplicate()
 	packet.rev=rev
+	packet.sprites=drawn
 	peer.send_text(JSON.stringify(packet))
 	asked=false
 
@@ -111,8 +118,11 @@ func step():
 		return
 	started=true
 	clock+=float(clip.get("velocidade",1.0))/60.0
-	if clip.has("quadro_inicial") and clock<0:pass
 	var t=maxf(0,frame/60.0)
+	if clip.has("nomes"):
+		# Só estes nomes sobre as cabeças: numa roda de gente eles se empilhariam.
+		for p in game.data.people:
+			if not p[3] in clip.nomes:p[3]=""
 	camera(t)
 	panel(t)
 
@@ -145,8 +155,8 @@ func camera(t):
 		at+=chase
 	game.zoom=z
 	if clip.get("dentro",false):
-		game.follow=true
-		game.cam=game.positions.get(int(game.data.id),game.cam)
+		game.follow=false
+		game.cam=game.positions.get(int(game.data.id),game.cam)+at
 	else:
 		game.follow=false
 		game.cam=at
@@ -158,16 +168,33 @@ func panel(t):
 		game.hud.hide()
 		return
 	game.hud.show()
-	game.direct_chat=false
+	game.hud.alert.self_modulate.a=0
+	game.direct_chat=clip.get("direto",false)
 	for c in game.hud.get_children():
 		# Só o painel e o balão: o resto do HUD fica recolhido para a leitura caber no plano.
-		if mode=="painel" and c is CanvasItem and c!=game.hud.sidebar and c!=game.hud.balloon:c.visible=false
+		if mode=="painel" and c is CanvasItem and c!=game.hud.sidebar:c.modulate.a=0
 	if clip.has("aba") and game.tab!=clip.aba and clock>-1.5:game.show_tab(clip.aba)
+	var side=game.hud.sidebar
+	if mode=="painel" and is_instance_valid(side):
+		if game.hud.folds.side.folded():game.hud.folds.side.set_folded(false)
+		game.hud.deadline=-1.0
+		side.visible=true
+		if clip.has("painel"):
+			# [x, y, altura, escala] em pixels do vídeo: só a posição muda; o painel e o texto são os do jogo.
+			var r=clip.painel
+			var k=float(clip.get("largura",quadro.x))/quadro.x
+			var to=game.hud.get_global_transform_with_canvas().affine_inverse()
+			if side.has_meta("tween"):side.get_meta("tween").kill()
+			side.size=Vector2(game.hud.RIGHT,float(r[2])/float(r[3]))
+			side.scale=to.get_scale()*k*float(r[3])
+			side.position=to*(Vector2(r[0],r[1])*k)
+			side.scroll.scroll_vertical=int(clip.get("rola",0))
 	for line in clip.get("digita",[]):
 		# Texto entrando letra a letra no campo de conversa, no tempo em que foi enviado de verdade.
 		if t>=line[0] and t<=line[1] and is_instance_valid(game.entry):
 			var n=int(ceil(line[2].length()*(t-line[0])/maxf(0.01,line[1]-line[0]-0.25)))
 			game.entry.text=line[2].substr(0,n)
+			game.entry.caret_column=n
 		elif t>line[1] and is_instance_valid(game.entry) and game.entry.text==line[2]:game.entry.text=""
 	if mode=="balao":
 		for c in game.hud.get_children():

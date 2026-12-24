@@ -1,7 +1,7 @@
 extends SceneTree
 # Grava o filme inteiro (ou fotos dele) num formato, com legendas, título e áreas de cada elemento para a checagem.
 # godot --path apps/client-godot --script filme.gd -- roteiro.json pasta_da_arte saida.mkv ffmpeg escala [foto prefixo seg,seg…]
-# Os planos j_* são gameplay real: se houver <pasta da saída>/jogo_<formato>/<nome>.mkv a montagem o coloca por cima (fase 2).
+# Os planos j_* são gameplay real: quadros de <trabalho>/jogo_<formato>/<nome>/, desenhados por baixo das legendas.
 const Letras=preload("cartela.gd")
 var R
 var out
@@ -18,10 +18,6 @@ var legenda_atual=null
 var W
 var H
 var V
-const RESERVA={
-	"j_conselho":["CONVERSA COM UM MORADOR","O jogador digita um conselho","e a pessoa responde"],
-	"j_trama":["O BANDO EM AÇÃO","Cobrança, roubo ou briga","de verdade no servidor"],
-	"j_cidade":["CASAS E PRÉDIOS NO MAPA","As moradias evoluindo","vistas de cima"]}
 
 func _initialize():
 	setup.call_deferred()
@@ -151,7 +147,7 @@ func titles():
 	if fim<0.5:top.draw_rect(Rect2(0,0,W,H),Color(0,0,0,1-fim/0.5))
 
 func reserva(q):
-	# Fase 2: quadros do jogo real em <trabalho>/jogo_<formato>/<plano>/00001.jpg…; o <plano>.json traz as áreas dos painéis.
+	# Quadros do jogo real em <trabalho>/jogo_<formato>/<plano>/00001.jpg…; o <plano>.json traz as áreas dos painéis.
 	var pasta=OS.get_cmdline_user_args()[2].get_base_dir()+"/jogo_"+R.formato+"/"+q.nome
 	var foto=pasta+"/%05d.jpg"%(frame-int(q.de)+1)
 	if FileAccess.file_exists(foto):
@@ -160,14 +156,4 @@ func reserva(q):
 		if FileAccess.file_exists(pasta+".json"):
 			for a in JSON.parse_string(FileAccess.get_file_as_string(pasta+".json")):stage.boxes.append(a)
 		return
-	# Lugar marcado do gameplay real: moldura, o que entra ali e onde fica o painel do jogo.
-	top.draw_rect(Rect2(0,0,W,H),Color("16222c"))
-	for i in 40:top.draw_rect(Rect2(0,i*H/20.0+fposmod(frame*1.0,H/20.0)-H/20.0,W,H/40.0),Color(1,1,1,0.018))
-	var m=Rect2(60,560,900,940) if V else Rect2(96,90,1728,740)
-	top.draw_rect(m,Color("2f4a3c"))
-	top.draw_rect(m,Color("ffce76"),false,6)
-	var x=m.get_center().x
-	var y=m.get_center().y-150
-	Letras.paint(top,"Aqui entra o jogo real",x,y,6,9,9)
-	for i in 3:Letras.paint(top,RESERVA[q.nome][i],x,y+100+i*70,4 if V else 5,9,9)
-	stage.boxes.append(["painel",q.nome,m.position.x,m.position.y,m.size.x,m.size.y,"",false])
+	push_error("Falta gravar o recorte "+pasta+" (recortes.py)")

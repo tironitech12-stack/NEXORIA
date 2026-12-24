@@ -1,5 +1,5 @@
 """Som do trailer: Moinhos de vento, Armadilha e Nexoria emendadas nos tempos fortes, e os efeitos, todos sintetizados aqui.
-Uso: python som.py <pasta de saída>  -> som_h.wav e som_v.wav (mistura) e musica_h.wav e musica_v.wav, 48 kHz."""
+Uso: python som.py <pasta de saída>  -> som_h.wav e som_v.wav (mistura) e efeitos_h.wav e efeitos_v.wav (sem música), 48 kHz."""
 import sys
 from math import gcd
 from pathlib import Path
@@ -422,6 +422,6 @@ if __name__ == "__main__":
         level = np.sqrt(np.convolve((fx ** 2).mean(1), np.ones(n(.05)) / n(.05), "same"))
         level = np.convolve(level, np.hanning(n(.2)) / n(.1), "same")
         duck = 10 ** (-np.clip(level / .22, 0, 1) * 3 / 20)     # a música cede um pouco aos golpes fortes
-        for nome, x, alvo in ((f"som_{f}", music * duck[:, None] + fx * .8, -14), (f"musica_{f}", music, -14)):
+        for nome, x, alvo in ((f"som_{f}", music * duck[:, None] + fx * .8, -14), (f"efeitos_{f}", fx, -20)):
             print(nome, end="")
             sf.write(out / f"{nome}.wav", master(x, alvo), SR, subtype="PCM_16")
