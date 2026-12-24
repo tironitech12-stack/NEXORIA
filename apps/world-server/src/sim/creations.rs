@@ -24,6 +24,19 @@ pub struct Design {
     pub effect: String,
     #[serde(default)]
     pub time: u8,
+    /// Peças e insumos produzidos pelo vale ou por quem os descobriu.
+    #[serde(default)]
+    pub parts: matter::Parts,
+    #[serde(default)]
+    pub held: matter::Parts,
+    /// Do que são feitas as peças principais, para mostrar a quem pediu.
+    #[serde(default)]
+    pub bill: String,
+    /// Peças que ninguém no vale sabe obter ainda.
+    #[serde(default)]
+    pub unknown: Vec<String>,
+    #[serde(default)]
+    pub since: usize,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -52,12 +65,83 @@ impl Design {
             place: work.place.into(),
             effect: work.effect.into(),
             time: work.time.max(8),
+            parts: Default::default(),
+            held: Default::default(),
+            bill: String::new(),
+            unknown: vec![],
+            since: 0,
         }
+    }
+    /// Por que vai falhar, se a física não permite. Só se descobre testando.
+    fn law(&self) -> &'static str {
+        let known = !catalog::infer(&self.name, "").effect.is_empty();
+        matter::judge(&self.name, &self.description, known).law
+    }
+    pub(super) fn supplied(&self) -> bool {
+        self.parts
+            .iter()
+            .all(|(k, n)| self.held.get(k).copied().unwrap_or(0) >= *n)
+    }
+    /// Aplica o custo real. Os materiais da IA só somam em invenções fora do catálogo.
+    fn realize(&mut self, catalogued: bool, asked: matter::Parts) {
+        let real = matter::judge(&self.name, &self.description, catalogued);
+        if !real.law.is_empty() {
+            self.effect.clear();
+            return;
+        }
+        let machine = !real.parts.is_empty();
+        self.parts = real.parts;
+        if machine {
+            (self.boards, self.logs, self.fiber, self.stone) = (0, 0, 0, 0);
+            (self.handles, self.metal) = (0, 0);
+            self.effect = real.effect.into();
+            self.shape = real.shape.into();
+            self.place = real.place.into();
+            self.time = self.time.max(48);
+        }
+        if !catalogued {
+            for (k, n) in asked {
+                let small = n.min(20) as u8;
+                match k.as_str() {
+                    "Tábua" => self.boards = self.boards.max(n),
+                    "Cabo" => self.handles = self.handles.max(n),
+                    "Metal" => self.metal = self.metal.max(n),
+                    "Tora" => self.logs = self.logs.max(small),
+                    "Fibra" => self.fiber = self.fiber.max(small),
+                    "Pedra" => self.stone = self.stone.max(small),
+                    _ => {
+                        let v = self.parts.entry(k).or_default();
+                        *v = (*v).max(n);
+                    }
+                }
+            }
+        }
+        self.bill = self
+            .parts
+            .keys()
+            .filter_map(|k| civilization::made_of(k))
+            .collect::<Vec<_>>()
+            .join("\n");
+        self.unknown = self
+            .parts
+            .keys()
+            .filter(|k| !matter::village_makes(k))
+            .cloned()
+            .collect();
     }
 }
 
 impl Person {
     pub fn propose_creation(&mut self, name: &str, description: &str) -> bool {
+        self.propose_made(name, description, &serde_json::Value::Null)
+    }
+    /// Toda ideia é aceita. O que muda é o que a realidade cobra por ela.
+    pub fn propose_made(
+        &mut self,
+        name: &str,
+        description: &str,
+        materials: &serde_json::Value,
+    ) -> bool {
         let clean = |s: &str, n| {
             s.split_whitespace()
                 .collect::<Vec<_>>()
@@ -69,19 +153,47 @@ impl Person {
         let name = clean(name, 36);
         let key = conversation::fold(&name);
         if !name.chars().any(char::is_alphabetic)
-            || self.business.idea.is_some()
             || self
                 .business
                 .creations
                 .iter()
                 .any(|c| conversation::fold(&c.design.name) == key)
+            || self.refuted(&name)
+            || self.awaits(&name).is_some()
         {
             return false;
         }
         let work = catalog::infer(&name, description);
-        self.business.wish = Some(name.clone());
-        self.business.idea = Some(Design::from_work(&name, &clean(description, 140), work));
+        let mut design = Design::from_work(&name, &clean(description, 140), work);
+        design.realize(!work.effect.is_empty(), matter::proposed(materials));
+        design.since = self.business.waiting.last().map_or(0, |d| d.since + 1);
+        if design.parts.is_empty() {
+            if self.business.idea.is_some() {
+                return false;
+            }
+            self.business.wish = Some(name);
+            self.business.idea = Some(design);
+        } else {
+            if self.business.idea.is_none() {
+                self.business.wish = None;
+            }
+            self.business.waiting.push(design);
+        }
         true
+    }
+    pub(super) fn refuted(&self, name: &str) -> bool {
+        let key = conversation::fold(name);
+        self.business
+            .refuted
+            .iter()
+            .any(|k| conversation::fold(k) == key)
+    }
+    pub(super) fn awaits(&self, name: &str) -> Option<&Design> {
+        let key = conversation::fold(name);
+        self.business
+            .waiting
+            .iter()
+            .find(|d| conversation::fold(&d.name) == key)
     }
 
     pub(super) fn creation_request(&mut self, msg: &str) -> Option<String> {
@@ -157,7 +269,29 @@ impl Person {
             return None;
         }
         let status = if self.propose_creation(&name, &detail) {
+            if let Some(d) = self.awaits(&name) {
+                let mut text = format!(
+                    "Quero construir {}. Preciso de {}.",
+                    d.name,
+                    matter::list(&d.parts)
+                );
+                if !d.bill.is_empty() {
+                    text.push_str(&format!(" {}.", d.bill.replace('\n', ". ")));
+                }
+                text.push_str(if d.unknown.is_empty() {
+                    " O vale vai produzir cada peça. Enquanto isso, sigo minha vida."
+                } else {
+                    " Parte disso ninguém no vale sabe obter ainda."
+                });
+                return Some(text);
+            }
             let idea = self.business.idea.as_ref()?;
+            if !idea.law().is_empty() {
+                return Some(format!(
+                    "Vou montar um protótipo de {} e ver com meus olhos se funciona.",
+                    idea.name
+                ));
+            }
             if idea.effect.is_empty() {
                 return Some(format!(
                     "Projeto livre · Vou construir {} com {} toras. Por enquanto será apenas visual.",
@@ -170,6 +304,16 @@ impl Person {
                 catalog::cost_line(&catalog::infer(&idea.name, &idea.description)),
                 idea.effect
             )
+        } else if self.refuted(&name) {
+            format!("já testei {name} e não funciona. A natureza não permite.")
+        } else if let Some(d) = self.awaits(&name) {
+            let left: matter::Parts = d
+                .parts
+                .iter()
+                .map(|(k, n)| (k.clone(), n - d.held.get(k).copied().unwrap_or(0).min(*n)))
+                .filter(|(_, n)| *n > 0)
+                .collect();
+            format!("{} ainda espera {}.", d.name, matter::list(&left))
         } else if let Some(idea) = &self.business.idea {
             format!("já tenho {} em andamento.", idea.name)
         } else {
@@ -179,7 +323,8 @@ impl Person {
     }
 
     fn missing_build(&self, idea: &Design) -> bool {
-        self.boards() < idea.boards
+        !idea.supplied()
+            || self.boards() < idea.boards
             || self.bag[1] < idea.logs
             || self.bag[2] < idea.fiber
             || self.stone < idea.stone
@@ -268,6 +413,15 @@ impl Person {
             || !matches!(m.get(self.pos), Some(0 | 1 | 6 | 22))
             || self.business.creations.iter().any(|c| c.pos == self.pos)
         {
+            return;
+        }
+        let law = idea.law();
+        if !law.is_empty() {
+            self.bag[1] -= idea.logs;
+            self.note(t, &format!("Testei {}. {}", idea.name, law));
+            self.business.refuted.push(idea.name);
+            self.business.idea = None;
+            self.business.wish = None;
             return;
         }
         if idea.boards > 0 {
@@ -438,7 +592,7 @@ fn any_named_work_can_be_requested() {
     assert!(
         reply.contains("Telescópio") || reply.contains("telescópio") || reply.contains("construir")
     );
-    assert!(a.business.idea.is_some());
+    assert!(a.business.waiting[0].parts.contains_key("Lente"));
 }
 
 #[test]

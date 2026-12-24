@@ -15,7 +15,7 @@ const ITEMS = [
   "kind": "bem",
   "w": 16,
   "h": 16,
-  "detail": "2 minérios e 1 lenha na fornalha"
+  "detail": "2 minérios e 1 carvão na fornalha"
  },
  {
   "name": "Celeiro",
@@ -263,7 +263,7 @@ const ITEMS = [
   "kind": "bem",
   "w": 16,
   "h": 16,
-  "detail": "1 quartzo e 3 energias no laboratório"
+  "detail": "1 quartzo, 1 carvão e 3 energias"
  },
  {
   "name": "Circuito",
@@ -327,7 +327,7 @@ const ITEMS = [
   "kind": "bem",
   "w": 16,
   "h": 16,
-  "detail": "2 bauxitas e 3 energias na fábrica"
+  "detail": "2 bauxitas, 1 carvão e 3 energias"
  },
  {
   "name": "Liga",
@@ -335,7 +335,7 @@ const ITEMS = [
   "kind": "bem",
   "w": 16,
   "h": 16,
-  "detail": "2 alumínios, 1 aço e 2 energias"
+  "detail": "3 alumínios, 1 cobre e 2 energias"
  },
  {
   "name": "Propelente",
@@ -343,7 +343,7 @@ const ITEMS = [
   "kind": "bem",
   "w": 16,
   "h": 16,
-  "detail": "3 águas e 5 energias no laboratório"
+  "detail": "virou hidrogênio e oxigênio líquidos"
  },
  {
   "name": "Navegação",
@@ -359,7 +359,7 @@ const ITEMS = [
   "kind": "obra",
   "w": 80,
   "h": 56,
-  "detail": "8 tijolos e 2 ligas · base de lançamento"
+  "detail": "8 concretos e 4 aços · base de lançamento"
  },
  {
   "name": "Foguete",
@@ -367,7 +367,7 @@ const ITEMS = [
   "kind": "obra",
   "w": 40,
   "h": 80,
-  "detail": "3 ligas, navegação e 3 propelentes"
+  "detail": "liga, motor, tanques, navegação, hidrogênio e oxigênio"
  },
  {
   "name": "Módulo",
@@ -375,7 +375,7 @@ const ITEMS = [
   "kind": "obra",
   "w": 48,
   "h": 40,
-  "detail": "2 ligas, 2 baterias, 2 sementes e 2 águas"
+  "detail": "ligas, baterias, painéis solares, oxigênio, sementes e água"
  },
  {
   "name": "Em órbita",
@@ -391,7 +391,127 @@ const ITEMS = [
   "kind": "obra",
   "w": 72,
   "h": 56,
-  "detail": "em órbita e 3 energias · colônia na Lua"
+  "detail": "em órbita, combustível de pouso e energia · colônia na Lua"
+ },
+ {
+  "name": "Cimento",
+  "key": "inv_farinha",
+  "kind": "bem",
+  "w": 16,
+  "h": 16,
+  "detail": "2 calcários, 1 argila e 1 carvão no forno"
+ },
+ {
+  "name": "Concreto",
+  "key": "inv_tijolo",
+  "kind": "bem",
+  "w": 16,
+  "h": 16,
+  "detail": "cimento, 2 areias, pedra e água"
+ },
+ {
+  "name": "Papel",
+  "key": "inv_tabua",
+  "kind": "bem",
+  "w": 16,
+  "h": 16,
+  "detail": "2 fibras e 1 água no moinho"
+ },
+ {
+  "name": "Tecido",
+  "key": "inv_fio",
+  "kind": "bem",
+  "w": 16,
+  "h": 16,
+  "detail": "3 fibras"
+ },
+ {
+  "name": "Borracha",
+  "key": "inv_carvao",
+  "kind": "bem",
+  "w": 16,
+  "h": 16,
+  "detail": "2 látex e 1 enxofre no forno"
+ },
+ {
+  "name": "Lente",
+  "key": "inv_vidro",
+  "kind": "bem",
+  "w": 16,
+  "h": 16,
+  "detail": "1 vidro polido com 1 areia"
+ },
+ {
+  "name": "Combustível",
+  "key": "inv_propelente",
+  "kind": "bem",
+  "w": 16,
+  "h": 16,
+  "detail": "2 petróleos e 1 energia no laboratório"
+ },
+ {
+  "name": "Motor elétrico",
+  "key": "inv_engrenagem",
+  "kind": "bem",
+  "w": 16,
+  "h": 16,
+  "detail": "3 fios, 1 aço e 1 borracha"
+ },
+ {
+  "name": "Motor a combustão",
+  "key": "inv_engrenagem",
+  "kind": "bem",
+  "w": 16,
+  "h": 16,
+  "detail": "2 aços, 2 engrenagens e 1 fio"
+ },
+ {
+  "name": "Rádio",
+  "key": "inv_circuito",
+  "kind": "bem",
+  "w": 16,
+  "h": 16,
+  "detail": "1 circuito, 2 fios e 1 bateria"
+ },
+ {
+  "name": "Painel solar",
+  "key": "inv_silicio",
+  "kind": "bem",
+  "w": 16,
+  "h": 16,
+  "detail": "2 silícios, 1 vidro e 1 fio"
+ },
+ {
+  "name": "Hidrogênio líquido",
+  "key": "inv_propelente",
+  "kind": "bem",
+  "w": 16,
+  "h": 16,
+  "detail": "4 águas e 5 energias · sobra oxigênio"
+ },
+ {
+  "name": "Oxigênio líquido",
+  "key": "inv_propelente",
+  "kind": "bem",
+  "w": 16,
+  "h": 16,
+  "detail": "3 energias, separado do ar"
+ },
+ {
+  "name": "Tanque criogênico",
+  "key": "inv_liga",
+  "kind": "bem",
+  "w": 16,
+  "h": 16,
+  "detail": "2 ligas e 1 tecido isolante"
+ },
+ {
+  "name": "Motor de foguete",
+  "key": "inv_engrenagem",
+  "kind": "bem",
+  "w": 16,
+  "h": 16,
+  "detail": "aços, liga, cobre, engrenagem e sensor"
  }
 ]
 

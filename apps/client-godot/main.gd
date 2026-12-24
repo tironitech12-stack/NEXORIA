@@ -813,7 +813,8 @@ func refresh():
 				for line in a.log:
 					if "Nasci" in line or "Cresci" in line or "Adulto" in line or "Gostei" in line:text+="\n"+line
 		"Ciência":
-			text=civilization_text(data.get("civilization",{}))+"Amarração de galhos\n\nTentativas   ·   %d\n\n"%a.tries+("Técnica aprendida por experimentação com madeira e fibra." if a.skill else "Ainda não descobriu como fixar os galhos.")
+			var plans=preload("res://panels/projects.gd").summary(a)
+			text=(("Projetos\n"+plans+"\n\n") if plans!="" else "")+civilization_text(data.get("civilization",{}))+"Amarração de galhos\n\nTentativas   ·   %d\n\n"%a.tries+("Técnica aprendida por experimentação com madeira e fibra." if a.skill else "Ainda não descobriu como fixar os galhos.")
 			text+="\n\nFaca de pedra\n"+("Aprendida por lascamento. Fibras em 3 ciclos." if a.knife else "Ainda sem técnica de corte.")
 			text+="\n\nMachado\n"+("Aprendido por encaixe. Madeira em 4 ciclos." if a.axe else "Ainda sem técnica de encaixe.")
 			for tool in a.tools:text+="\n\n"+tool+" · fabricação aprendida"

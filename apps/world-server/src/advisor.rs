@@ -266,7 +266,7 @@ impl Advisor {
         {
             return;
         }
-        let mut task = json!({"actor":i,"interlocutor":user.name,"projeto_livre":a.business.idea,"criações":a.business.creations.iter().rev().take(6).collect::<Vec<_>>(),"pomar_em_crescimento":a.life.garden.is_some(),"ferido":a.life.wound>0,"clientes_presentes":a.customer,"chat":text,"model":user.model,"personalidade":a.prompt,"nome":a.name,"setor":atlas_name(a.pos),"atividade":a.action,"motivo":a.life.cause,"saúde":a.hp,"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"saldo":a.coins,"preço":a.business.price,"frutas":a.bag[0],"madeira":a.bag[1],"fibras":a.bag[2],"pedras":a.stone,"descobertas":a.journal.learned,"itens":a.goods,"faca":a.knife,"machado":a.axe,"ferramentas":a.tools,"cabana":a.home.is_some(),"assoalho":a.floor,"eu":w.stance(i),"outros":w.company(i),"memórias":a.log.iter().take(32).collect::<Vec<_>>(),"lembranças":a.recall(text,1),"histórico":a.chat.iter().skip(1).take(8).collect::<Vec<_>>(),"contexto":w.mind_context(i),"vale":w.vale_context()});
+        let mut task = json!({"actor":i,"interlocutor":user.name,"projeto_livre":a.business.idea,"projetos_esperando_peças":a.business.pending(),"já_testei_e_não_funciona":a.business.refuted,"criações":a.business.creations.iter().rev().take(6).collect::<Vec<_>>(),"pomar_em_crescimento":a.life.garden.is_some(),"ferido":a.life.wound>0,"clientes_presentes":a.customer,"chat":text,"model":user.model,"personalidade":a.prompt,"nome":a.name,"setor":atlas_name(a.pos),"atividade":a.action,"motivo":a.life.cause,"saúde":a.hp,"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"saldo":a.coins,"preço":a.business.price,"frutas":a.bag[0],"madeira":a.bag[1],"fibras":a.bag[2],"pedras":a.stone,"descobertas":a.journal.learned,"itens":a.goods,"faca":a.knife,"machado":a.axe,"ferramentas":a.tools,"cabana":a.home.is_some(),"assoalho":a.floor,"eu":w.stance(i),"outros":w.company(i),"memórias":a.log.iter().take(32).collect::<Vec<_>>(),"lembranças":a.recall(text,1),"histórico":a.chat.iter().skip(1).take(8).collect::<Vec<_>>(),"contexto":w.mind_context(i),"vale":w.vale_context()});
         if !direct {
             // Conversa com terceiro: o que comprometeria a pessoa não sai da cabeça dela, e o que
             // outro jogador disse a ela em particular também não.
@@ -563,9 +563,10 @@ impl Advisor {
                     {
                         if goal == "construir" {
                             if let Some(design) = result.get("projeto") {
-                                a.propose_creation(
+                                a.propose_made(
                                     design["nome"].as_str().unwrap_or_default(),
                                     design["descricao"].as_str().unwrap_or_default(),
+                                    &design["materiais"],
                                 );
                             }
                             if a.business.idea.is_none() {
@@ -777,7 +778,7 @@ impl Advisor {
                             .map(|(_, msg)| msg)
                     })
                     .collect();
-                let mut task = json!({"conselhos_do_jogador":advice,"actor":actor,"born":a.born,"until":a.until,"focus":a.focus,"projeto_livre":a.business.idea,"criações":a.business.creations.iter().rev().take(6).collect::<Vec<_>>(),"model":user.model,"personalidade":a.prompt,"nome":a.name,"setor":atlas_name(a.pos),"pomar_em_crescimento":a.life.garden.is_some(),"machado":a.axe,"ferido":a.life.wound>0,"dia":w.tick/1440+1,"hora":w.tick%1440/60,"saúde":a.hp,"atividade":a.action,"lembranças":a.recall(&a.action,0),"última_prioridade":a.focus,"memórias":a.log.iter().take(32).collect::<Vec<_>>(),"abrigo":a.home.is_some(),"fornalha":a.furnace.is_some(),"combustível":a.furnace_fuel,"obras":a.business.sites.len(),"pedras":a.stone,"frutas":a.bag[0],"clientes_presentes":a.customer,"perfil":a.profile,"curiosidade":a.traits[3],"cautela":a.traits[4],"estoque":a.traits[5],"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"madeira":a.bag[1],"descobertas":a.journal.learned,"itens":a.goods,"ferramentas":a.tools,"eu":w.stance(actor),"outros":w.company(actor)});
+                let mut task = json!({"conselhos_do_jogador":advice,"materiais_do_vale":if user.model.starts_with("jev-") { vec![] } else { crate::sim::matter::names() },"actor":actor,"born":a.born,"until":a.until,"focus":a.focus,"projeto_livre":a.business.idea,"projetos_esperando_peças":a.business.pending(),"já_testei_e_não_funciona":a.business.refuted,"criações":a.business.creations.iter().rev().take(6).collect::<Vec<_>>(),"model":user.model,"personalidade":a.prompt,"nome":a.name,"setor":atlas_name(a.pos),"pomar_em_crescimento":a.life.garden.is_some(),"machado":a.axe,"ferido":a.life.wound>0,"dia":w.tick/1440+1,"hora":w.tick%1440/60,"saúde":a.hp,"atividade":a.action,"lembranças":a.recall(&a.action,0),"última_prioridade":a.focus,"memórias":a.log.iter().take(32).collect::<Vec<_>>(),"abrigo":a.home.is_some(),"fornalha":a.furnace.is_some(),"combustível":a.furnace_fuel,"obras":a.business.sites.len(),"pedras":a.stone,"frutas":a.bag[0],"clientes_presentes":a.customer,"perfil":a.profile,"curiosidade":a.traits[3],"cautela":a.traits[4],"estoque":a.traits[5],"fome":a.hunger,"sede":a.thirst,"energia":a.energy,"madeira":a.bag[1],"descobertas":a.journal.learned,"itens":a.goods,"ferramentas":a.tools,"eu":w.stance(actor),"outros":w.company(actor)});
                 task["contexto"] = w.mind_context(actor);
                 task["vale"] = w.vale_context();
                 if let (Some(row), Value::Object(plot)) =

@@ -345,6 +345,10 @@ impl Land {
 pub struct Enterprise {
     pub idea: Option<Design>,
     pub creations: Vec<Creation>,
+    /// Projetos que dependem de peças do vale. Não prendem a pessoa: a vida segue.
+    pub waiting: Vec<Design>,
+    /// Ideias já testadas que a física não permite.
+    pub refuted: Vec<String>,
     #[serde(default)]
     pub wish: Option<String>,
     #[serde(default)]
@@ -366,6 +370,23 @@ pub struct Enterprise {
     pub price_why: String,
     pub seen_price: u8,
     pub reprice: bool,
+}
+impl Enterprise {
+    /// Resumo curto para a IA: o que espera peças e o que ainda falta.
+    pub fn pending(&self) -> Vec<serde_json::Value> {
+        self.waiting
+            .iter()
+            .map(|d| {
+                let left: matter::Parts = d
+                    .parts
+                    .iter()
+                    .map(|(k, n)| (k.clone(), n - d.held.get(k).copied().unwrap_or(0).min(*n)))
+                    .filter(|(_, n)| *n > 0)
+                    .collect();
+                serde_json::json!({"nome": d.name, "falta": left})
+            })
+            .collect()
+    }
 }
 #[derive(Serialize)]
 pub struct Plan {

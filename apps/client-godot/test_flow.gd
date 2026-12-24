@@ -75,6 +75,27 @@ func run():
 	game.send({"op":"Work","action":"auto"})
 	await create_timer(0.3).timeout
 	print("WORK MENU OK")
+	game.send({"op":"Work","action":"obra","project":"Foguete"})
+	for frame in 30:
+		await create_timer(0.1).timeout
+		if not game.data.me.business.get("waiting",[]).is_empty():break
+	var rocket=game.data.me.business.waiting[0]
+	assert(rocket.name=="Foguete" and int(rocket.parts.Foguete)==1 and game.data.me.business.get("idea")==null)
+	game.hud.show_work()
+	await process_frame
+	work=game.get_node("WorkMenu")
+	await flow_snap("acoes",work)
+	work.find_child("Projects",true,false).pressed.emit()
+	for frame in 10:
+		await process_frame
+		if game.has_node("ProjectsMenu"):break
+	var plans=game.get_node("ProjectsMenu")
+	var notes=plans.find_child("Notes",true,false)
+	assert(notes.text.contains("Motor de foguete") and notes.text.contains("0 de 1"))
+	await flow_snap("projetos",plans)
+	plans.queue_free()
+	await process_frame
+	print("PROJECTS OK")
 	assert(game.data.me.prompt==game.personality)
 	assert(game.data.me.life.identity.points[0]==4 and game.data.me.life.identity.goal==2)
 	var edit=preload("res://mind.gd").new()
@@ -182,3 +203,9 @@ func run():
 	quit()
 
 
+
+func flow_snap(name,win):
+	var shots=OS.get_environment("NEXORIA_SHOTS")
+	if shots=="" or DisplayServer.get_name()=="headless":return
+	for i in 6:await process_frame
+	win.get_texture().get_image().save_png(shots.path_join(name+".png"))

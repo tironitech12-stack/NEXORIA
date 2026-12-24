@@ -27,6 +27,7 @@ mod housing;
 mod kin;
 mod learning;
 pub mod life;
+pub(crate) mod matter;
 mod memory;
 mod navigation;
 mod player;

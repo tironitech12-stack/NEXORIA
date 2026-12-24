@@ -147,7 +147,7 @@ func setup(c):
 
 # A morte é definitiva: a despedida cobre o vale e só leva à criação de outra pessoa.
 func say_goodbye():
-	for name in ["WorkMenu","LabMenu"]:
+	for name in ["WorkMenu","LabMenu","ProjectsMenu"]:
 		if game.has_node(name):game.get_node(name).queue_free()
 	farewell=preload("res://panels/farewell.gd").new()
 	add_child(farewell)
@@ -609,10 +609,13 @@ func show_work():
 	var field=T.put(bg,LineEdit.new(),20,398,388,40)
 	field.max_length=36
 	field.placeholder_text="Nome de outra obra"
-	field.editable=idea==null
-	T.button(bg,"Iniciar" if idea==null else "Retomar obra",414,398,252,40,func():order_work(win,"obra",field.text.strip_edges()))
-	T.label(bg,"Obras usam materiais reais. A coleta continua até você trocar de tarefa.",20,444,660,28,T.CREAM,14)
-	T.label(bg,"Clique em um morador para se aproximar, conversar e propor planos.",20,474,660,28,T.CREAM,14)
+	T.button(bg,"Iniciar" if idea==null else "Iniciar ou retomar",414,398,252,40,func():order_work(win,"obra",field.text.strip_edges()))
+	T.label(bg,"Qualquer ideia vale. Cada uma custa o que custaria de verdade.",20,442,646,26,T.CREAM,14)
+	var Projects=preload("res://panels/projects.gd")
+	var queue=Projects.waiting(game.data.me).size()
+	T.button(bg,"Projetos esperando peças · %d"%queue,20,470,646,38,func():
+		win.tree_exited.connect(func():Projects.open.call_deferred(game))
+		win.queue_free()).name="Projects"
 	T.button(bg,"Modelo de IA",20,516,208,42,func():
 		win.queue_free()
 		preload("res://mind.gd").new().open.call_deferred(game,true))

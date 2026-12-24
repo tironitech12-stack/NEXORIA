@@ -2,7 +2,7 @@
 
 Referência de desenvolvimento. Contém spoilers. O jogo só mostra a cada habitante os resultados que ele obteve. Estas combinações são abstrações de jogo e não instruções de química, medicina ou engenharia.
 
-Abra **Ações → Experimentar**. Escolha uma ou duas amostras e uma operação. Aquecer depende de uma fonte de calor ativa. Cada tentativa usa uma unidade de energia. Uma falha preserva as amostras. Cada sucesso consome uma unidade de cada entrada e produz uma unidade do resultado, inclusive quando uma entrada representa equipamento.
+Abra **Ações → Experimentar**. Escolha uma ou duas amostras e uma operação. Aquecer depende de uma fonte de calor ativa. Cada tentativa usa uma unidade de energia. Uma falha preserva as amostras. Cada sucesso consome uma unidade de cada entrada e produz uma unidade do resultado. Equipamento marcado com "(fica)" participa e não é gasto.
 
 ## Onde procurar
 
@@ -50,9 +50,9 @@ Embarcações abrem a navegação. Alimentos aliviam a fome e o fertilizante ace
 | Aquecer | Cobre | Estanho | Bronze |
 | Aquecer | Cobre | Zinco | Latão |
 | Aquecer | Cobre | Níquel | Cuproníquel |
-| Aquecer | Scheelita | Forja mecânica | Tungstênio |
-| Aquecer | Galena | Forja mecânica | Chumbo |
-| Misturar | Bauxita | Eletrólise | Alumínio |
+| Aquecer | Scheelita | Carvão | Tungstênio |
+| Aquecer | Galena | Carvão | Chumbo |
+| Misturar | Bauxita | Eletrólise (fica) | Alumínio |
 | Misturar | Sal-gema | Água | Salmoura |
 | Aquecer | Salmoura | — | Sal |
 | Aquecer | Água do mar | — | Sal |
@@ -82,11 +82,11 @@ Embarcações abrem a navegação. Alimentos aliviam a fome e o fertilizante ace
 | Aquecer | Beterraba | — | Açúcar |
 | Misturar | Uva | — | Vinho |
 | Misturar | Vinho | — | Vinagre |
-| Aquecer | Vinho | Destilador | Etanol |
+| Aquecer | Vinho | Destilador (fica) | Etanol |
 | Misturar | Mel | Água | Xarope |
 | Misturar | Xarope | Água gaseificada | Refrigerante |
-| Misturar | Água | Bomba | Água gaseificada |
-| Misturar | Açúcar | Motor elétrico | Máquina de algodão-doce |
+| Misturar | Vinagre | Calcário | Água gaseificada |
+| Misturar | Aço | Motor elétrico | Máquina de algodão-doce |
 | Misturar | Cera | Fio | Vela |
 | Misturar | Sebo | Soda | Sabão |
 | Misturar | Óleo vegetal | Soda | Sabão |
@@ -113,34 +113,33 @@ Embarcações abrem a navegação. Alimentos aliviam a fome e o fertilizante ace
 | Misturar | Vidro | Tábua | Vidraria |
 | Misturar | Vidraria | Cobre | Destilador |
 | Misturar | Vidraria | Pilha | Eletrólise |
-| Misturar | Eletrólise | Salmoura | Soda |
+| Misturar | Eletrólise (fica) | Salmoura | Soda |
 | Misturar | Vidraria | Cerâmica | Laboratório |
 | Misturar | Laboratório | Mica | Módulo químico |
-| Misturar | Módulo químico | Guano | Ácido nítrico |
-| Misturar | Módulo químico | Núcleo termal | Ácido sulfúrico |
-| Misturar | Módulo químico | Sal | Ácido clorídrico |
-| Misturar | Módulo químico | Cinábrio | Mercúrio |
-| Misturar | Módulo químico | Fertilizante | Amônia |
-| Misturar | Módulo químico | Polpa | Metanol |
-| Misturar | Módulo químico | Destilador | Formol |
-| Misturar | Módulo químico | Refinaria | Fenol |
-| Misturar | Módulo químico | Fenol | Baquelite |
-| Misturar | Módulo químico | Carvão | Acetileno |
-| Misturar | Módulo químico | Quartzo | Fluido de revitalização fictício |
+| Misturar | Módulo químico (fica) | Guano | Ácido nítrico |
+| Misturar | Módulo químico (fica) | Enxofre | Ácido sulfúrico |
+| Misturar | Módulo químico (fica) | Sal | Ácido clorídrico |
+| Aquecer | Cinábrio | — | Mercúrio |
+| Misturar | Módulo químico (fica) | Fertilizante | Amônia |
+| Misturar | Módulo químico (fica) | Polpa | Metanol |
+| Misturar | Módulo químico (fica) | Metanol | Formol |
+| Misturar | Módulo químico (fica) | Petróleo | Fenol |
+| Misturar | Fenol | Formol | Baquelite |
+| Misturar | Módulo químico (fica) | Carvão | Acetileno |
 | Misturar | Laboratório | Máscara filtrante | Módulo médico |
-| Misturar | Módulo médico | Porcelana | Sulfa |
-| Misturar | Módulo médico | Mel | Analgésico |
-| Misturar | Módulo médico | Vidraria | Anestésico |
-| Misturar | Módulo médico | Tecido | Curativo |
+| Misturar | Módulo médico (fica) | Ácido sulfúrico | Sulfa |
+| Misturar | Módulo médico (fica) | Fenol | Analgésico |
+| Misturar | Módulo médico (fica) | Etanol | Anestésico |
+| Misturar | Módulo médico (fica) | Tecido | Curativo |
 | Misturar | Bomba | Radiador | Refrigerador |
 | Misturar | Refrigerador | Motor elétrico | Freezer |
 | Misturar | Tubulação | Cobre | Radiador |
 | Misturar | Aço | Engrenagem | Sonda |
 | Misturar | Sonda | Bomba | Plataforma de petróleo |
 | Misturar | Destilador | Tubulação | Refinaria |
-| Misturar | Petróleo | Refinaria | Gasolina |
-| Misturar | Petróleo | Destilador | Querosene |
-| Misturar | Petróleo | Plataforma de petróleo | Diesel |
+| Misturar | Petróleo | Refinaria (fica) | Gasolina |
+| Misturar | Petróleo | Destilador (fica) | Querosene |
+| Aquecer | Petróleo | Refinaria (fica) | Diesel |
 | Misturar | Petróleo | Areia | Betume |
 | Misturar | Betume | Concreto | Estrada asfaltada |
 | Misturar | Gás natural | Tubulação | Queimador |
@@ -171,10 +170,10 @@ Embarcações abrem a navegação. Alimentos aliviam a fome e o fertilizante ace
 | Misturar | Gerador | Moinho de vento | Turbina eólica |
 | Misturar | Roda d’água | Aço | Forja mecânica |
 | Misturar | Manganês | Zinco | Pilha |
-| Misturar | Chumbo | Eletrólise | Bateria |
+| Misturar | Chumbo | Ácido sulfúrico | Bateria |
 | Misturar | Gerador | Pilha | Motor elétrico |
 | Misturar | Tubulação | Forno | Motor a vapor |
-| Misturar | Motor a vapor | Refinaria | Motor a combustão |
+| Misturar | Motor a vapor | Aço ligado | Motor a combustão |
 | Misturar | Vidro | Areia | Lente |
 | Misturar | Lente | Espelho | Coletor solar |
 | Misturar | Tubulação | Cerâmica | Núcleo termal |
@@ -209,7 +208,7 @@ Embarcações abrem a navegação. Alimentos aliviam a fome e o fertilizante ace
 | Misturar | Cedro | — | Madeira |
 | Misturar | Engrenagem | Mica | Cronômetro |
 | Misturar | Lente | Prata | Câmera |
-| Misturar | Bomba de vácuo | Lâmpada | Válvula |
+| Misturar | Bomba de vácuo (fica) | Lâmpada | Válvula |
 | Misturar | Válvula | Fio isolado | Circuito |
 | Misturar | Fio de ouro | Mica | Circuito |
 | Misturar | Grafite | Fio de cobre | Microfone |
@@ -243,8 +242,8 @@ Embarcações abrem a navegação. Alimentos aliviam a fome e o fertilizante ace
 | Misturar | Corda | Motor elétrico | Teleférico |
 | Misturar | Alumínio | Motor a combustão | Biplano |
 | Misturar | Navio | Sonar | Submarino |
-| Misturar | Computador | Biplano | Projeto lunar |
-| Misturar | Projeto lunar | Plataforma de petróleo | Foguete espacial |
+| Misturar | Aço ligado | Bomba | Motor de foguete |
+| Misturar | Água | Eletrólise (fica) | Hidrogênio líquido |
 
 ## Artefatos abstratos de defesa e efeitos especiais
 

@@ -6777,6 +6777,14 @@ pub fn choose(person: &super::Person, t: usize) -> Option<String> {
         {
             continue;
         }
+        // Por conta própria, ninguém sonha com máquina que o vale não sabe fazer. A pedido, vale tudo.
+        let real = super::matter::catalogued(i);
+        if !real.is_empty()
+            && (!person.business.waiting.is_empty()
+                || !real.keys().all(|k| person.citizen.discoveries.contains(k)))
+        {
+            continue;
+        }
         if person.stage() >= 2 && work.name == "Bancada" {
             continue;
         }

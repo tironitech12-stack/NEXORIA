@@ -53,6 +53,19 @@ Cada adulto pode roubar, ameaçar, brigar, matar, vingar, denunciar, proteger, f
 
 As casas vão da cabana ao prédio alto conforme a era do vale: veja `docs/MORADIAS.md`.
 
+## Criar qualquer coisa, com matéria real
+
+Nenhuma ideia é proibida: o morador ou o jogador pode pedir qualquer obra pelo nome. O que muda é o custo, sempre pela mesma regra (`apps/world-server/src/sim/matter.rs` e o livro de receitas em `civilization.rs`).
+
+- **Obras simples** seguem saindo de madeira, pedra, fibra e metal.
+- **Máquinas e obras industriais** exigem peças que o vale produz de verdade. O foguete leva liga de alumínio e cobre, motor, tanques, navegação, hidrogênio e oxigênio líquidos (água mais energia) e uma plataforma de concreto e aço.
+- **Projetos esperando peças** ficam em Ações. A oficina alterna entre os planos do vale e os projetos das pessoas, e quem pediu segue a vida.
+- **Invenções fora do catálogo** somam o que cada coisa citada no nome exige. O GPT ou o Ollama também pode propor os materiais; peça que ninguém sabe obter fica marcada assim.
+- **Ideias impossíveis**, como o moto-perpétuo, viram um protótipo que falha e ensina o motivo.
+- **Experimentos** não gastam mais o equipamento usado, como a refinaria ou o destilador.
+
+O realismo é de jogo: cadeias e proporções coerentes, não um manual. Item novo sem arte própria usa uma parecida.
+
 ## Carpintaria
 
 A madeira antiga representa toras. Com machado, uma árvore fornece duas toras e uma lenha. Uma tora vira três tábuas e uma lasca. Uma tábua dá dois cabos para picareta e lança. Duas tábuas permitem instalar um assoalho no abrigo, reduzindo o descanso de 12 para 9 ciclos.
