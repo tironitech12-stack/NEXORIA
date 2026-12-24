@@ -15,8 +15,7 @@ var clock=-PREROLL
 var game
 var view
 var out
-var cards
-var shade
+var quadro=Vector2i(1920,1080) # "formato":"v" no recorte grava em pé, com a interface do próprio jogo rearrumada
 var started=false
 var chase=null
 var frame=0
@@ -40,12 +39,14 @@ func setup():
 	OS.set_environment("NEXORIA_WS","ws://127.0.0.1:%d"%port)
 	OS.set_environment("NEXORIA_TEST","1")
 	root.get_node("Prefs").set("music",0.0)
+	if clip.get("formato","h")=="v":quadro=Vector2i(1080,1920)
 	out=load(get_script().resource_path.get_base_dir()+"/saida.gd").new()
+	out.arma(quadro,1.0)
 	root.add_child(out)
 	view=SubViewport.new()
-	view.size=Vector2i(1920,1080)
-	var wide=int(clip.get("largura",1920))
-	view.size_2d_override=Vector2i(wide,wide*9/16)
+	view.size=quadro
+	var wide=int(clip.get("largura",quadro.x))
+	view.size_2d_override=Vector2i(wide,wide*quadro.y/quadro.x)
 	view.size_2d_override_stretch=true
 	view.canvas_item_default_texture_filter=Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST
 	view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
@@ -58,15 +59,9 @@ func setup():
 	pic.texture=view.get_texture()
 	pic.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
 	pic.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	pic.size=Vector2(1920,1080)
+	pic.size=Vector2(quadro)
 	out.add_child(pic)
-	shade=load(get_script().resource_path.get_base_dir()+"/vinheta.gd").new()
-	shade.force=float(clip.get("vinheta",0.45))
-	out.add_child(shade)
-	cards=load(get_script().resource_path.get_base_dir()+"/cartela.gd").new()
-	cards.items=clip.get("textos",[])
-	out.add_child(cards)
-	if photo=="":out.open(a[3],a[2])
+	if photo=="":out.open(a[3],a[2],int(clip.get("fps",60)))
 	process_frame.connect(step)
 	RenderingServer.frame_post_draw.connect(shot)
 
@@ -120,16 +115,12 @@ func step():
 	var t=maxf(0,frame/60.0)
 	camera(t)
 	panel(t)
-	shade.time=t
-	cards.clock=t
-	cards.queue_redraw()
-	shade.queue_redraw()
 
 func quintic(u):
 	return u*u*u*(u*(u*6-15)+10)
 
 func camera(t):
-	var wide=float(clip.get("largura",1920))
+	var wide=float(clip.get("largura",quadro.x))
 	var keys=clip.camera
 	var a=keys[0]
 	var b=keys[-1]
@@ -146,7 +137,7 @@ func camera(t):
 	elif soft=="acelera":u=u*u
 	var at=Vector2(a[1],a[2]).lerp(Vector2(b[1],b[2]),u)*24
 	# O zoom anda em escala logarítmica: a aproximação parece constante.
-	var z=exp(lerpf(log(a[3]),log(b[3]),u))*wide/1920.0
+	var z=exp(lerpf(log(a[3]),log(b[3]),u))*wide/float(quadro.x)
 	if clip.has("seguir"):
 		var who=int(clip.seguir)
 		var goal=game.positions.get(who,game.point(int(game.data.people[who][0])))

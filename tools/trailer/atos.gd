@@ -314,7 +314,7 @@ func draw_cofre(i):
 				var x=cx-23+rnd(j+5)*42
 				quad(x,gy-24-rnd(j+6)*3.5-6*exp(-pow((x-cx)/14,2)),4,1.8,[Color("ffce5c"),Color("e0a03c"),Color("ffdc7e")][j%3])
 			var m=moeda_cofre()
-			if t<0.62:L("moeda",m.x,m.y+2.5-8,{"k":0.25,"cor":Color.WHITE,"sq":Vector2(maxf(absf(cos((t+D)*9)),0.2),1)})
+			if t<0.62:L("moeda",m.x,m.y+2.5,{"k":0.25,"cor":Color.WHITE,"sq":Vector2(maxf(absf(cos((t+D)*9)),0.2),1)})
 			L("cofre_frente",cx,gy,{"reg":"objeto","id":"cofre","sombra":true})
 			if t>0.62:
 				for j in 7:
@@ -562,7 +562,7 @@ func draw_luto(i):
 		1:light(v.x,v.y-4,44,Color(1,0.5,0.2,0.36*ac*(0.94+0.05*sin(T*13))))
 		2:
 			if not V:arvore(4,84,gy-7)
-			gente("m4",p(-66,-50),gy-1,{"livre":true,"face":1,"nod":2.2,"mao":Vector2(3,-9),"mao2":Vector2(1,-9)})
+			gente("m4",p(-66,-47),gy-1,{"livre":true,"face":1,"nod":2.2,"mao":Vector2(3,-9),"mao2":Vector2(1,-9)})
 			if not V:gente("h1",52,gy-1,{"face":-1,"nod":2.2,"mao":Vector2(3,-9),"mao2":Vector2(1,-9)})
 			L("lapide",p(-20,-21),gy+1,{"reg":"objeto","id":"lapide","sombra":true})
 			quad(v.x-1,v.y-3,2,4,Color("f3ead2")*tint)
@@ -684,7 +684,7 @@ func draw_cidade(i):
 			# a flor do túmulo agora é canteiro; Flora rega o passado e segue
 			var a=anda(p(-60,-54),p(-54,-52),0,0.6)
 			gente("m1",-59,gy+3,{"face":1,"nod":-0.8,"olha":0.06})
-			for k in 3:L("flor",p(-74,-74)+k*3-1,gy+5,{"k":0.7})
+			for k in 3:L("flor",-74+k*3-1,gy-3.5,{"k":0.7})
 			var v=anda(74,60,0.2,D*0.5)
 			gente("h1",v[0],gy+3,{"face":-1,"rumo":-1,"go":v[1],"mao":Vector2(6,-12),"mao2":Vector2(4,-10),"item":"caixa","livre":true})
 		3:light(p(-60,-34),gy-62,70,Color(1,0.8,0.45,0.25),0.15)

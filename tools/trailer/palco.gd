@@ -21,6 +21,7 @@ var layers=[]
 var c
 var tex={}
 var rigs={}
+var vazio={}
 var boxes=[]
 var fecha=false  # câmera fechando num objeto: gente pode sair do quadro
 var gy=30.0     # linha do chão onde pisam
@@ -194,6 +195,20 @@ func chao(col,topo=16.0,flores=true,far=Color(1,1,1)):
 		c.draw_rect(Rect2(q,Vector2(w+1,1)*s),Color(g.r,g.g,g.b,0.55))
 		c.draw_rect(Rect2(q+Vector2(bend*s,-s),Vector2(1,1)*s),Color(g.r,g.g,g.b,0.8))
 		if flores and i%14==0:c.draw_rect(Rect2(q+Vector2(bend*s,-2*s),Vector2(1,1)*s),[Color("f6d36b"),Color("fff1d0"),Color("e98a8a")][i%3]*tint)
+	primeiro_plano()
+
+# Primeiro plano do vertical: mato e pedras abaixo dos pés, cada um no seu lugar, sem encostar em ninguém.
+func primeiro_plano():
+	if not V or scene=="titulo":return
+	var n=0
+	for fila in 2:
+		for i in range(-6,7):
+			var x=i*25.0+(12.0 if fila else 0.0)+(rnd(i+fila*31+940)-0.5)*5
+			if rnd(i+fila*31+950)<0.30:continue
+			var nome=["fern","bush","flower","rock","reed","flower","fern"][n%7]
+			n+=1
+			var y=gy+30+fila*19+rnd(i+fila*31+960)*4
+			L(nome,x,y,{"k":0.85+0.25*fila,"cor":tint.darkened(0.12*fila),"sombra":true,"sq":Vector2(1,1)})
 
 func trilha_de_terra(y,h,col):
 	# Caminho batido onde as pessoas andam.
@@ -300,6 +315,9 @@ func modelo(id):
 		var im=load("res://art/"+id+".png")
 		var r=Rig.build(im.get_image())
 		r.whole=im
+		var img=im.get_image()
+		if img.is_compressed():img.decompress()
+		vazio[id]=29.0-img.get_used_rect().end.y # linhas vazias sob a sola: sem isso a pessoa flutua
 		rigs[id]=r
 	return rigs[id]
 
@@ -312,13 +330,13 @@ func gente(id,x,y,o={}):
 	var f=signf(o.get("face",1.0))
 	var go=o.get("go",0.0)
 	var cor=o.get("cor",tint)
-	var foot=at(x,y)
+	var foot=at(x,y+vazio["models/"+id if id.length()<4 else id]*k)
 	var fase=x/(STEP*k)*signf(o.get("rumo",f))
 	var senta=o.get("senta",0.0)
 	var seed_=float(hash(id)%97)
 	sombra(r.whole,Rect2(0,0,20,29),x,y,s,foot,f,1-0.15*senta)
 	c.draw_set_transform(Vector2.ZERO)
-	c.draw_rect(Rect2(foot+Vector2(-7,-0.8)*s,Vector2(14,1.8)*s),Color(0,0.02,0.05,0.28*cor.a))
+	c.draw_rect(Rect2(at(x,y)+Vector2(-7,-0.7)*s,Vector2(14,1.8)*s),Color(0,0.02,0.05,0.28*cor.a))
 	var fol=sin(T*2.1+seed_)
 	var sy=1+fol*0.014*(1-go)+o.get("estica",0.0)
 	var bob=absf(sin(fase*PI))*go*1.6
@@ -371,7 +389,7 @@ func gente(id,x,y,o={}):
 		for leg in 2:
 			var q=float(leg*2-1)
 			var wave=-sin((fase+leg+0.5)*PI)*go
-			c.draw_line(Vector2(q*5,-12),Vector2(q*6+wave*2.6,-8-absf(wave)*0.8),pele,2)
+			braco(Vector2(q*4.6,-12),Vector2(q*5.0+wave*1.9,-7.6-absf(wave)*0.5),pele)
 	c.draw_set_transform(Vector2.ZERO)
 	reg("pessoa",o.get("nome",id),Rect2(foot+Vector2(-9,-28)*s,Vector2(18,28)*s),o)
 	return trunk

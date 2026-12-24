@@ -13,6 +13,7 @@ var warm=4
 var fotos=[]
 var prefixo=""
 var log_={}
+var clipe
 var legenda_atual=null
 var W
 var H
@@ -150,6 +151,15 @@ func titles():
 	if fim<0.5:top.draw_rect(Rect2(0,0,W,H),Color(0,0,0,1-fim/0.5))
 
 func reserva(q):
+	# Fase 2: quadros do jogo real em <trabalho>/jogo_<formato>/<plano>/00001.jpg…; o <plano>.json traz as áreas dos painéis.
+	var pasta=OS.get_cmdline_user_args()[2].get_base_dir()+"/jogo_"+R.formato+"/"+q.nome
+	var foto=pasta+"/%05d.jpg"%(frame-int(q.de)+1)
+	if FileAccess.file_exists(foto):
+		clipe=ImageTexture.create_from_image(Image.load_from_file(foto)) # guardado até o quadro sair
+		top.draw_texture_rect(clipe,Rect2(0,0,W,H),false)
+		if FileAccess.file_exists(pasta+".json"):
+			for a in JSON.parse_string(FileAccess.get_file_as_string(pasta+".json")):stage.boxes.append(a)
+		return
 	# Lugar marcado do gameplay real: moldura, o que entra ali e onde fica o painel do jogo.
 	top.draw_rect(Rect2(0,0,W,H),Color("16222c"))
 	for i in 40:top.draw_rect(Rect2(0,i*H/20.0+fposmod(frame*1.0,H/20.0)-H/20.0,W,H/40.0),Color(1,1,1,0.018))

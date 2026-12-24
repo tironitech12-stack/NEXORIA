@@ -1,9 +1,10 @@
 """Roteiro do trailer 2: a única tabela de tempos. Todo corte cai num compasso, na metade ou num tempo da música.
 Dois formatos: "h" (1920x1080) e "v" (1080x1920, reenquadrado plano a plano no palco)."""
 import json
+import os
 import sys
 
-FPS = 30  # fase 1; na fase 2: 60
+FPS = int(os.environ.get("TRAILER_FPS", 30))  # fase 1: 30; final: 60
 # faixa: (arquivo, BPM). Todas começam em 0,400 s no arquivo (medido).
 FAIXAS = {"moinhos": ("09 - Moinhos de vento", 152), "nexoria": ("01 - Nexoria", 116), "armadilha": ("08 - Armadilha", 124)}
 INICIO_FAIXA = .400
@@ -55,11 +56,11 @@ LEGENDAS = [
     ("Uma amiga|vende um segredo.", ("A", 7.7, "A", 9.4), ("A", 5.6, "A", 6.95)),
     ("Aqui, a morte|é para sempre.", ("L", .35, "L", 1.95), ("L", .25, "L", 1.45)),
     ("Vingança|ou recomeço?", ("L", 2.2, "L", 3.9), ("L", 1.6, "L", 2.95)),
-    ("Da madeira|ao concreto.", ("N", .3, "N", 2.9), ("N", .1, "N", 1.6)),
+    ("Da madeira|ao concreto.", ("N", .3, "N", 2.9), ("N", .1, "N", 1.35)),
     ("Do fogo|à eletricidade.", ("N", 4.6, "N", 5.95), ("N", 2.4, "N", 3.55)),
     ("E de uma ideia…", ("N", 6.05, "N", 7.25), ("N", 3.6, "N", 4.72)),
-    ("Até onde eles vão?", ("F", .35, "F", 1.75), ("F", .2, "F", 1.65)),
-    ("A história é deles.|O conselho é seu.", ("F", 6.6, "FIM", 0), ("F", 5.05, "FIM", 0)),
+    ("Até onde eles vão?", ("F", .35, "F", 1.75), ("F", .27, "F", 1.72)),
+    ("A história é deles.|O conselho é seu.", ("F", 6.6, "FIM", 0), ("F", 5.3, "FIM", 0)),
 ]
 
 

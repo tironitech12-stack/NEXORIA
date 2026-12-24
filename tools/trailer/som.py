@@ -1,6 +1,5 @@
-"""Som do trailer: a trilha montada por compasso e os efeitos, todos sintetizados aqui (nenhuma amostra de terceiros).
-Saídas: com-musica.wav, sem-musica.wav, so-musica.wav e so-efeitos.wav, 48 kHz estéreo.
-Trocar a trilha: --trilha arquivo.wav (faixa única já no tempo do vídeo) ou editar TRILHA em roteiro.py."""
+"""Som do trailer: Moinhos de vento, Armadilha e Nexoria emendadas nos tempos fortes, e os efeitos, todos sintetizados aqui.
+Uso: python som.py <pasta de saída>  -> som_h.wav e som_v.wav (mistura) e musica_h.wav e musica_v.wav, 48 kHz."""
 import sys
 from math import gcd
 from pathlib import Path
@@ -13,9 +12,7 @@ from scipy.signal import butter, resample_poly, sosfilt
 import roteiro as R
 
 SR = 48000
-MUSIC = Path(__file__).resolve().parents[2] / "apps/client-godot/audio/music"
 rng = np.random.default_rng(1912)
-N = int(R.TOTAL / R.FPS * SR)
 
 
 def n(d):
@@ -186,143 +183,209 @@ def riser(d):
     return sum(band(noise(d), f, f * 1.7) * np.clip(u * 5 - k, 0, 1) for k, f in enumerate((200, 420, 900, 1900, 3900))) * u ** 2 * .5
 
 
-def build():
+def moeda():
+    t = ts(.6)
+    return sum(np.sin(2 * np.pi * f * t) * decay(.6, q) * a for f, q, a in ((3150, .16, .5), (4720, .11, .4), (6890, .06, .25)))
+
+
+def moedas():
+    return sum(np.pad(moeda(), (k * 2200, (3 - k) * 2200)) for k in range(4))
+
+
+def sussurro(d=.5):
+    return band(noise(d), 1500, 5200) * slow(d, 14, .05) * np.hanning(n(d)) * .8
+
+
+def vidro():
+    """Lampião que se apaga: um toque metálico e o sopro."""
+    return room(band(noise(.5), 300, 1600) * decay(.5, .12, .03) + sum(np.sin(2 * np.pi * f * ts(.5)) * decay(.5, .05) * .3 for f in (1870, 2930)), .4, 1.4)
+
+
+def zumbido():
+    t = ts(.5)
+    return np.tanh(3 * np.sin(2 * np.pi * 120 * t)) * decay(.5, .12) * .4 + band(noise(.5), 3000, 9000) * decay(.5, .03)
+
+
+def motor(d):
+    return (band(noise(d), 30, 160) * 3.2 + band(noise(d), 160, 900) * 1.1 + band(noise(d), 900, 4000) * .25) * slow(d, 11, .7)
+
+
+def build(f):
+    r = R.montar(f)
+    N = int(r["total"] / R.FPS * SR)
     fx = np.zeros((N, 2))
+    V = f == "v"
 
     def put(at, x, db=0, pan=0.0):
-        """at em segundos do vídeo; pan de -1 a 1."""
         i = int(at * SR)
         if i < 0:
             x, i = x[-i:], 0
-        x = x[:N - i] * 10 ** (db / 20)
+        x = x[:max(0, N - i)] * 10 ** (db / 20)
         a = (pan + 1) * np.pi / 4
         fx[i:i + len(x), 0] += x * np.cos(a) * 1.3
         fx[i:i + len(x), 1] += x * np.sin(a) * 1.3
 
     def bed(at, x, db):
-        """Ambiente largo: os dois lados com um pequeno atraso."""
         x = soft(x)
         put(at, x, db - 3, -.7)
         put(at + .013, x, db - 3, .7)
 
-    S = {p["nome"]: (p["de"] / R.FPS, p["quadros"] / R.FPS) for p in R.planos()}
+    def passos(at, d, db=-15, cada=.24, de=0.0, para=0.0):
+        k = max(1, int(d / cada))
+        for j in range(k):
+            put(at + j * cada, step(rng.uniform(.8, 1.2)), db, de + (para - de) * j / k)
 
-    # silêncio e mistério
-    t, d = S["noite"]
-    bed(t, wind(d + .6), -20); bed(t, crickets(d + .3), -19)
-    put(t + 1.05, shimmer(1.8), -20, .5); put(t + 1.7, band(noise(.5), 300, 2500) * decay(.5, .12, .05), -20, -.3)
-    t, d = S["caverna"]
-    bed(t - .2, wind(d + .5, 240), -21); put(t, boom(2.2, 40), -13)
-    for k, q in enumerate((.35, 1.3, 2.35)):
-        put(t + q, drip(), -17, (-.6, .5, .1)[k])
-    for k in range(7):
-        put(t + .15 + k * .45, room(step(), .4, .9), -14, -.2 + k * .06)
-    put(t + 1.2, shimmer(), -17, -.2); put(t + 2.4, shimmer(2), -18, .4)
-    t, d = S["penhasco"]
-    bed(t - .2, wind(d + .4), -13); put(t + 1.45, whoosh(1.2, 160, 1100), -11, -.2)
-    put(t + d - 1.5, riser(1.5), -15)
-    # vida
-    t, d = S["amanhecer"]
-    put(t, boom(2.6), -7); bed(t, birds(d + 2, 22), -13); bed(t, wind(d), -23)
-    put(t + .25, whoosh(1.1, 500, 2600), -17, -.5); put(t + 1.3, step(), -17, -.5); put(t + 1.85, step(), -13, -.5)
-    t, d = S["j_alto"]
-    put(t - .15, whoosh(1.0), -12); bed(t, water(d + 2), -20); bed(t, birds(d + 5, 16), -18)
-    t, d = S["j_pesca"]
-    put(t + .5, room(water(.5) * decay(.5, .12, .01) * 3, .3), -13, .1)
-    t, d = S["j_corte"]
-    for q in (.12, .75, 1.38):
-        put(t + q, chop(), -9, .05)
-    t, d = S["j_memoria"]
-    put(t, room(band(noise(.4), 1500, 7000) * np.hanning(n(.4)), .2), -21, .5); put(t + .1, shimmer(2), -20, .4); bed(t, water(d), -22)
-    # perigo
-    t, d = S["lobo"]
-    put(t, boom(3, 36), -5); bed(t, wind(d + .4, 300), -15); put(t + .15, howl(), -12, -.5)
-    for g in (.79, 1.19, 1.38, 1.58, 1.78):
-        put(t + g, pop(190), -14, rng.uniform(-.6, .6))
-    put(t + 1.75, growl(1.35), -11, -.1)
-    t, d = S["j_fuga"]
-    put(t, boom(1.6, 52), -8)
-    for k in range(11):
-        put(t + k * .14, step(), -13, rng.uniform(-.5, .5))
-    t, d = S["j_chuva"]
-    bed(t - .1, rain(d + R.em("boss_lobo", 6) - R.em("boss_lobo", 4) + .2), -17); put(t, thunder(), -9, .3)
-    t, d = S["confronto"]
-    put(t + .79, thunder(), -4, -.3); put(t + 1.1, growl(.5), -10, -.4); put(t + 1.55, growl(.7), -7, -.2)
-    put(t + 1.6, whoosh(.5), -9, -.2); put(t + 1.86, whoosh(.3, 500, 5000), -7, .3)
-    put(t + 2.10, boom(1.8, 58), -3); put(t + 2.10, fire(.6) * decay(.6, .2), -6); put(t + 2.72, step(), -6, -.3)
-    t, d = S["j_caca"]
-    put(t, boom(1.3, 52), -9); put(t + .3, bow(), -7, .1); put(t + 1.1, bow(), -9, .2)
-    t, d = S["j_caverna"]
-    put(t + .15, pick(), -13, 0); put(t + .85, pick(), -13, .1); put(t + .3, shimmer(1.6), -20, .3)
-    put(t + d - 1.0, riser(1.0), -17)
-    # comunidade
-    t, d = S["fogueira"]
-    put(t, boom(2.2, 44), -10); bed(t - .1, fire(d + .4), -14); bed(t, crickets(d + .3), -21)
-    for q, f, p in ((.95, 520, -.3), (1.75, 620, .3), (2.75, 700, -.5)):
-        put(t + q, pop(f), -13, p)
-    put(t + 1.6, step(), -14, -.6); put(t + 2.15, step(), -14, .6)
-    t, d = S["j_sussurro"]
-    bed(t, water(d), -22)
-    for k in range(7):
-        put(t + .15 + k * 1.45 / 7, key(), -12, .5)
-    put(t + 1.9, pop(760), -15, .5)
-    t, d = S["j_decide"]
-    put(t, boom(2), -7)
-    for k in range(4):
-        put(t + .13 + k * .5172, hammer(), -10, .1)
-    t, d = S["vila"]
-    put(t, whoosh(.6), -14)
-    for g, p in ((q * .5172, x) for q, x in ((0, 0), (.5, .1), (1, .3), (1.5, -.3), (2, -.4), (2.5, .1), (3, .6), (3.5, -.7), (4, .4), (4.5, -.6), (5, .6), (5.5, .8), (6, -.8), (6.25, .5), (6.5, -.2))):
-        put(t + g + .10, chop(), -13, p); put(t + g, hammer(), -16, p); put(t + g + .02, pop(330 + g * 60), -17, p)
-    bed(t + 2.2, crickets(1.2), -22)
-    for nome, som, db in (("j_fogo", lambda: fire(1.1), -11), ("j_abrigo", chop, -10), ("j_arco", bow, -8), ("j_mina", pick, -12),
-                          ("j_lamina", hammer, -11), ("j_planta", lambda: step(2.0), -9), ("j_tora", chop, -9), ("j_lobo", lambda: growl(.6), -9)):
-        put(S[nome][0], boom(.7, 56), -11); put(S[nome][0] + .05, som(), db)
-    put(S["j_abrigo"][0] + .55, chop(), -11); put(S["j_mina"][0] + .55, pick(), -13)
-    t, d = S["j_vale"]
-    put(t, boom(1.8), -8); put(t + .2, whoosh(1.9, 200, 2400), -9)
-    t, d = S["corrida"]
-    for k in range(int(d / .13)):
-        put(t + k * .13, step(), -11, rng.uniform(-.4, .2))
-    put(t, riser(d), -9); bed(t, wind(d, 800), -15)
-    # respiro e título
-    t, d = S["titulo"]
-    put(t, boom(3, 40), -9); bed(t, wind(d), -16); bed(t + .5, birds(5, 9), -20)
-    put(t + 3.2, whoosh(1.1, 180, 2400), -9); put(t + 4.14, boom(3.4, 41), -2); put(t + 4.14, shimmer(3), -13)
-    put(t + 6.05, shimmer(2.2), -20)
-    return fx
+    P = {p["nome"]: (p["inicio"], p["dura"], p["compasso"] / 4) for p in r["planos"]}
+    # 1 a 4: fogo, machado, martelo, casas (os golpes usam a mesma conta das cenas)
+    t, d, b = P["fogueira"]
+    bed(t, fire(d + .5), -15); bed(t, crickets(d + .3), -23); bed(t, wind(d), -24)
+    t, d, b = P["machado"]
+    q = t + d
+    while q > t:
+        if q < t + d - .01:
+            put(q, chop(), -8, .1)
+        q -= 2 * b
+    bed(t, birds(d + 3, 12), -20)
+    t, d, b = P["estaca"]
+    for k in range(int(d / (2 * b)) + 1):
+        put(t + 2 * k * b, hammer(), -8, .1); put(t + 2 * k * b, chop(), -11, .1)
+    passos(t, d * .9, -17, .22, .8, .3)
+    t, d, b = P["lote"]
+    m = b * .5 if V else b
+    for k in range(int(d * .85 / m)):
+        put(t + k * m, hammer(), -17, -.4); put(t + k * m, hammer(), -18, .4)
+    for k in (1, 2, 3):
+        put(t + k * d / 4, boom(1.1, 62), -11); put(t + k * d / 4 + .02, chop(), -9); put(t + k * d / 4 - .25, whoosh(.3), -17)
+    bed(t + d * .7, crickets(d * .4), -23)
+    # 6 e 7: a moeda
+    t, d, b = P["mercado"]
+    put(t + d * .34, moeda(), -17, .2); put(t + d * .58, moeda(), -20, .1); put(t + d * .83, whoosh(.45, 300, 1800), -18, .1)
+    bed(t, birds(d, 6), -23)
+    t, d, b = P["cofre"]
+    put(t, boom(2.4, 40), -6)
+    put(t + .62, moeda(), -9, .3)
+    for k in range(6):
+        put(t + .66 + k * .05, moeda(), -18 - k, .3)
+    bed(t, wind(d, 200), -26); put(t + d * .72, room(step(.6), .4, .8), -10, -.3)
+    # 8, 10, 11
+    t, d, b = P["tributo"]
+    passos(t, d * .42, -13, .23, .8, .2); passos(t + .1, d * .44, -15, .23, .9, .4)
+    put(t + d * .55, moedas(), -17, .1)
+    put(t + d * .85, moedas(), -18, .2)
+    t, d, b = P["boato"]
+    k = 3 if V else 4
+    for j in range(k):
+        put(t + j * d / k, pop(420 - 60 * j), -14, -.6 + 1.2 * j / (k - 1)); put(t + j * d / k + .1, sussurro(min(.6, d / k - .1)), -17, -.6 + 1.2 * j / (k - 1))
+    bed(t, crickets(d), -25)
+    t, d, b = P["traicao"]
+    put(t + d * .12, sussurro(d * .3), -14, .5); put(t + d * .66, moeda(), -19, .4); passos(t + .1, d - .2, -18, .27, -.9, -.4)
+    bed(t, crickets(d), -24)
+    # 12: o silêncio depois da luz
+    t, d, b = P["lampiao"]
+    apaga = t + d * (.75 if V else .8)
+    passos(t, d * .40, -13, .27, -.3, 0); passos(t + d * .30, d * .38, -20, .34, -.95, -.6)
+    bed(t, wind(d + .6, 260), -20); put(apaga - .55, riser(.55), -17)
+    put(apaga, vidro(), -7); put(apaga, boom(2.0, 34), -9)
+    # 13 e 14
+    t, d, b = P["luto"]
+    put(t, room(band(noise(.4), 1500, 6000) * decay(.4, .06, .02), .3), -20); bed(t, wind(d + .5), -20); bed(t, fire(d) * .4, -26)
+    t, d, b = P["vinganca"]
+    put(t + d * .05, fire(.9) * decay(.9, .4, .05), -12, -.1); bed(t, fire(d) * .5, -22)
+    passos(t + .1, d * .4, -18, .25, .9, .5); passos(t + d * .6, d * .4, -13, .26, -.4, -.9)
+    put(t + d - 1.3, riser(1.3), -12); bed(t + d * .5, birds(d * .6, 6), -22)
+    # 15 a 18
+    t, d, b = P["cidade"]
+    put(t, boom(2.4, 44), -5)
+    for u in (.22, .46, .70):
+        put(t + d * u, boom(1.4, 52), -7); put(t + d * u + .02, chop(), -12); put(t + d * u - .28, whoosh(.4), -14); put(t + d * u + b * .5, hammer(), -16, .5)
+    t, d, b = P["fabrica"]
+    bed(t, band(noise(d), 50, 240) * slow(d, 6, .5) * 1.5, -18)
+    for k in range(1 if V else 3):
+        put(t + b * (k + 1), zumbido(), -13, .3 + .25 * k); put(t + b * (k + .5), band(noise(.2), 3000, 9000) * decay(.2, .05), -22, .2 + .2 * k)
+    t, d, b = P["ideia"]
+    put(t + .12, pop(700), -16, .2)
+    for k in range(int(d * .55 / .085)):
+        put(t + .2 + k * .085 + rng.uniform(0, .02), key(), -15, -.2)
+    put(t + d * .3, shimmer(2), -21, .2); put(t + d - 1.1, riser(1.1), -11); put(t + d - .5, whoosh(.55), -13)
+    # 19 a 21
+    t, d, b = P["foguete"]
+    ac = 4 * b * (.75 if V else 1.0)
+    put(t, boom(1.6, 50), -9)
+    for k in range(3):
+        put(t + ac - (3 - k) * b, pop(880), -17)
+    voo = d - ac + P["subida"][1]
+    x = motor(voo + 1.0)
+    u = np.linspace(0, 1, len(x))
+    put(t + ac, x * np.minimum(1, u * 22) * (1 - u) ** .8, -7); put(t + ac, boom(3, 36), -2)
+    t, d, b = P["titulo"]
+    bate = 4 * b * (.5 if V else 1.0)
+    bed(t, wind(d, 300), -23); bed(t, crickets(d), -26); put(t, shimmer(2.4), -20, .5)
+    put(t + bate - .5, whoosh(.55, 180, 2400), -10); put(t + bate, boom(3.2, 41), -3); put(t + bate, shimmer(3), -15)
+    return fx, r
 
 
-def score(single=None):
-    out = np.zeros((N + SR * 4, 2))
+ALBUM = Path.home() / "Downloads/NEXORIA/NEXORIA-album-v1"
+ALVO = {"M": -17, "A": -16.5, "L": -21.5, "N": -15, "F": -15}  # quanto cada trecho pede: dia, perigo, luto, salto, voo
 
-    def read(p):
-        x, sr = sf.read(p, always_2d=True)
-        x = np.repeat(x, 2, 1) if x.shape[1] == 1 else x[:, :2]
-        if sr != SR:
-            g = gcd(SR, sr)
-            x = resample_poly(x, SR // g, sr // g, axis=0)
-        return x
-    if single:
-        x = read(single)[:N]
-        out[:len(x)] = x
-        return out[:N]
+
+def eco(x, d=1.8):
+    """Cauda de sala do fim de um trecho: o som morre em vez de ser cortado."""
+    ir = np.stack([band(noise(d), 120, 3200) * np.exp(-ts(d) / (d / 5.5)) for _ in range(2)], 1)
+    ir /= np.sqrt((ir ** 2).sum(0))
+    m = len(x) + len(ir)
+    y = np.fft.irfft(np.fft.rfft(x, m, axis=0) * np.fft.rfft(ir, m, axis=0), m, axis=0)
+    return y[len(x):] * .42
+
+
+def score(f, r):
+    N = int(r["total"] / R.FPS * SR)
+    out = np.zeros((N + 6 * SR, 2))
     meter = pyloudnorm.Meter(SR)
-    for k, (nome, bpm, first, bars) in enumerate(R.TRILHA):
+    lampiao = next(p for p in r["planos"] if p["nome"] == "lampiao")
+    for nome, faixa, trechos, _ in R.SECOES[f]:
+        arq, bpm = R.FAIXAS[faixa]
+        x, sr = sf.read(ALBUM / f"{arq}.wav", always_2d=True)
+        g = gcd(SR, sr)
+        x = resample_poly(x, SR // g, sr // g, axis=0)
         bar = 240 / bpm
-        x = read(MUSIC / f"{nome}.ogg")
-        last = k == len(R.TRILHA) - 1
-        a, d = n(first * bar), bars * bar
-        tail = R.CAUDA if last else .45
-        x = x[a:a + n(d + tail)].copy()
-        # cada faixa chega ao volume que a cena pede: sussurro, dia, perigo, festa
-        x *= 10 ** (((-23, -17, -16, -16)[k] - meter.integrated_loudness(x)) / 20)
-        f = n(.006)
-        x[:f] *= np.linspace(0, 1, f)[:, None]
-        b = min(n(tail), len(x))
-        x[-b:] *= (np.linspace(1, 0, b) ** (1.2 if last else 2))[:, None]
-        i = n(R.em(nome, 0))
-        out[i:i + len(x)] += x[:len(out) - i]
+        ini = r["secoes"][nome][0]
+        partes = []
+        for k, (b0, q) in enumerate(trechos):
+            a, m = n(R.INICIO_FAIXA + b0 * bar), n(q * bar)
+            partes.append(x[a:a + m].copy())
+        y = np.concatenate(partes)
+        pos = 0
+        for p in partes[:-1]:                                   # emenda interna no tempo forte: 8 ms
+            pos += len(p)
+            k = n(.004)
+            y[pos - k:pos] *= np.linspace(1, .2, k)[:, None]
+            y[pos:pos + k] *= np.linspace(.2, 1, k)[:, None]
+        ganho = 10 ** ((ALVO[nome] - meter.integrated_loudness(y)) / 20)
+        i = n(ini)
+        if nome == "F":
+            b0, q = trechos[-1]
+            a = n(R.INICIO_FAIXA + (b0 + q) * bar)
+            y = np.concatenate([y, x[a:a + n(R.CAUDA[f])]])
+            k = n(R.CAUDA[f] + bar)
+            y[-k:] *= (np.cos(np.linspace(0, np.pi / 2, k)) ** 1.3)[:, None]
+        elif nome == "A":                                       # para junto com a luz
+            y = y[:n(lampiao["inicio"] + lampiao["dura"] * (.75 if f == "v" else .8) - ini)]
+            k = n(.02)
+            fim = eco(y[-n(1.0):])
+            y[-k:] *= np.linspace(1, 0, k)[:, None]
+            y = np.concatenate([y, fim])
+        elif nome != "L":                                       # último tempo: fecha o filtro e deixa só o eco sob a faixa nova
+            k = n(bar / 4)
+            fim = eco(y[-n(1.0):], 1.2) * .45
+            esc = np.stack([band(y[:, c], None, 500) for c in (0, 1)], 1)
+            u = np.linspace(0, 1, k)[:, None]
+            y[-k:] = (y[-k:] * (1 - u) + esc[-k:] * u) * (1 - .75 * u ** 2)
+            z = n(.006)
+            y[-z:] *= np.linspace(1, 0, z)[:, None]
+            y = np.concatenate([y, fim])
+        z = n(.004)
+        y[:z] *= np.linspace(0, 1, z)[:, None]
+        out[i:i + len(y)] += (y * ganho)[:len(out) - i]
     return out[:N]
 
 
@@ -352,14 +415,13 @@ def master(x, target):
 
 if __name__ == "__main__":
     out = Path(sys.argv[1])
-    single = sys.argv[sys.argv.index("--trilha") + 1] if "--trilha" in sys.argv else None
-    fx, music = build(), score(single)
-    # a música abaixa um pouco quando um efeito forte bate
-    level = np.sqrt(np.convolve((fx ** 2).mean(1), np.ones(n(.05)) / n(.05), "same"))
-    level = np.convolve(level, np.hanning(n(.2)) / n(.1), "same")
-    duck = 10 ** (-np.clip(level / .22, 0, 1) * 3 / 20)
-    for name, x, target in (("com-musica", music * duck[:, None] + fx * .8, -14), ("sem-musica", fx, -16)):
-        print(name)
-        sf.write(out / f"{name}.wav", master(x, target), SR, subtype="PCM_16")
-    sf.write(out / "so-musica.wav", np.clip(music, -1, 1), SR, subtype="PCM_16")
-    sf.write(out / "so-efeitos.wav", np.clip(fx * .8, -1, 1), SR, subtype="PCM_16")
+    for f in "hv":
+        rng = np.random.default_rng(1912)
+        fx, r = build(f)
+        music = score(f, r)
+        level = np.sqrt(np.convolve((fx ** 2).mean(1), np.ones(n(.05)) / n(.05), "same"))
+        level = np.convolve(level, np.hanning(n(.2)) / n(.1), "same")
+        duck = 10 ** (-np.clip(level / .22, 0, 1) * 3 / 20)     # a música cede um pouco aos golpes fortes
+        for nome, x, alvo in ((f"som_{f}", music * duck[:, None] + fx * .8, -14), (f"musica_{f}", music, -14)):
+            print(nome, end="")
+            sf.write(out / f"{nome}.wav", master(x, alvo), SR, subtype="PCM_16")
