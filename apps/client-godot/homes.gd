@@ -33,7 +33,7 @@ static func folk(game) -> Array:
 # Gente atrás da casa: a figura inteira conta, não só a altura de uma árvore.
 static func covers(rect: Rect2, foot: Vector2, people: Array) -> bool:
 	for at in people:
-		if at.y <= foot.y and at.y > rect.position.y + 8 and absf(at.x - foot.x) < rect.size.x / 2 + 6:
+		if at.y < foot.y - 4 and at.y > rect.position.y + 8 and absf(at.x - foot.x) < rect.size.x / 2 + 6:
 			return true
 	return false
 
