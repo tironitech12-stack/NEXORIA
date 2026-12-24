@@ -48,6 +48,7 @@ static func open(game):
 	var notes=T.put(bg,RichTextLabel.new(),20,86,602,346)
 	notes.name="Notes"
 	notes.text=summary(a)
+	if notes.text!="" and a.home==null:notes.text="Sem abrigo, a oficina do vale ainda não trabalha para você. Construa um para ela produzir as peças.\n\n"+notes.text
 	if notes.text=="":notes.text="Nenhum projeto à espera. Peça qualquer obra em Ações: se ela exigir motor, energia ou outras peças, a lista aparece aqui."
 	T.button(bg,"Voltar às ações",20,446,292,38,func():
 		win.tree_exited.connect(func():game.hud.show_work.call_deferred())
