@@ -400,7 +400,7 @@ def score(f, r):
     return out[:N]
 
 
-def limit(x, ceiling=-1.6, ahead=.004, release=.09):
+def limit(x, ceiling=-2.0, ahead=.004, release=.09):
     top = 10 ** (ceiling / 20)
     need = np.minimum(1, top / np.maximum(np.abs(x).max(1), 1e-9))
     k = n(ahead)

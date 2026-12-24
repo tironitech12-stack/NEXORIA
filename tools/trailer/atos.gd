@@ -816,7 +816,7 @@ func move_foguete():
 	gy=p(48.0,62.0)
 	# abre do tamanho em que o desenho terminou na tela
 	var q=outc(ate(t,0,0.9))
-	fecha=t<0.5
+	fecha=t<0.6
 	var y=sobe_y()
 	zm=lerpf(p(1.75,2.2),p(0.86,0.82),q)
 	cam=Vector2(0,gy-58).lerp(Vector2(p(0,3),p(-2,4)),q)+Vector2(0,-y*0.55)
@@ -951,9 +951,9 @@ func draw_titulo(i):
 			for r in rua:casa(r[1],r[0],gy-p(20,27),{"k":r[2],"luz":1.0,"sombra":false})
 			moinho(p(108,64),gy-p(20,27),p(0.5,0.5))
 			fumaca(p(-4,-14)+p(8.2,10.7),gy-p(45,60),{"alto":26,"a":0.3,"n":8,"grosso":0.6})
-			var fila=p([["m5",-59],["h1",-23],["m1",16],["m4",26],["m7",58]],[["h1",-34],["m1",5],["m4",13]])
+			var fila=p([["m5",-59],["h1",-23],["m1",9],["m4",24],["m7",58]],[["h1",-34],["m1",1],["m4",19]])
 			for j in fila.size():
-				gente(fila[j][0],fila[j][1],gy-p(14,20),{"k":p(0.6,0.7),"face":1 if j%2==0 else -1,"nod":-0.7,"olha":0.03*sin(T*0.9+j),"cor":tint.lerp(Color(1,0.85,0.7),0.4)})
+				gente(fila[j][0],fila[j][1],gy-p(1,5),{"k":p(0.6,0.7),"face":1 if j%2==0 else -1,"nod":-0.7,"olha":0.03*sin(T*0.9+j),"cor":tint.lerp(Color(1,0.85,0.7),0.4)})
 		3:
 			var rua=p([[-42.0,18],[-4.0,18],[37.0,20],[79.0,30]],[[-55.0,16],[-14.0,18],[31.0,30]])
 			for r in rua:light(r[0],gy-p(30,38),r[1],Color(1,0.62,0.25,0.30))
