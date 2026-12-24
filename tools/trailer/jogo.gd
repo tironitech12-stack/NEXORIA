@@ -22,11 +22,13 @@ var chase=null
 var frame=0
 var photo=""
 
-# Só estes nomes sobre as cabeças: numa roda de gente eles se empilhariam. Roda depois de o jogo receber o pacote
-# e antes de desenhar, senão os nomes piscariam a cada pacote.
-class Nomes extends Node:
+# Roda depois de o jogo receber o pacote e antes de desenhar, senão nomes e balão piscariam a cada pacote.
+class Limpa extends Node:
 	var dono
 	func _process(_dt):
+		if dono.clip.get("hud","")=="painel" and is_instance_valid(dono.game.hud):dono.game.hud.balloon.hide()
+		if not dono.clip.has("nomes"):return
+		# Só estes nomes sobre as cabeças: numa roda de gente eles se empilhariam.
 		for p in dono.game.data.get("people",[]):
 			if not p[3] in dono.clip.nomes:p[3]=""
 
@@ -65,11 +67,10 @@ func setup():
 	root.add_child(view)
 	game=load("res://main.tscn").instantiate()
 	view.add_child(game)
-	if clip.has("nomes"):
-		var n=Nomes.new()
-		n.dono=self
-		n.process_priority=1000
-		root.add_child(n)
+	var limpa=Limpa.new()
+	limpa.dono=self
+	limpa.process_priority=1000
+	root.add_child(limpa)
 	game.demo=clip.get("modo","demo")=="demo"
 	game.subject=int(clip.get("pessoa",0))
 	var pic=TextureRect.new()
