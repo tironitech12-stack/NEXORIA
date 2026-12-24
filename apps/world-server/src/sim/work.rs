@@ -54,7 +54,17 @@ impl Person {
                 if !project.trim().is_empty()
                     && !self.propose_creation(project, "Projeto escolhido pelo jogador")
                 {
-                    return Err("Obra repetida ou em andamento. Use Retomar obra.");
+                    return Err("Obra repetida, já testada ou em andamento.");
+                }
+                if !project.trim().is_empty() && self.awaits(project.trim()).is_some() {
+                    self.note(
+                        t,
+                        &format!(
+                            "Projeto {} registrado. O vale vai produzir as peças.",
+                            project.trim()
+                        ),
+                    );
+                    return Ok(());
                 }
                 if self.business.idea.is_none() {
                     return Err("Escreva o nome de uma obra.");

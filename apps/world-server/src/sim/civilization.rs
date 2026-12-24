@@ -34,7 +34,7 @@ macro_rules! recipe {
 // Stations are retained. Inputs are reserved by the single village queue.
 const BOOK: &[Recipe] = &[
     recipe!("Tábua",3,"",1,12,"Tora":1),
-    recipe!("Metal",1,"Fornalha",2,40,"Minério":2,"Lenha":1),
+    recipe!("Metal",1,"Fornalha",2,40,"Minério":2,"Carvão":1),
     recipe!("Celeiro",1,"",1,90,"Tábua":6,"Fibra":2),
     recipe!("Semente",3,"Celeiro",0,30,"Fruta":1),
     recipe!("Trigo",6,"Celeiro",0,260,"Semente":1,"Água":1),
@@ -65,7 +65,7 @@ const BOOK: &[Recipe] = &[
     recipe!("Ferrovia",1,"Fábrica",3,200,"Aço":3,"Energia":2,"Engrenagem":2),
     recipe!("Vidro",4,"Forno",2,70,"Areia":2,"Carvão":1),
     recipe!("Laboratório",1,"Fábrica",4,160,"Vidro":2,"Energia":2,"Tijolo":4),
-    recipe!("Silício",4,"Laboratório",4,140,"Quartzo":1,"Energia":3),
+    recipe!("Silício",4,"Laboratório",4,140,"Quartzo":1,"Carvão":1,"Energia":3),
     recipe!("Circuito",4,"Fábrica",3,130,"Silício":2,"Fio":2,"Energia":2),
     recipe!("Computador",1,"Laboratório",4,180,"Circuito":2,"Vidro":1,"Energia":1),
     recipe!("Bateria",2,"Fábrica",3,100,"Metal":1,"Fio":1,"Energia":2),
@@ -73,15 +73,30 @@ const BOOK: &[Recipe] = &[
     recipe!("Irrigação",1,"Computador",3,120,"Sensor":1,"Bateria":1,"Fio":1),
     recipe!("Medicamento",4,"Laboratório",4,110,"Erva":2,"Energia":1,"Água":1),
     recipe!("Hospital",1,"Computador",4,150,"Medicamento":1,"Tijolo":6,"Energia":2),
-    recipe!("Alumínio",4,"Fábrica",2,130,"Bauxita":2,"Energia":3),
-    recipe!("Liga",4,"Fábrica",3,140,"Alumínio":2,"Aço":1,"Energia":2),
-    recipe!("Propelente",4,"Laboratório",4,150,"Água":3,"Energia":5),
+    recipe!("Alumínio",4,"Fábrica",2,130,"Bauxita":2,"Carvão":1,"Energia":3),
+    recipe!("Liga",4,"Fábrica",3,140,"Alumínio":3,"Cobre":1,"Energia":2),
+    recipe!("Cimento",3,"Forno",1,70,"Calcário":2,"Argila":1,"Carvão":1),
+    recipe!("Concreto",4,"",1,50,"Cimento":1,"Areia":2,"Pedra":1,"Água":1),
+    recipe!("Papel",4,"Moinho",0,50,"Fibra":2,"Água":1),
+    recipe!("Tecido",2,"",0,50,"Fibra":3),
+    recipe!("Borracha",3,"Forno",2,60,"Látex":2,"Enxofre":1),
+    recipe!("Lente",1,"",4,60,"Vidro":1,"Areia":1),
+    recipe!("Combustível",3,"Laboratório",4,80,"Petróleo":2,"Energia":1),
+    recipe!("Motor elétrico",1,"Fábrica",3,90,"Fio":3,"Aço":1,"Borracha":1),
+    recipe!("Motor a combustão",1,"Fábrica",3,120,"Aço":2,"Engrenagem":2,"Fio":1),
+    recipe!("Rádio",1,"Laboratório",4,80,"Circuito":1,"Fio":2,"Bateria":1),
+    recipe!("Painel solar",1,"Laboratório",4,100,"Silício":2,"Vidro":1,"Fio":1),
+    // Eletrólise da água: dois de hidrogênio para um de oxigênio, que sai junto.
+    recipe!("Hidrogênio líquido",4,"Laboratório",4,150,"Água":4,"Energia":5),
+    recipe!("Oxigênio líquido",2,"Laboratório",4,80,"Energia":3),
+    recipe!("Tanque criogênico",1,"Fábrica",3,110,"Liga":2,"Tecido":1),
+    recipe!("Motor de foguete",1,"Fábrica",3,170,"Aço":2,"Liga":1,"Cobre":1,"Engrenagem":1,"Sensor":1),
     recipe!("Navegação",1,"Computador",4,150,"Circuito":2,"Sensor":1,"Bateria":1),
-    recipe!("Plataforma",1,"Fábrica",3,180,"Tijolo":8,"Liga":2),
-    recipe!("Foguete",1,"Plataforma",3,240,"Liga":3,"Navegação":1,"Propelente":3),
-    recipe!("Módulo",1,"Fábrica",3,190,"Liga":2,"Bateria":2,"Semente":2,"Água":2),
+    recipe!("Plataforma",1,"Fábrica",3,180,"Concreto":8,"Aço":4),
+    recipe!("Foguete",1,"Plataforma",3,240,"Liga":4,"Motor de foguete":1,"Tanque criogênico":2,"Navegação":1,"Hidrogênio líquido":4,"Oxigênio líquido":2),
+    recipe!("Módulo",1,"Fábrica",3,190,"Liga":2,"Bateria":2,"Painel solar":2,"Oxigênio líquido":1,"Semente":2,"Água":2),
     recipe!("Em órbita",1,"Plataforma",4,160,"Foguete":1,"Módulo":1,"Pão":4),
-    recipe!("Base lunar",1,"Computador",4,160,"Em órbita":1,"Energia":3),
+    recipe!("Base lunar",1,"Computador",4,160,"Em órbita":1,"Hidrogênio líquido":2,"Oxigênio líquido":1,"Energia":3),
 ];
 const MILESTONES: &[&[&str]] = &[
     &["Celeiro", "Moinho", "Forno", "Curral", "Rebanho", "Enxada"],
@@ -93,9 +108,38 @@ const MILESTONES: &[&[&str]] = &[
 fn recipe(item: &str) -> Option<&'static Recipe> {
     BOOK.iter().find(|r| r.item == item)
 }
+pub(super) fn makes() -> impl Iterator<Item = &'static str> {
+    BOOK.iter().map(|r| r.item)
+}
+#[cfg(test)]
+pub(super) fn inputs(item: &str) -> impl Iterator<Item = &'static str> {
+    recipe(item).into_iter().flat_map(|r| {
+        r.inputs
+            .iter()
+            .map(|(k, _)| *k)
+            .chain((!r.station.is_empty() && r.station != "Fornalha").then_some(r.station))
+    })
+}
+/// "Foguete · 4 Liga, 1 Motor de foguete… em Plataforma".
+pub(super) fn made_of(item: &str) -> Option<String> {
+    let r = recipe(item)?;
+    let inputs: Vec<_> = r.inputs.iter().map(|(k, n)| format!("{n} {k}")).collect();
+    let place = if r.station.is_empty() {
+        String::new()
+    } else {
+        format!(", com {}", r.station)
+    };
+    Some(format!("{item} leva {}{place}", inputs.join(", ")))
+}
+/// Oficinas e marcos do vale: a última unidade não sai para obra de ninguém.
+pub(super) fn reserve(item: &str) -> u32 {
+    u32::from(PLACES.contains(&item) || BOOK.iter().any(|r| r.station == item))
+}
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Village {
+    /// Alterna a oficina entre os planos do vale e os projetos das pessoas.
+    turn: usize,
     pub(super) settled: bool,
     pub(super) era: usize,
     pub(super) stock: BTreeMap<String, u32>,
@@ -239,7 +283,7 @@ impl Village {
         }
         item.into()
     }
-    fn objective(&self, pop: u32) -> Option<&str> {
+    fn urgent(&self, pop: u32) -> Option<&str> {
         if self.qty("Forno") > 0 && self.qty("Moinho") > 0 && self.qty("Pão") < 2 * pop + 4 {
             return Some("Pão");
         }
@@ -255,6 +299,9 @@ impl Village {
         if let Some(k) = self.order.as_ref().and_then(|o| o.missing(&self.stock)) {
             return Some(k);
         }
+        None
+    }
+    fn objective(&self) -> Option<&str> {
         if self.era == 0 && self.crops < 3 && self.qty("Rebanho") > 0 {
             return Some("Trigo");
         }
@@ -297,6 +344,9 @@ impl Village {
         self.put(r.item, r.amount);
         if r.item == "Tábua" {
             self.put("Lasca", 1)
+        }
+        if r.item == "Hidrogênio líquido" {
+            self.put("Oxigênio líquido", 2)
         }
         if r.item == "Trigo" {
             self.crops += 1
@@ -421,8 +471,10 @@ impl Land {
                 };
                 *p = crate::sim::AREA;
             }
-            "Argila" | "Areia" | "Cobre" | "Quartzo" | "Bauxita" => {
-                let Some(id) = geography::ORES.iter().position(|&s| s == k) else {
+            "Argila" | "Areia" | "Cobre" | "Quartzo" | "Bauxita" | "Calcário" | "Petróleo"
+            | "Enxofre" | "Sal" | "Estanho" | "Zinco" | "Algodão" | "Látex" => {
+                let source = if k == "Látex" { "Seringueira" } else { k };
+                let Some(id) = geography::ORES.iter().position(|&s| s == source) else {
                     return false;
                 };
                 let id = id as u8 + 30;
@@ -513,6 +565,13 @@ impl Land {
             return;
         }
         self.village.finish(t, &mut self.people);
+        // Estoque de versões antigas: o propelente vira os dois líquidos de que é feito.
+        let old = self.village.qty("Propelente");
+        if self.village.take("Propelente", old) && old > 0 {
+            self.village.put("Hidrogênio líquido", old * 2);
+            self.village.put("Oxigênio líquido", old);
+        }
+        self.deliver_parts();
         self.ensure_landmarks();
         if self.village.interrupted {
             return;
@@ -529,6 +588,7 @@ impl Land {
             self.village.status = "Aguardando moradia habitada".into();
             return;
         }
+        let wanted = self.commission();
         let v = &mut self.village;
         v.harvests = self.people.iter().map(|a| a.citizen.harvests).sum();
         if members.iter().any(|&i| self.people[i].furnace.is_some()) {
@@ -666,7 +726,18 @@ impl Land {
         if v.job.is_some() {
             return;
         }
-        let Some(target) = v.objective(pop).map(str::to_owned) else {
+        v.turn = v.turn.wrapping_add(1);
+        let mut reason = None;
+        let target = v.urgent(pop).map(str::to_owned).or_else(|| {
+            wanted
+                .filter(|_| v.turn % 2 == 1)
+                .map(|(item, name)| {
+                    reason = Some(name);
+                    item
+                })
+                .or_else(|| v.objective().map(str::to_owned))
+        });
+        let Some(target) = target else {
             if v.era == 0 && (v.herd == 0 || v.crops < 3 || v.qty("Pão") < 2 * pop) {
                 v.status = "Consolidar rebanho, três safras e reserva de pão".into();
                 return;
@@ -686,6 +757,7 @@ impl Land {
             return;
         };
         let k = v.need(&target);
+        let target = reason.unwrap_or(target);
         // A locally discovered surplus can supply the shared workshop.
         if k != "Fio"
             && let Some(i) = members.iter().copied().find(|&i| {

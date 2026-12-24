@@ -31,13 +31,35 @@ fn outcomes() -> &'static BTreeMap<String, &'static str> {
             .filter(|s| !s.is_empty() && !s.starts_with('#'))
         {
             let mut parts = line.split('|');
-            let [method, a, b, result] = std::array::from_fn(|_| parts.next().unwrap());
+            let [method, a, b, result] =
+                std::array::from_fn(|_| parts.next().unwrap().trim_end_matches('*'));
             assert!(
                 parts.next().is_none() && map.insert(signature(method, a, b), result).is_none(),
                 "{line}"
             );
         }
         map
+    })
+}
+
+pub(super) fn results() -> impl Iterator<Item = &'static str> {
+    outcomes().values().copied()
+}
+/// Equipamento marcado com `*` na tabela: participa e continua com quem fez o ensaio.
+fn tools() -> &'static std::collections::BTreeSet<(String, String)> {
+    static KEPT: OnceLock<std::collections::BTreeSet<(String, String)>> = OnceLock::new();
+    KEPT.get_or_init(|| {
+        include_str!("discoveries.txt")
+            .lines()
+            .filter(|s| s.contains('*') && !s.starts_with('#'))
+            .filter_map(|line| {
+                let mut parts = line.split('|');
+                let (method, a, b) = (parts.next()?, parts.next()?, parts.next()?);
+                let plain = |s: &str| s.trim_end_matches('*').to_string();
+                let kept = if a.ends_with('*') { a } else { b };
+                Some((signature(method, &plain(a), &plain(b)), plain(kept)))
+            })
+            .collect()
     })
 }
 
@@ -93,6 +115,9 @@ impl Person {
         self.journal.next = t + 6;
         if let Some(&out) = outcomes().get(&key) {
             for name in [a, b].into_iter().filter(|s| !s.is_empty()) {
+                if tools().contains(&(key.clone(), name.to_string())) {
+                    continue;
+                }
                 *self.goods.get_mut(name).unwrap() -= 1;
             }
             *self.goods.entry(out.into()).or_default() += 1;

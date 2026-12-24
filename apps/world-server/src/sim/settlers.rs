@@ -333,6 +333,8 @@ impl Land {
             "itens": a.goods,
             "obras": a.business.creations.iter().rev().take(8).map(|c| c.design.name.clone()).collect::<Vec<_>>(),
             "projeto": a.business.idea.as_ref().map(|d| d.name.clone()),
+            "projetos_esperando_peças": a.business.pending(),
+            "já_testei_e_não_funciona": a.business.refuted,
             "moedas": a.coins,
             "ferido": a.life.wound > 0,
             "doente": a.sick,

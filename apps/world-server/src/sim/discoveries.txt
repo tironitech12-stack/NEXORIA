@@ -21,9 +21,9 @@ Misturar|Calcantita|Ferro|Cobre
 Aquecer|Cobre|Estanho|Bronze
 Aquecer|Cobre|Zinco|Latão
 Aquecer|Cobre|Níquel|Cuproníquel
-Aquecer|Scheelita|Forja mecânica|Tungstênio
-Aquecer|Galena|Forja mecânica|Chumbo
-Misturar|Bauxita|Eletrólise|Alumínio
+Aquecer|Scheelita|Carvão|Tungstênio
+Aquecer|Galena|Carvão|Chumbo
+Misturar|Bauxita|Eletrólise*|Alumínio
 Misturar|Sal-gema|Água|Salmoura
 Aquecer|Salmoura||Sal
 Aquecer|Água do mar||Sal
@@ -49,11 +49,11 @@ Aquecer|Cana||Açúcar
 Aquecer|Beterraba||Açúcar
 Misturar|Uva||Vinho
 Misturar|Vinho||Vinagre
-Aquecer|Vinho|Destilador|Etanol
+Aquecer|Vinho|Destilador*|Etanol
 Misturar|Mel|Água|Xarope
 Misturar|Xarope|Água gaseificada|Refrigerante
-Misturar|Água|Bomba|Água gaseificada
-Misturar|Açúcar|Motor elétrico|Máquina de algodão-doce
+Misturar|Vinagre|Calcário|Água gaseificada
+Misturar|Aço|Motor elétrico|Máquina de algodão-doce
 Misturar|Cera|Fio|Vela
 Misturar|Sebo|Soda|Sabão
 Misturar|Óleo vegetal|Soda|Sabão
@@ -76,34 +76,33 @@ Aquecer|Látex|Enxofre|Borracha
 Misturar|Vidro|Tábua|Vidraria
 Misturar|Vidraria|Cobre|Destilador
 Misturar|Vidraria|Pilha|Eletrólise
-Misturar|Eletrólise|Salmoura|Soda
+Misturar|Eletrólise*|Salmoura|Soda
 Misturar|Vidraria|Cerâmica|Laboratório
 Misturar|Laboratório|Mica|Módulo químico
-Misturar|Módulo químico|Guano|Ácido nítrico
-Misturar|Módulo químico|Núcleo termal|Ácido sulfúrico
-Misturar|Módulo químico|Sal|Ácido clorídrico
-Misturar|Módulo químico|Cinábrio|Mercúrio
-Misturar|Módulo químico|Fertilizante|Amônia
-Misturar|Módulo químico|Polpa|Metanol
-Misturar|Módulo químico|Destilador|Formol
-Misturar|Módulo químico|Refinaria|Fenol
-Misturar|Módulo químico|Fenol|Baquelite
-Misturar|Módulo químico|Carvão|Acetileno
-Misturar|Módulo químico|Quartzo|Fluido de revitalização fictício
+Misturar|Módulo químico*|Guano|Ácido nítrico
+Misturar|Módulo químico*|Enxofre|Ácido sulfúrico
+Misturar|Módulo químico*|Sal|Ácido clorídrico
+Aquecer|Cinábrio||Mercúrio
+Misturar|Módulo químico*|Fertilizante|Amônia
+Misturar|Módulo químico*|Polpa|Metanol
+Misturar|Módulo químico*|Metanol|Formol
+Misturar|Módulo químico*|Petróleo|Fenol
+Misturar|Fenol|Formol|Baquelite
+Misturar|Módulo químico*|Carvão|Acetileno
 Misturar|Laboratório|Máscara filtrante|Módulo médico
-Misturar|Módulo médico|Porcelana|Sulfa
-Misturar|Módulo médico|Mel|Analgésico
-Misturar|Módulo médico|Vidraria|Anestésico
-Misturar|Módulo médico|Tecido|Curativo
+Misturar|Módulo médico*|Ácido sulfúrico|Sulfa
+Misturar|Módulo médico*|Fenol|Analgésico
+Misturar|Módulo médico*|Etanol|Anestésico
+Misturar|Módulo médico*|Tecido|Curativo
 Misturar|Bomba|Radiador|Refrigerador
 Misturar|Refrigerador|Motor elétrico|Freezer
 Misturar|Tubulação|Cobre|Radiador
 Misturar|Aço|Engrenagem|Sonda
 Misturar|Sonda|Bomba|Plataforma de petróleo
 Misturar|Destilador|Tubulação|Refinaria
-Misturar|Petróleo|Refinaria|Gasolina
-Misturar|Petróleo|Destilador|Querosene
-Misturar|Petróleo|Plataforma de petróleo|Diesel
+Misturar|Petróleo|Refinaria*|Gasolina
+Misturar|Petróleo|Destilador*|Querosene
+Aquecer|Petróleo|Refinaria*|Diesel
 Misturar|Petróleo|Areia|Betume
 Misturar|Betume|Concreto|Estrada asfaltada
 Misturar|Gás natural|Tubulação|Queimador
@@ -130,10 +129,10 @@ Misturar|Gerador|Roda d’água|Usina hidrelétrica
 Misturar|Gerador|Moinho de vento|Turbina eólica
 Misturar|Roda d’água|Aço|Forja mecânica
 Misturar|Manganês|Zinco|Pilha
-Misturar|Chumbo|Eletrólise|Bateria
+Misturar|Chumbo|Ácido sulfúrico|Bateria
 Misturar|Gerador|Pilha|Motor elétrico
 Misturar|Tubulação|Forno|Motor a vapor
-Misturar|Motor a vapor|Refinaria|Motor a combustão
+Misturar|Motor a vapor|Aço ligado|Motor a combustão
 Misturar|Vidro|Areia|Lente
 Misturar|Lente|Espelho|Coletor solar
 Misturar|Tubulação|Cerâmica|Núcleo termal
@@ -164,7 +163,7 @@ Misturar|Carvalho||Madeira
 Misturar|Cedro||Madeira
 Misturar|Engrenagem|Mica|Cronômetro
 Misturar|Lente|Prata|Câmera
-Misturar|Bomba de vácuo|Lâmpada|Válvula
+Misturar|Bomba de vácuo*|Lâmpada|Válvula
 Misturar|Válvula|Fio isolado|Circuito
 Misturar|Fio de ouro|Mica|Circuito
 Misturar|Grafite|Fio de cobre|Microfone
@@ -194,8 +193,8 @@ Misturar|Tecido de seda|Queimador|Balão
 Misturar|Corda|Motor elétrico|Teleférico
 Misturar|Alumínio|Motor a combustão|Biplano
 Misturar|Navio|Sonar|Submarino
-Misturar|Computador|Biplano|Projeto lunar
-Misturar|Projeto lunar|Plataforma de petróleo|Foguete espacial
+Misturar|Aço ligado|Bomba|Motor de foguete
+Misturar|Água|Eletrólise*|Hidrogênio líquido
 # Artefatos abstratos de defesa e efeitos especiais
 Misturar|Grafite|Tecido|Fibra de carbono
 Misturar|Fibra de carbono|Baquelite|Escudo
