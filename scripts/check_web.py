@@ -1,6 +1,9 @@
 """Run against the built world-server with a disposable world and no credentials."""
 import json
+import gzip
 import os
+import re
+import shutil
 from pathlib import Path
 import room_check
 import socket
@@ -8,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.error import HTTPError
 from urllib.request import urlopen, Request
 
 root = Path(__file__).resolve().parents[1]
@@ -18,13 +22,24 @@ config, _ = json.JSONDecoder().raw_decode(html.split("const GODOT_CONFIG = ", 1)
 for name in ("index.pck", "index.wasm"):
     assert config["fileSizes"][name] == (web / name).stat().st_size, name
 assert 'src="config.js"' in html
+# The web pack leaves the music out; every track the client asks for must be next to it.
+client = root / "apps/client-godot"
+tracks = re.findall(r'"(\w+)"', re.search(r"const TRACKS = \[(.*?)\]", (client / "music.gd").read_text(encoding="utf8")).group(1))
+songs = [f"index.musica-{track}.ogg" for track in tracks]
+for track, name in zip(tracks, songs):
+    assert (web / name).read_bytes() == (client / f"audio/music/{track}.ogg").read_bytes(), name
+manifest = json.loads((web / "index.manifest.json").read_text(encoding="utf8"))
+icons = [icon["src"] for icon in manifest["icons"]]
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = str(sock.getsockname()[1])
     base = "http://127.0.0.1:" + port
+    served = Path(tmp) / "web"
+    shutil.copytree(web, served)
+    (served / "index.js.gz").write_bytes(gzip.compress((web / "index.js").read_bytes()))
     env = dict(os.environ, PORT=port, NEXORIA_PORT=port, NEXORIA_HOST="127.0.0.1",
-               NEXORIA_BIND="127.0.0.1", NEXORIA_WEB=str(web), NEXORIA_PUBLIC="1",
+               NEXORIA_BIND="127.0.0.1", NEXORIA_WEB=str(served), NEXORIA_PUBLIC="1",
                NEXORIA_DB=str(Path(tmp) / "world.sqlite"))
     for key in ("OPENAI_API_KEY", "NEXORIA_OWNER", "NEXORIA_TEST"):
         env.pop(key, None)
@@ -42,7 +57,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             else:
                 raise TimeoutError(base)
             for name in ["index.html", "config.js", "index.js", "index.wasm", "index.pck",
-                         "index.png", "index.audio.worklet.js", "index.audio.position.worklet.js"]:
+                         "index.png", "index.audio.worklet.js", "index.audio.position.worklet.js", "index.manifest.json", *icons, *songs]:
                 path = web / name
                 url = base + ("/" if name == "index.html" else "/" + name)
                 with urlopen(Request(url, method="HEAD"), timeout=5) as r:
@@ -51,6 +66,18 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
                         assert r.headers.get_content_type() == "application/wasm"
                 with urlopen(url, timeout=10) as r:
                     assert r.read() == path.read_bytes(), name
+                    assert "Content-Encoding" not in r.headers, name
+            ask = {"Accept-Encoding": "gzip, br"}
+            with urlopen(Request(base + "/index.js", headers=ask), timeout=10) as r:
+                assert r.headers["Content-Encoding"] == "gzip"
+                assert gzip.decompress(r.read()) == (web / "index.js").read_bytes()
+                ask["If-None-Match"] = "W/" + r.headers["ETag"]
+            try:
+                urlopen(Request(base + "/index.js", headers=ask), timeout=10)
+                raise AssertionError("cached file was sent again")
+            except HTTPError as err:
+                assert err.code == 304
+            print("GZIP + CACHE OK")
             subprocess.run([sys.executable, "-X", "utf8", str(root / "scripts/room_check.py")],
                            env=env, check=True, timeout=30)
             print("HTTP + WebSocket OK")

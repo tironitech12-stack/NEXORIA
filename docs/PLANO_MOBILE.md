@@ -116,4 +116,8 @@ Tamanhos: M1 grande, M2 médio, M3 pequeno a médio (muita configuração e pouc
 Feito: modo toque ligado sozinho no navegador do celular e tela em pé (menu, criação, HUD, painéis e janelas), com giro a qualquer momento.
 Teste: `test_celular.gd`, com `NEXORIA_TOUCH=<pixels por ponto>` e `NEXORIA_SIZE=390x844`; as capturas saem em `NEXORIA_SHOTS`.
 
-Falta: tela cheia e instalar na tela inicial, área segura do navegador, download menor (compressão e música sob demanda) e teste em aparelhos reais.
+Também feito: botão de tela cheia no menu (no iPhone, a explicação de como instalar), manifesto com ícone, área segura do navegador e download menor.
+- As músicas ficam fora do `index.pck`, em `web/index.musica-<faixa>.ogg`, e são baixadas quando tocam. Ao trocar uma faixa em `audio/music`, copie para `web` (o `Jogar web.cmd` copia sozinho; `check_web.py` acusa diferença).
+- O Dockerfile cria cópias `.br` e `.gz`, e o servidor as entrega a quem aceita. Arquivo que não mudou volta como 304.
+
+Falta: teste em aparelhos reais.

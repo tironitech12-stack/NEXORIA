@@ -9,12 +9,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sim::*;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fs,
     io::{Read, Write},
     net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
-    sync::mpsc,
+    sync::{Mutex, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -537,6 +537,7 @@ fn mime(path: &Path) -> &'static str {
         "json" => "application/json",
         "css" => "text/css; charset=utf-8",
         "ico" => "image/x-icon",
+        "ogg" => "audio/ogg",
         _ => "application/octet-stream",
     }
 }
@@ -566,9 +567,36 @@ fn write_http(stream: &mut TcpStream, status: &str, content_type: &str, body: &[
     let _ = stream.write_all(header.as_bytes());
     let _ = stream.write_all(body);
 }
+fn http_header<'a>(request: &'a str, name: &str) -> &'a str {
+    request
+        .lines()
+        .skip(1)
+        .take_while(|line| !line.is_empty())
+        .filter_map(|line| line.split_once(':'))
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map_or("", |(_, value)| value.trim())
+}
+// Marca do conteúdo: quem já baixou recebe só um 304. Fica guardada até o arquivo mudar.
+fn file_tag(path: &Path, meta: &fs::Metadata) -> String {
+    type Tags = HashMap<PathBuf, (u64, Option<std::time::SystemTime>, String)>;
+    static TAGS: std::sync::LazyLock<Mutex<Tags>> = std::sync::LazyLock::new(Default::default);
+    let stamp = (meta.len(), meta.modified().ok());
+    if let Some((len, at, tag)) = TAGS.lock().unwrap().get(path)
+        && (*len, *at) == stamp
+    {
+        return tag.clone();
+    }
+    let mut hash = std::hash::DefaultHasher::new();
+    std::hash::Hasher::write(&mut hash, &fs::read(path).unwrap_or_default());
+    let tag = format!("{:016x}", std::hash::Hasher::finish(&hash));
+    TAGS.lock()
+        .unwrap()
+        .insert(path.to_path_buf(), (stamp.0, stamp.1, tag.clone()));
+    tag
+}
 fn serve_http(mut stream: TcpStream, web: Option<&Path>) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-    let mut buf = vec![0; 2048];
+    let mut buf = vec![0; 16384];
     let Ok(n) = stream.read(&mut buf) else { return };
     let request = String::from_utf8_lossy(&buf[..n]);
     let mut parts = request.split_whitespace();
@@ -602,8 +630,36 @@ fn serve_http(mut stream: TcpStream, web: Option<&Path>) {
     };
     let Ok(meta) = input.metadata() else { return };
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
+    // A imagem de produção traz `arquivo.br` e `arquivo.gz` ao lado do original.
+    let accepted = http_header(&request, "accept-encoding").to_ascii_lowercase();
+    let packed = [("br", "br"), ("gzip", "gz")]
+        .into_iter()
+        .filter(|(coding, _)| accepted.split(',').any(|v| v.trim() == *coding))
+        .find_map(|(coding, ext)| {
+            let mut name = file.clone().into_os_string();
+            name.push(format!(".{ext}"));
+            let packed = fs::File::open(name).ok()?;
+            Some((coding, packed.metadata().ok()?, packed))
+        });
+    let mut tag = file_tag(&file, &meta);
+    let (mut extra, meta) = match packed {
+        Some((coding, size, packed)) => {
+            input = packed;
+            tag = format!("{tag}-{coding}");
+            (format!("Content-Encoding: {coding}\r\n"), size)
+        }
+        None => (String::new(), meta),
+    };
+    extra += &format!("Vary: Accept-Encoding\r\nETag: \"{tag}\"\r\n");
+    if http_header(&request, "if-none-match").contains(&format!("\"{tag}\"")) {
+        let header = format!(
+            "HTTP/1.1 304 Not Modified\r\nCache-Control: no-cache\r\n{extra}Connection: close\r\n\r\n"
+        );
+        let _ = stream.write_all(header.as_bytes());
+        return;
+    }
     let header = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\n{extra}Cache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
         mime(&file),
         meta.len()
     );
