@@ -116,7 +116,7 @@ static func cause(a,game):
 	var f=game.data.folk[int(game.data.id)]
 	var gone="Foi morta" if int(a.get("sex",0))==1 else "Foi morto"
 	if game.plots.killer(f)!="":return "%s por %s."%[gone,game.plots.killer(f)]
-	if game.plots.veiled.has(a.name):return gone+". Ninguém sabe por quem."
+	if game.plots.veiled.has(a.name) or str(a.action)=="Morte violenta":return gone+". Ninguém sabe por quem."
 	return {"Doença":"Morreu de uma infecção que não sarou.","Desidratação":"Morreu de sede.","Inanição":"Morreu de fome.","Velhice":"Morreu de velhice."}.get(str(a.action),"A causa não ficou registrada.")
 
 # Até quatro marcos, dos mais importantes, em ordem de data. Não revela autor desconhecido.

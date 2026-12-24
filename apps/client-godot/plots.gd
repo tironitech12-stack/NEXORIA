@@ -278,7 +278,7 @@ func fate(person):
 	var end="a" if int(person.get("sex",0))==1 else "o"
 	# Também usado na despedida; por isso fala só do que o vale sabe.
 	if killer(person)!="":return "Mort%s por %s"%[end,killer(person)]
-	if veiled.has(person.get("name","")):return "Mort%s · ninguém sabe por quem"%end
+	if veiled.has(person.get("name","")) or str(person.get("action",""))=="Morte violenta":return "Mort%s · ninguém sabe por quem"%end
 	var how=str(person.get("action",""))
 	return "Falecid%s"%end+(" · "+how if how in NATURAL else "")
 
