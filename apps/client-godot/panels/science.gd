@@ -2,7 +2,7 @@ extends GridContainer
 const T=preload("res://theme.gd")
 const FX=preload("res://effects.gd")
 const Inventory=preload("res://inventory.gd")
-const COSTS={"Peixe":"Pesca no rio","Faca":"2 pedras","Machado":"1 pedra + 1 madeira + 1 fibra","Picareta":"2 pedras + cabo + fibra","Lança":"1 cabo + pedra + fibra","Arco":"2 madeiras + 2 fibras","Martelo":"1 metal + 1 cabo","Picareta de metal":"Martelo + 1 metal","Agulha de osso":"1 osso + 1 fibra","Roupa de couro":"Agulha + 3 couro","Tábua":"1 tora → 3 tábuas + 1 lasca","Cabo":"1 tábua → 2 cabos","Metal":"2 minérios","Moeda":"1 metal → 4 moedas"}
+const COSTS={"Peixe":"Pesca no rio","Faca":"2 pedras","Machado":"1 pedra + 1 madeira + 1 fibra","Picareta":"2 pedras + cabo + fibra","Lança":"1 cabo + pedra + fibra","Arco":"2 madeiras + 2 fibras","Martelo":"1 metal + 1 cabo","Picareta de metal":"Martelo + 1 metal","Agulha de osso":"1 osso + 1 fibra","Roupa de couro":"Agulha + 3 couro","Tábua":"1 tora › 3 tábuas + 1 lasca","Cabo":"1 tábua › 2 cabos","Metal":"2 minérios","Moeda":"1 metal › 4 moedas"}
 var signature=""
 var game
 
@@ -37,7 +37,7 @@ func populate(c,a):
 	for child in get_children():
 		remove_child(child)
 		child.queue_free()
-	columns=3
+	columns=maxi(3,int(get_parent().custom_minimum_size.x/72)) # em pé o painel é mais largo
 	if not civ.is_empty():
 		var inventions=civ.get("inventions",[])
 		if inventions.is_empty():

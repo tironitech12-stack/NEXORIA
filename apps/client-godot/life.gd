@@ -68,6 +68,43 @@ func open(c):
 	adjust(0,0)
 	popup_centered()
 
+# Em pé: as duas colunas de atributos viram uma.
+func stand(tall):
+	if tall==(size.x<850):return
+	for c in get_children():
+		if not c is Control:continue
+		if not c.has_meta("wide"):c.set_meta("wide",Rect2(c.position,c.size))
+		var was=c.get_meta("wide")
+		c.position=was.position
+		c.size=was.size
+		if not tall:continue
+		c.position.x-=12
+		if was.size.x>=850:
+			c.position.x=0
+			c.size=Vector2(400,1080)
+		elif was.position.y<50:
+			c.position=Vector2(14,13 if was.position.x<100 else 46)
+			c.size.x=372
+		elif was.position.y<390:
+			c.position.y+=26
+			if was.position.x>=430:c.position+=Vector2(-410,336)
+			if c.position.x>=310:c.position.x-=14
+		elif was.position.y<470:
+			c.position=Vector2(14,was.position.y+(371 if was.position.x<100 else 451))
+			c.size.x=372
+		elif was.position.y<530:
+			c.position=Vector2(14,926)
+			c.size=Vector2(372,46)
+		elif c==confirm:
+			c.position=Vector2(14,1022)
+			c.size=Vector2(372,48)
+		else:
+			c.position=Vector2(14,972)
+			c.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			c.clip_text=true
+			c.size=Vector2(372,50)
+	size=Vector2i(400,1080) if tall else Vector2i(850,608)
+
 func adjust(i,n):
 	points[i]=clampi(points[i]+n,0,5)
 	var spent=0
@@ -97,7 +134,7 @@ static func knowledge(a):
 	var learned=book.get("learned",{})
 	var s="\n\nCaderno de descobertas · %d"%learned.size()
 	if learned.is_empty():s+="\nNenhuma transformação observada."
-	for key in learned:s+="\n%s → %s"%[key,learned[key]]
+	for key in learned:s+="\n%s › %s"%[key,learned[key]]
 	var misses=book.get("misses",[])
 	if not misses.is_empty():
 		s+="\n\nEnsaios sem transformação"

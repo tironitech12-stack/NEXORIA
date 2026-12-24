@@ -126,7 +126,7 @@ impl Person {
                 .learned
                 .insert(key.clone(), out.into())
                 .is_none();
-            self.journal.last = format!("{key} → {out}");
+            self.journal.last = format!("{key} › {out}");
             self.note(
                 t,
                 &format!(

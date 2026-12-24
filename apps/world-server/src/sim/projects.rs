@@ -1089,7 +1089,7 @@ pub(super) fn sale(seller: &mut Person, buyer: &mut Person, t: usize) {
         seller.business.reprice = true;
     }
     let line = format!(
-        "D{} · {} → {} · 1 tábua por {} moedas · saldo {}",
+        "D{} · {} › {} · 1 tábua por {} moedas · saldo {}",
         1 + t / 1440,
         seller.name,
         buyer.name,

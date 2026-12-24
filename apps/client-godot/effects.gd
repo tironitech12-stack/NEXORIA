@@ -55,10 +55,10 @@ static func project(a):
 	var spec=next_build(a)
 	if spec!=null:
 		var dest=dest_title(a)
-		var title=spec.title if dest=="" or dest==spec.title else spec.title+" → "+dest
+		var title=spec.title if dest=="" or dest==spec.title else spec.title+" › "+dest
 		return [title,build_stock(a,spec)]
-	if a.action=="Desdobrando tora":return ["Carpintaria","1 tora → 3 tábuas + 1 lasca"]
-	if a.action=="Talhando cabos":return ["Carpintaria","1 tábua → 2 cabos"]
+	if a.action=="Desdobrando tora":return ["Carpintaria","1 tora › 3 tábuas + 1 lasca"]
+	if a.action=="Talhando cabos":return ["Carpintaria","1 tábua › 2 cabos"]
 	var house=a.get("business",{}).get("sites",[]).size()>=1
 	if not a.get("hearth",false) and not a.get("fire",false):
 		return ["Lareira","4 pedras + 2 tábuas"] if house else ["Fogueira","3 pedras"]
@@ -74,7 +74,7 @@ static func project(a):
 	if a.get("furnace")!=null and int(a.goods.get("Minério",0))>=2 and int(a.goods.get("Metal",0))<4:return ["Fundição","fornalha acesa · 2 minério + 1 lenha"]
 	if a.tools.has("Martelo") and a.tools.has("Picareta") and not a.tools.has("Picareta de metal") and int(a.goods.get("Metal",0))>=1:
 		return ["Picareta de metal","martelo + 1 metal"]
-	if a.action=="Cunhando moedas":return ["Cunhagem","1 metal → 4 moedas"]
+	if a.action=="Cunhando moedas":return ["Cunhagem","1 metal › 4 moedas"]
 	if a.action=="Desmontando cabana" or a.action=="Indo desmontar a cabana":return ["Desmontar cabana","2 toras + 1 fibra"]
 	return ["Atividade",a.action]
 static func outlook(a,tiles):
@@ -102,7 +102,7 @@ static func outlook(a,tiles):
 			why="Você escolheu o caminho."
 		return {"doing":doing,"goal":goal,"why":why,"progress":progress}
 	if spec!=null:
-		goal=spec.title if dest=="" or dest==spec.title else spec.title+" → "+dest
+		goal=spec.title if dest=="" or dest==spec.title else spec.title+" › "+dest
 		progress=build_stock(a,spec)
 		var aim=spec.title if dest=="" or dest==spec.title else spec.title+" a caminho de "+dest
 		var wood_short=int(a.goods.get("Tábua",0))<spec.boards or int(a.bag[1])<spec.logs
@@ -126,7 +126,7 @@ static func outlook(a,tiles):
 		why=plan[1]
 	if a.action=="Rachando lenha":
 		goal="Preparar combustível"
-		progress="1 tora → 4 lenhas"
+		progress="1 tora › 4 lenhas"
 	elif a.action=="Indo colher no pomar" or doing=="Colhendo a plantação":
 		goal="Repor frutas"
 		progress="Colheita de 3 frutas"

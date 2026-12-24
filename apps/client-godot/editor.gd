@@ -99,10 +99,24 @@ func open(c,parent,start,sex,callback):
 	note.vertical_alignment=VERTICAL_ALIGNMENT_TOP
 	T.button(root,"Cancelar",690,551,110,38,queue_free)
 	Custom.gild(T.button(root,"Usar este boneco",806,551,138,38,finish))
-	if Touch.on():stack_columns()
+	if Touch.on() and not Touch.tall(self):stack_columns()
 	say("Escolha um modelo e use como está, ou pinte por cima.")
 	refresh()
 	popup_centered()
+
+# Em pé: desenho, ferramentas e modelos, um embaixo do outro.
+var stood=false
+func stand(tall):
+	if tall==stood or not tall:return # virar com o desenho aberto só amplia ou reduz a tela
+	stood=true
+	size=Vector2i(412,1790)
+	root.size=size
+	root.get_child(0).size=size
+	for node in root.get_children().slice(1):
+		if node.position.x>=690:node.position+=Vector2(-611,1200)
+		elif node.position.x>=416:node.position+=Vector2(-335,592)
+	shelf_at=Vector2(79,1238)
+	fill_shelf()
 
 # No celular a terceira coluna desce para baixo do desenho: a tela rola e nada encolhe.
 func stack_columns():

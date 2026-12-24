@@ -28,7 +28,7 @@ func setup(c):
 	var chat=tab=="Conversa"
 	var person=tab=="Pessoa"
 	var inspect=c.inspect_pos>=0 or c.inspect_who>=0
-	var banner=T.put(self,Panel.new(),7,7,250,40)
+	banner=T.put(self,Panel.new(),7,7,250,40)
 	banner.add_theme_stylebox_override("panel",T.frame("305841" if person else "663823"))
 	heading=T.label(banner,"Habitante" if c.inspect_who>=0 else ("Construção" if inspect else tab),10,0,124 if journal else 160,40,T.GOLD,19)
 	c.hud.folds.side.attach(self,banner)
@@ -79,12 +79,13 @@ func setup(c):
 		search.text_changed.connect(look_for)
 		search.text_submitted.connect(func(_t):
 			if found.visible and found.get_child_count()>0 and found.get_child(0) is Button:found.get_child(0).pressed.emit())
+	right=banner.get_children().filter(func(n):return n is Button)
 	sheet=T.put(self,Panel.new(),8,top,248,100)
 	sheet.add_theme_stylebox_override("panel",T.frame(T.PAPER,"c59760"))
 	if journal:sheet.draw.connect(lines)
 	scroll=T.put(sheet,ScrollContainer.new(),8,6,232,88)
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-	var stack=VBoxContainer.new()
+	stack=VBoxContainer.new()
 	stack.custom_minimum_size.x=216
 	scroll.add_child(stack)
 	if person:
@@ -155,7 +156,37 @@ func foot(node,up):
 	feet.append([node,up])
 	return node
 
+# Largura além da original: no celular em pé o painel ocupa a tela toda.
+var stretched=0.0
+var banner
+var stack
+var right=[]
+func widen():
+	var extra=maxf(0,size.x-game.hud.RIGHT)
+	var step=extra-stretched
+	if step==0:return
+	stretched=extra
+	banner.size.x+=step
+	heading.size.x+=step
+	for b in right:b.position.x+=step
+	if search!=null:
+		search.size.x+=step
+		search.get_parent().get_child(search.get_index()+1).position.x+=step
+	sheet.size.x+=step
+	scroll.size.x+=step
+	stack.custom_minimum_size.x+=step
+	body.custom_minimum_size.x+=step
+	if tab=="Ciência":book.columns=int(stack.custom_minimum_size.x/72)
+	var k=size.x/game.hud.RIGHT
+	for f in feet:
+		if not f[0].has_meta("wide"):f[0].set_meta("wide",Vector2(f[0].position.x,f[0].size.x))
+		var was=f[0].get_meta("wide")
+		f[0].position.x=round(was.x*k)
+		f[0].size.x=round(was.y*k)
+		if f[0].get_child_count()>0 and f[0] is Button and f[0].accessibility_name=="Enviar":f[0].get_child(0).position.x=round((f[0].size.x-47)/2)
+
 func fit():
+	widen()
 	# Acompanha a altura do painel: a folha estica e o rodapé fica embaixo.
 	sheet.size.y=maxf(40,size.y-top-footer)
 	scroll.size.y=sheet.size.y-12
@@ -236,7 +267,7 @@ func edit_ai():
 
 func lines():
 	for y in range(30,int(sheet.size.y),26):
-		sheet.draw_line(Vector2(5,y),Vector2(243,y),Color("98563635"),1)
+		sheet.draw_line(Vector2(5,y),Vector2(sheet.size.x-5,y),Color("98563635"),1)
 
 func _draw():
 	if tab in ["Diário","Memórias"]:

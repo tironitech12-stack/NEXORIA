@@ -86,6 +86,23 @@ func _input(event):
 		fullscreen_requested.emit()
 		get_viewport().set_input_as_handled()
 
+# No celular em pé a cena cresce e ganha mais céu e mais chão, em vez de virar uma faixa.
+const Touch=preload("res://touch.gd")
+const GROW=1.72
+var tall=false
+var up=0.0 # quanto de cena existe acima de y=0 e abaixo de y=720
+var down=0.0
+func frame_scene():
+	tall=Touch.tall(self)
+	up=position.y
+	down=position.y
+	if not tall:return Transform2D.IDENTITY
+	var view=get_viewport_rect().size
+	var top=round(view.y*.12)
+	up=top/GROW
+	down=(view.y-top)/GROW-720
+	return Transform2D(Vector2(GROW,0),Vector2(0,GROW),Vector2(640-640*GROW,top-position.y))
+
 func _process(delta):
 	position=((get_viewport_rect().size-Vector2(1280,720))*.5).round()
 	elapsed+=delta
@@ -167,9 +184,14 @@ func close_popup():
 	choices.show()
 	if started: buttons[0].grab_focus()
 
+const NARROW=430.0
+func narrow():
+	return Touch.tall(self)
+
 func block(caption,w=580,h=339,y=347):
 	choices.hide()
 	popup.show()
+	if Touch.tall(self):w=minf(w,NARROW)
 	var panel=Panel.new()
 	panel.position=Vector2((1280-w)/2,y)
 	panel.size=Vector2(w,h)
@@ -186,7 +208,8 @@ func block(caption,w=580,h=339,y=347):
 	heading.add_theme_color_override("font_color",Color("ffda84"))
 	panel.add_child(heading)
 	var close=make_button(panel,"Voltar",close_popup)
-	close.position=Vector2((w-360)/2,h-85)
+	close.size.x=minf(360,w-64)
+	close.position=Vector2((w-close.size.x)/2,h-85)
 	close.grab_focus()
 	return panel
 
@@ -218,10 +241,10 @@ C Conversa · D Diário · P Pessoa · S Ciência · R Relações · Esc Menu ·
 Crie uma sala com amigos e compartilhe o código (até 16 pessoas por sala). O jogo grava sozinho, e o mundo só avança enquanto o servidor está ligado."""
 
 func show_help():
-	var panel=block("Como jogar",760,510,165)
+	var panel=block("Como jogar",760,740 if narrow() else 510,165)
 	var text=RichTextLabel.new()
 	text.position=Vector2(28,68)
-	text.size=Vector2(704,355)
+	text.size=Vector2(NARROW-46,585) if narrow() else Vector2(704,355)
 	text.bbcode_enabled=true
 	text.scroll_active=true
 	text.focus_mode=Control.FOCUS_ALL
@@ -244,10 +267,10 @@ func slider_row(panel,caption,y,value,low,high,on_change):
 	s.max_value=high
 	s.step=5
 	s.value=value
-	s.position=Vector2(190,y+2)
-	s.size=Vector2(340,34)
+	s.position=Vector2(130 if narrow() else 190,y+2)
+	s.size=Vector2(220 if narrow() else 340,34)
 	var v=Label.new()
-	v.position=Vector2(545,y+4)
+	v.position=Vector2(362 if narrow() else 545,y+4)
 	v.size=Vector2(80,30)
 	v.text="%d%%"%value
 	s.value_changed.connect(func(x):
@@ -266,10 +289,10 @@ func choice_row(panel,caption,y,options,current,on_pick):
 		b.button_group=group
 		b.button_pressed=i==current
 		b.add_theme_stylebox_override("hover_pressed",skins["pressed"])
-		b.add_theme_font_size_override("font_size",17)
+		b.add_theme_font_size_override("font_size",15 if narrow() else 17)
 		b.add_theme_constant_override("outline_size",4)
-		b.size=Vector2(112,36)
-		b.position=Vector2(190+i*118,y)
+		b.size=Vector2(92 if narrow() else 112,36)
+		b.position=Vector2(130+i*96 if narrow() else 190+i*118,y)
 		b.toggled.connect(func(_on): mark_choice(group))
 	mark_choice(group)
 
@@ -286,7 +309,7 @@ func check_row(panel,caption,y,value,on_toggle):
 	var c=CheckButton.new()
 	c.text=caption
 	c.position=Vector2(26,y)
-	c.size=Vector2(620,40)
+	c.size=Vector2(NARROW-52 if narrow() else 620,40)
 	c.add_theme_font_size_override("font_size",18)
 	c.button_pressed=value
 	c.toggled.connect(on_toggle)
@@ -358,15 +381,18 @@ func lettering():
 						3:draw_rect(rect,Color("fffbd6").lerp(Color("ffad4c"),y/6.0))
 
 func _draw():
+	var scene=frame_scene()
+	draw_set_transform_matrix(scene)
 	var extra=ceil(get_viewport_rect().size.x/2)
 	var drift=sin(elapsed*.23)
-	draw_rect(Rect2(640-extra,-position.y,extra*2,position.y+1),Color("0f2926"))
+	draw_rect(Rect2(640-extra,-up,extra*2,up+1),Color("0f2926"))
+	var fade=up if tall else 0.0 # em pé o degradê começa no alto da tela
 	for i in 61:
 		var c=Color("0f2926").lerp(Color("86545c"),i/30.0) if i<=30 else Color("86545c").lerp(Color("ffad5d"),(i-30)/30.0)
-		draw_rect(Rect2(640-extra,i*6,extra*2,6),c)
-	for i in int(64*Prefs.density()):
+		draw_rect(Rect2(640-extra,i*(366+fade)/61-fade,extra*2,(366+fade)/61+1),c)
+	for i in int((110 if tall else 64)*Prefs.density()):
 		var x=fposmod(i*173.0,1280)
-		draw_rect(Rect2(x,i*43%173,3,3),Color(1,.93,.68,.42+.32*sin(i+elapsed*1.5)))
+		draw_rect(Rect2(x,fposmod(i*43,173+fade)-fade,3,3),Color(1,.93,.68,.42+.32*sin(i+elapsed*1.5)))
 	for i in 10:
 		var x=round(fposmod(i*193+elapsed*2,1540))-180
 		var y=184+i*39%121
@@ -375,9 +401,9 @@ func _draw():
 	if clock>.86:
 		var reveal=smoothstep(.86,1.8,clock)
 		var zoom=.24+.76*reveal
-		draw_set_transform(Vector2(640,340)*(1-zoom),0,Vector2(zoom,zoom))
+		draw_set_transform_matrix(scene*Transform2D(Vector2(zoom,0),Vector2(0,zoom),Vector2(640,340)*(1-zoom)))
 		lettering()
-		draw_set_transform(Vector2.ZERO,0,Vector2.ONE)
+		draw_set_transform_matrix(scene)
 	for ring in range(5,-1,-1):
 		var radius=112+ring*10
 		for y in range(-radius,radius,4):
@@ -390,7 +416,7 @@ func _draw():
 			var u=x+drift*(layer+1)*3
 			var hill=370+layer*46-minf(1,absf(u-640)/450)*(87+sin(u*.013+layer)*32+sin(u*.033)*11)
 			var y=round(hill/5)*5
-			draw_rect(Rect2(x,y,6,730+position.y-y),shade)
+			draw_rect(Rect2(x,y,6,730+down-y),shade)
 	for i in 38:
 		var x=i*36
 		var y=453+sin(i*.64)*10-minf(66,absf(x-640)*.15)
@@ -401,9 +427,9 @@ func _draw():
 			sprite(art["tree"+str((i+2)%6)],640+side*(270+i*75)+drift*9,512+i*13,1.5+i*.28,Color("b29579"))
 	for x in range(int(640-extra),int(640+extra),8):
 		var y=round((545+sin(x*.012)*19+sin(x*.037)*5)/4)*4
-		draw_rect(Rect2(x,y,8,190+position.y),Color("315840"))
+		draw_rect(Rect2(x,y,8,190+down),Color("315840"))
 		draw_rect(Rect2(x,y,8,7),Color("829248"))
-		draw_rect(Rect2(x,y+64,8,160+position.y),Color("153a32"))
+		draw_rect(Rect2(x,y+64,8,160+down),Color("153a32"))
 	for i in [0,1,3,4,10,12,13,14]:
 		sprite(art.bush,i*95+drift*12,590+sin(i*5)*14,3+i%3,Color("b8ae76"))
 	sprite(art.animal0,970+sin(elapsed*.6)*22,606-abs(sin(elapsed*3))*4,2.7)
@@ -413,13 +439,23 @@ func _draw():
 	for i in 16:
 		sprite(art.fern,i*86+drift*15+sin(i*13.7)*27,723+sin(i)*19,2+i%3,Color("739566"))
 		if i in [1,3,10,13]: sprite(art.flower,i*86+32,695+sin(i)*12,2)
+	if tall:
+		# Mais mato pelo chão que apareceu.
+		for i in 60:
+			var p=Vector2(270+fposmod(i*211.0,740),760+fposmod(i*97.0,maxf(60,down-20)))
+			if i%5==0:sprite(art.flower,p.x,p.y,2)
+			elif i%7==0:sprite(art.bush,p.x+drift*3,p.y,2.4,Color("8fa07a"))
+			else:sprite(art.fern,p.x+drift*4,p.y,1.6+i%3*.5,Color("739566"))
 	for i in int(29*Prefs.density()):
 		var y=fposmod(i*133+elapsed*19,415)+268
 		var x=fposmod(i*389+elapsed*12+sin(elapsed+i)*11,1280)
 		if absf(x-640)>205: draw_rect(Rect2(x,y,6,3),Color("ffcb68ae"))
 	var mark=smoothstep(3.7,4.2,clock)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
 	if mark>0:
 		var font=ThemeDB.fallback_font
 		var credit="Um jogo criado pela Tironi Tech"
-		draw_string_outline(font,Vector2(0,702),credit,HORIZONTAL_ALIGNMENT_CENTER,1280,17,5,Color(.16,.09,.11,.9*mark))
-		draw_string(font,Vector2(0,702),credit,HORIZONTAL_ALIGNMENT_CENTER,1280,17,Color(1,.9,.7,.85*mark))
+		var spot=Vector2(0,720+position.y-46 if tall else 702)
+		var letter=int(12*Touch.unit(self)) if tall else 17
+		draw_string_outline(font,spot,credit,HORIZONTAL_ALIGNMENT_CENTER,1280,letter,5,Color(.16,.09,.11,.9*mark))
+		draw_string(font,spot,credit,HORIZONTAL_ALIGNMENT_CENTER,1280,letter,Color(1,.9,.7,.85*mark))

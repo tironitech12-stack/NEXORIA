@@ -44,6 +44,8 @@ var cameras=[]
 var folds={}
 var compact=false
 var card_height=0.0
+var covered=false # em pé, com um painel aberto, não sobra lugar para o balão
+var span=LEFT # largura do cartão: a tela inteira no celular em pé
 var toast_at=Vector2.ZERO
 var seen_items={}
 var farewell # página de despedida, só quando o habitante morreu
@@ -183,7 +185,7 @@ func sharpen(value):
 	if linked:view.size_changed.connect(layout)
 
 func adjust_zoom(factor):
-	game.zoom=clampf(game.zoom*factor,.39,5)
+	game.zoom=clampf(game.zoom*factor,.39,5*Touch.closer(self))
 
 func layout(animate=false):
 	# O viewport é esticado: escala o HUD para que 1 px do layout nunca seja menor que
@@ -196,7 +198,8 @@ func layout(animate=false):
 	if Touch.on():real/=Touch.density()
 	elif OS.has_feature("web"):real/=maxf(1,DisplayServer.screen_get_scale())
 	var factor=maxf(clampf(viewport_size.x/1280.0,1.0,1.2),1.0/maxf(real,.01))
-	var least=Vector2(750,370) if Touch.on() else Vector2(860,400)
+	var tall=Touch.tall(self)
+	var least=Vector2(350,500) if tall else Vector2(750,370) if Touch.on() else Vector2(860,400)
 	factor=minf(factor,minf(viewport_size.x/least.x,viewport_size.y/least.y))
 	scale=Vector2.ONE*factor
 	size=viewport_size/factor
@@ -204,8 +207,12 @@ func layout(animate=false):
 	sharpen(get_viewport().get_final_transform().get_scale().x*factor)
 	compact=size.y<560
 	if is_instance_valid(farewell):farewell.fit(size)
+	game.cam_shift=0.0
+	covered=false
+	span=size.x-GAP*2 if tall else LEFT
 	if Touch.on():
-		layout_touch(animate)
+		if tall:layout_tall(animate,factor)
+		else:layout_touch(animate)
 		place_bulletin()
 		return
 	var m=GAP if compact else 12.0
@@ -267,6 +274,11 @@ func notice(text):
 
 func place_bulletin():
 	if not is_instance_valid(bulletin) or not bulletin.visible:return
+	if Touch.tall(self):
+		var tall_lines=bulletin.get_theme_font("font").get_multiline_string_size(bulletin.text,HORIZONTAL_ALIGNMENT_CENTER,span-18,15)
+		bulletin.size=Vector2(span,maxf(44,tall_lines.y+20))
+		bulletin.position=Vector2(GAP,(GAP+44)*2+GAP)
+		return
 	var side=is_instance_valid(sidebar) and not folds.side.folded()
 	var from=(folds.card.tab if folds.card.folded() else card).get_rect().end.x+GAP
 	if folds.card.folded() and not folds.inventory.folded():from=maxf(from,inventory.position.x+LEFT+GAP)
@@ -326,15 +338,69 @@ func layout_touch(animate):
 	game.reason.position=Vector2(m+LEFT+GAP,m+TAB+GAP)
 	game.reason.size=Vector2(minf(252,size.x-m*2-LEFT-GAP),0)
 
+# Em pé: estado no alto, mapa livre no meio, atalhos em duas fileiras embaixo. O painel aberto
+# sobe do rodapé na largura toda, e a câmera desce para o habitante continuar à vista.
+func layout_tall(animate,factor):
+	const TAB=44.0
+	var m=GAP
+	var half=(span-GAP)/2
+	var second=m+TAB+GAP
+	var bar=104.0
+	var dock_top=size.y-m-bar
+	var room=minf(size.y*.52,dock_top-GAP*2-second-TAB)
+	var sheet=func(height):return Rect2(m,dock_top-GAP-height,span,height)
+	fit_card()
+	fit_clock()
+	folds.card.corner.position=Vector2(span-49,5)
+	folds.card.corner.size=Vector2(44,38)
+	folds.card.place(sheet.call(card_height),Rect2(m,m,half,TAB),animate)
+	folds.card.caption.size.y=TAB-14
+	folds.card.tab.queue_redraw()
+	folds.dock.corner.hide()
+	folds.dock.tab.hide()
+	dock.position=Vector2(m,dock_top)
+	dock.size=Vector2(span,bar)
+	dock.show()
+	var goods=inventory.arrange(room,true)
+	inventory.fit()
+	inventory.toggle.position.x=span-172
+	inventory.toggle.size.x=118
+	folds.inventory.corner.position=Vector2(span-49,5)
+	folds.inventory.corner.size=Vector2(44,34)
+	folds.inventory.place(sheet.call(goods),Rect2(m,second,132,TAB),animate)
+	alert.position=Vector2(m+140,second+7)
+	folds.clock.place(Rect2(size.x-m-RIGHT,m,RIGHT,112),Rect2(m+half+GAP,m,half,TAB),animate)
+	if not folds.clock.folded():
+		folds.card.tab.hide()
+		folds.inventory.tab.hide()
+		alert.position=Vector2(m+4,m+7)
+	var open=0.0
+	if is_instance_valid(sidebar):
+		folds.side.place(sheet.call(room),Rect2(size.x-m-150,second,150,TAB),animate)
+		if not folds.clock.folded():folds.side.tab.hide()
+		if not folds.side.folded():open=room
+	else:folds.side.tab.hide()
+	if not folds.card.folded():open=maxf(open,card_height)
+	if not folds.inventory.folded():open=maxf(open,goods)
+	var base=dock_top-GAP-(open+GAP if open>0 else 0.0)
+	covered=open>0
+	# O habitante fica no meio do que sobrou do mapa.
+	if open>0:game.cam_shift=(size.y/2-(second+base)/2-20)*factor
+	locate.position=Vector2(size.x-m-locate.size.x,base-locate.size.y)
+	toast_at=Vector2(m,base-32)
+	game.reason.position=Vector2(m,second+TAB+GAP)
+	game.reason.size=Vector2(minf(252,span),0)
+
 # Vida, fome, sede e energia na aba do cartão recolhido.
 func draw_needs():
 	var a=game.data.get("me")
 	if a==null:return
 	var tab=folds.card.tab
 	var needs=[a.hp,a.hunger,a.thirst,a.energy]
+	var step=minf(35,(tab.size.x-38)/4)
 	for i in 4:
-		tab.draw_rect(Rect2(32+i*35,31,32,7),Color(T.INK))
-		tab.draw_rect(Rect2(33+i*35,32,round(30*clampf(needs[i]/100.0,0,1)),5),bars[i].color)
+		tab.draw_rect(Rect2(32+i*step,31,step-3,7),Color(T.INK))
+		tab.draw_rect(Rect2(33+i*step,32,round((step-5)*clampf(needs[i]/100.0,0,1)),5),bars[i].color)
 
 # No celular, abrir um painel recolhe os outros.
 func only(id):
@@ -370,7 +436,8 @@ func fit_card():
 	portrait.size=frame.size-Vector2(4,2)
 	var x=52.0 if compact else 66.0
 	identity.position=Vector2(x,2 if compact else 6)
-	identity.size.x=142 if compact else 162
+	identity.size.x=142 if compact else span-106
+	details.size.x=span-102
 	details.position=Vector2(x,22 if compact else 31)
 	coin.position=Vector2(x,39 if compact else 54)
 	values[0].position=Vector2(x+22,37 if compact else 52)
@@ -381,17 +448,18 @@ func fit_card():
 		var track=gauges[i][1]
 		name.position=at+(Vector2(6,-1) if compact else Vector2(1,0))
 		track.position=at+(Vector2(0,1) if compact else Vector2(65,4))
-		track.size=Vector2(123,18) if compact else Vector2(134,13)
+		track.size=Vector2(123,18) if compact else Vector2(span-134,13)
 		bars[i].size.y=track.size.y-4
-		values[i+1].position=at+(Vector2(72,-1) if compact else Vector2(203,0))
+		values[i+1].position=at+(Vector2(72,-1) if compact else Vector2(span-65,0))
 		for l in [name,values[i+1]]:l.add_theme_constant_override("outline_size",5 if compact else 0)
 	y+=step*(2 if compact else 4)+2
 	goal.position.y=y
+	goal.size.x=span-20
 	y+=22
 	stock.position.y=y
 	stock.visible=stock.text!=""
 	if stock.visible:
-		stock.size.x=LEFT-20
+		stock.size.x=span-20
 		stock.max_lines_visible=1 if compact else 3
 		stock.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		stock.size.y=(stock.get_line_height()+3)*clampi(stock.get_line_count(),1,stock.max_lines_visible)
@@ -399,8 +467,9 @@ func fit_card():
 	y+=4
 	for b in extras:
 		b.position.y=y
+	if extras.size()==1:extras[0].size.x=span-16
 	if not extras.is_empty():y+=44
-	folds.card.corner.position=Vector2(LEFT-37,5)
+	folds.card.corner.position=Vector2(span-(49 if Touch.on() else 37),5)
 	card_height=y+3
 	fill_bars()
 
@@ -503,7 +572,7 @@ func refresh_card():
 	if last_action!=plan.doing:
 		last_action=plan.doing
 		deadline=game.elapsed+4
-	activity.text=plan.doing+"\n→ "+plan.goal
+	activity.text=plan.doing+"\n› "+plan.goal
 	hand.text="Na mão: "+game.FX.hand_item(a,game.data.tiles)
 	progress.get_parent().visible=a.duration>0 and a.wait>0
 	progress.size.x=234*clampf(1.0-float(a.wait)/maxf(1,a.duration),0,1)
@@ -534,7 +603,7 @@ func _process(_delta):
 	for i in notices.size():
 		notices[i].position=toast_at-Vector2(0,i*36)
 	var a=game.data.me
-	balloon.visible=game.elapsed<deadline and a.hp>0 and game.zoom>.8 and not game.reason.visible
+	balloon.visible=game.elapsed<deadline and a.hp>0 and not covered and game.zoom>.8 and not game.reason.visible
 	if balloon.visible:
 		var p=game.positions.get(int(game.data.id),game.point(a.pos))
 		if a.wait>0 and (a.action=="Extraindo minério" or (a.action=="Coletando" and int(game.data.tiles[int(a.pos)]) in [3,4,17])):
@@ -674,7 +743,7 @@ func show_lab():
 	var notes=T.put(bg,RichTextLabel.new(),20,234,602,202)
 	notes.text=book.get("last","")
 	if notes.text=="":notes.text="Colete amostras pelo vale. Aqui ficam os resultados dos seus testes."
-	for key in learned:notes.text+="\n%s → %s"%[key,learned[key]]
+	for key in learned:notes.text+="\n%s › %s"%[key,learned[key]]
 	T.button(bg,"Voltar às ações",20,446,292,38,func():
 		win.queue_free()
 		show_work.call_deferred())

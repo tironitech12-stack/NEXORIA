@@ -3,6 +3,7 @@ extends Window
 const T=preload("res://theme.gd")
 const Custom=preload("res://custom.gd")
 const Pixels=preload("res://pixels.gd")
+const Touch=preload("res://touch.gd")
 const WAIT=6000
 static var next_change=0
 var game
@@ -71,6 +72,30 @@ func fill():
 	note=T.label(root,"Remova o desenho próprio para montar a aparência." if drawn else "Muda só o visual; a vida segue igual.",20,384,560,22,T.CREAM,14)
 	T.button(root,"Cancelar",290,404,120,38,queue_free)
 	Custom.gild(T.button(root,"Aplicar",420,404,160,38,apply_look))
+	if Touch.tall(game):one_column()
+
+# Em pé: o boneco em cima, os campos embaixo.
+func one_column():
+	size=Vector2i(400,800)
+	root.size=size
+	root.get_child(0).size=size
+	for node in root.get_children().slice(1):
+		if node==note:
+			node.position=Vector2(20,688)
+			node.size=Vector2(360,44)
+			node.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		elif node.position.y>=404:
+			node.size=Vector2(120 if node.size.x<130 else 230,48)
+			node.position=Vector2(20 if node.size.x<130 else 150,738)
+		elif node.position.x>=290:
+			node.position+=Vector2(-270,330)
+			node.size.x=360
+		else:node.position+=Vector2(60,-52)
+
+func stand(tall):
+	if tall==(size.x<600):return
+	size=Vector2i(600,452)
+	fill()
 
 func draw():
 	var start=Pixels.decode(sprite)
