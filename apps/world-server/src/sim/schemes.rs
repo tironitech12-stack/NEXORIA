@@ -11,6 +11,7 @@
 use super::*;
 use serde_json::{Value, json};
 
+pub(crate) mod civic;
 mod conflict;
 pub(crate) mod guide;
 mod power;
@@ -40,7 +41,7 @@ pub(crate) const ACTS: [(&str, &str); 16] = [
     ("romper", "abandonar o bando e seguir sozinho"),
 ];
 pub(crate) fn meaning(act: &str) -> &'static str {
-    ACTS.iter().find(|(id, _)| *id == act).map_or("", |a| a.1)
+    ACTS.iter().find(|(id, _)| *id == act).map_or_else(|| civic::meaning(act), |a| a.1)
 }
 
 /// Uma possibilidade concreta para alguém agora. `weight` 0..=100 já inclui o temperamento.
@@ -150,6 +151,7 @@ pub struct Event {
 pub struct Chronicle {
     pub gangs: BTreeMap<String, Gang>,
     pub events: VecDeque<Event>,
+    pub civic: civic::Civic,
 }
 pub(crate) const EVENTS: usize = 60;
 /// Intervalo médio entre duas considerações da mesma pessoa.
@@ -166,6 +168,7 @@ impl Land {
     fn at_ease(&self, i: usize) -> bool {
         let a = &self.people[i];
         self.schemer(i)
+            && !self.jailed(i)
             && a.manual.is_empty()
             && !a.life.explicit_stop
             && a.walk.is_none()
@@ -178,7 +181,7 @@ impl Land {
     }
     /// Todas as possibilidades desta pessoa agora, das mais às menos prováveis (até 8).
     pub(crate) fn chances(&self, i: usize) -> Vec<Chance> {
-        if !self.schemer(i) {
+        if !self.schemer(i) || self.jailed(i) {
             return vec![];
         }
         let temper = Temper::of(&self.people[i]);
@@ -191,6 +194,13 @@ impl Land {
         all.retain(|c| c.weight > 0);
         all.sort_by_key(|c| std::cmp::Reverse(c.weight));
         all.truncate(8);
+        // A vida pública entra à parte, para não disputar as oito vagas das tramas.
+        let mut public = civic::chances(self, i, &temper);
+        for c in &mut public {
+            c.weight = guide::sway(self, i, c, &temper);
+        }
+        public.retain(|c| c.weight > 0);
+        all.extend(public);
         all
     }
     /// Formato para Jev e GPT. O id é estável dentro da mesma consulta: "roubar:Davi".
@@ -234,6 +244,10 @@ impl Land {
         let (t, target) = (self.tick, self.people[c.target].name.clone());
         let a = &mut self.people[i];
         a.trace(t, &format!("{SECRET}Tramei {} · {target} · {}", c.act, c.why));
+        // Votar, propor, publicar e afins não exigem caminhar.
+        if civic::is_civic(c.act) && !civic::walks(c.act) {
+            return civic::act(self, i, c.target, c.act);
+        }
         a.life.shade.scheme = Some(Scheme {
             act: c.act.into(),
             target,
@@ -249,6 +263,7 @@ impl Land {
         let t = self.tick;
         conflict::upkeep(self);
         power::upkeep(self);
+        civic::upkeep(self);
         for i in 0..self.people.len() {
             if self.people[i].life.shade.scheme.is_some() {
                 self.pursue(i);
@@ -274,6 +289,19 @@ impl Land {
         // Peso 1 é possível, mas só acontece com conselho ou decisão de um modelo externo.
         let mut all = self.chances(i);
         all.retain(|c| c.weight > 1);
+        // Vida pública primeiro, com "nada" mais fraco: é o que faz o vale andar sozinho.
+        let (public, all): (Vec<_>, Vec<_>) = all.into_iter().partition(|c| civic::is_civic(c.act));
+        let sum: usize = public.iter().map(|c| c.weight as usize).sum();
+        let mut roll = chaos(self.seed ^ 0xc1f1c, t, i) % (sum + 50);
+        for c in public {
+            let w = c.weight as usize;
+            if roll < w {
+                let by = if guide::urged(self, i, &c) { "jogador" } else { "local" };
+                self.begin(i, c, by);
+                return;
+            }
+            roll -= w;
+        }
         let total: usize = all.iter().map(|c| c.weight as usize).sum();
         // Peso de não fazer nada: gente comum quase sempre segue a vida.
         let mut roll = chaos(self.seed ^ 0x5eed, t, i) % (total + 160);
@@ -295,6 +323,7 @@ impl Land {
             .iter()
             .position(|p| p.name == s.target && p.hp > 0 && p.adult);
         let quit = !self.schemer(i)
+            || self.jailed(i)
             || t >= s.until
             || !self.people[i].manual.is_empty()
             || self.people[i].life.explicit_stop;
@@ -346,7 +375,7 @@ impl Land {
             a.focus.clear();
             a.until = t;
         }
-        if !conflict::act(self, i, j, &s) {
+        if !civic::act(self, i, j, &s.act) && !conflict::act(self, i, j, &s) {
             power::act(self, i, j, &s);
         }
     }
@@ -363,6 +392,7 @@ impl Land {
             ok,
         });
         self.plots.events.truncate(EVENTS);
+        civic::witnessed(self, act, i, ok, known);
     }
     /// Adultos vivos que viram a cena entre `i` e `j`.
     pub(crate) fn witnesses(&self, i: usize, j: usize) -> Vec<usize> {
@@ -384,7 +414,7 @@ impl Land {
             "vault": (g.members.iter().any(|m| m == mine) || g.boss == mine).then_some(g.vault),
             "stash": (g.members.iter().any(|m| m == mine) || g.boss == mine).then_some(&g.stash),
         })).collect();
-        json!({"events": events, "gangs": gangs,
+        json!({"events": events, "gangs": gangs, "civic": self.civic_view(),
             "mine": me.map(|i| self.chances_view(i))})
     }
 }

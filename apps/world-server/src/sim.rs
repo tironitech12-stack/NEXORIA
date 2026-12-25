@@ -384,7 +384,9 @@ impl Land {
             let previous_action = a.action.clone();
             let previous_pos = a.pos;
             let _sail = navigation::sailing(a.sails());
-            if !a.adult {
+            if self.plots.civic.jailed.contains_key(&a.name) {
+                Land::serve_time(a, t);
+            } else if !a.adult {
                 a.act_child(t, &mut self.tiles, mother_pos);
             } else if a.player {
                 a.act_player(t, &mut self.tiles, &mut self.animals);

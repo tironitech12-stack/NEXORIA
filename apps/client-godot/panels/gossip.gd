@@ -29,7 +29,7 @@ func content(a):
 	var s=Plots.shade(a)
 	var minds=[]
 	for t in plots.thoughts.slice(0,4):minds.append([t.id,t.porque,Plots.urge(t.inclinacao)])
-	return [int(game.data.tick)/1440,data.get("events"),data.get("gangs"),minds,s.get("scheme"),feelings(s),s.get("gang"),s.get("secrets"),a.name]
+	return [int(game.data.tick)/1440,data.get("events"),data.get("gangs"),civics(data.get("civic")),minds,s.get("scheme"),feelings(s),s.get("gang"),s.get("secrets"),a.name]
 
 func pressing(node):
 	for child in node.get_children():
@@ -45,6 +45,9 @@ func write(a):
 	var sub=line("Dia %d  ·  de boca em boca"%(int(game.data.tick)/1440+1),13,FADED)
 	sub.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	rule(true)
+	for block in civics(data.get("civic")):
+		section(block[0])
+		for text in block.slice(1):line(text,15)
 	if events.is_empty():line("Vale tranquilo. Ninguém tem o que cochichar hoje.",15)
 	for e in events.slice(0,4):event(e)
 	if not game.demo and a.hp>0:
@@ -62,6 +65,49 @@ func write(a):
 	if events.size()>4:
 		section("Mais cedo")
 		for e in events.slice(4):event(e)
+
+const LAWS={"roubo":"Roubo","violencia":"Violência","extorsao":"Extorsão","monopolio":"Monopólio","imposto":"Imposto"}
+const PENALTIES={"multa":"multa","prisao":"prisão"}
+
+# A sociedade já em texto, um bloco [título, linhas...] por assunto; servidor antigo não manda nada.
+# Os relógios vão em minutos para a página não se refazer a cada segundo.
+static func civics(civic):
+	if not civic is Dictionary:return []
+	var out=[["Quem cuida do vale","Prefeito · "+who(civic.get("mayor"),"ninguém"),"Delegado · "+who(civic.get("sheriff"),"ninguém")]]
+	var deputies=listed(civic.get("deputies"))
+	if not deputies.is_empty():out[0].append("Polícia · "+", ".join(deputies.map(func(p):return who(p))))
+	var election=civic.get("election")
+	if election is Dictionary:
+		var vote=["Eleição","Fecha em "+left(election.get("ends_in",0))]
+		var names=listed(election.get("candidates"))
+		for c in names:vote.append("%s · %s"%[who(c),count(c.get("votes",0),"voto","votos")])
+		if names.is_empty():vote.append("Ninguém se candidatou ainda.")
+		out.append(vote)
+	var laws=["Leis"]
+	for l in listed(civic.get("laws")):laws.append("%s · %s"%[law(l),PENALTIES.get(l.get("penalty"),str(l.get("penalty","")))])
+	if laws.size()==1:laws.append("Nenhuma lei em vigor.")
+	var proposal=civic.get("proposal")
+	if proposal is Dictionary:laws.append("Em votação: %s, proposta de %s (%d a favor, %d contra)"%[law(proposal),who(proposal.get("by")),int(proposal.get("yes",0)),int(proposal.get("no",0))])
+	out.append(laws)
+	var jailed=listed(civic.get("jailed"))
+	if not jailed.is_empty():out.append(["Presos"]+jailed.map(func(p):return "%s · sai em %s"%[who(p),left(p.get("left",0))]))
+	return out
+
+static func listed(value):
+	return value.filter(func(x):return x is Dictionary) if value is Array else []
+
+static func who(p,none="alguém"):
+	return str(p.get("name",none)) if p is Dictionary else none
+
+static func law(l):
+	return LAWS.get(l.get("kind"),str(l.get("kind","")))
+
+static func count(n,one,many):
+	return "%d %s"%[int(n),one if int(n)==1 else many]
+
+static func left(seconds):
+	var s=int(seconds)
+	return "menos de 1 min" if s<60 else "%d min"%ceili(s/60.0)
 
 func line(text,sz=15,color=T.WOOD,parent=self):
 	var l=Label.new()

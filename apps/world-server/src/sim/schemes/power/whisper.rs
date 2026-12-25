@@ -398,6 +398,7 @@ pub(super) fn bribe(w: &mut Land, i: usize, j: usize) {
             &["{i} deu {x} a {j}. A lealdade voltou.", "Um agrado de {i}, {x}, e {j} deixou a mágoa de lado."]
         };
         hide(w, i, &format!("{name} aceitou {paid}."));
+        crate::sim::schemes::civic::bribed(w, i, j);
         let text = say(w, i, j, "", &paid, lines);
         w.tell("subornar", i, j, true, known, text);
         return;

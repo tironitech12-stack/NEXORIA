@@ -899,6 +899,7 @@ pub(super) fn denounce(w: &mut Land, i: usize, j: usize) {
         w.tell("denunciar", i, j, false, true, text);
         return;
     }
+    crate::sim::schemes::civic::accused(w, j, &s.act);
     let (fame, fear) = match s.act.as_str() {
         "matar" => (30, 15),
         "roubar" => (14, 0),

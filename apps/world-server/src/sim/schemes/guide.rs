@@ -147,6 +147,14 @@ const VERBS: &[(&str, &[&str])] = &[
         &["suborna", "suborne", "subornar", "suborno", "propina"],
     ),
     ("golpe", &["golpe", "derruba", "derrube", "derrubar"]),
+    ("candidatar", &["candidate", "candidatar", "candidata", "concorra", "concorrer"]),
+    ("votar", &["vota", "vote", "votar", "votem"]),
+    ("apoiar", &["apoia", "apoie", "apoiar"]),
+    ("rejeitar", &["rejeita", "rejeite", "rejeitar"]),
+    ("nomear", &["nomeia", "nomeie", "nomear"]),
+    ("prender", &["prende", "prenda", "prender", "prendam"]),
+    ("julgar", &["julga", "julgue", "julgar"]),
+    ("publicar", &["publica", "publique", "publicar", "poste", "postar"]),
     ("desconfiar", &["desconfia", "desconfie", "desconfiar"]),
 ];
 const BAND: &[&str] = &["bando", "gangue", "quadrilha", "mafia", "faccao", "bonde"];
@@ -483,6 +491,24 @@ fn verb(list: &[&str], name: Option<(usize, usize)>) -> Option<(&'static str, us
             return Some(("recrutar", b, true));
         }
     }
+    // "Crie uma lei contra roubo": o assunto da lei não é um conselho para roubar.
+    let making = has(&["crie", "cria", "criar", "proponha", "propoe", "propor", "faca", "fazer", "aprove", "aprovar"]);
+    if let Some(k) = making
+        && has(&["lei", "imposto"]).is_some()
+    {
+        let prison = has(&["prisao", "cadeia"]).is_some();
+        let fine = has(&["multa"]).is_some();
+        let of = |words: &[&str], any, fined, jailed| {
+            has(words).map(|_| if prison { jailed } else if fine { fined } else { any })
+        };
+        let law = of(&["roubo", "roubos", "roubar", "furto"], "propor_roubo", "propor_roubo_multa", "propor_roubo_prisao")
+            .or_else(|| of(&["violencia", "briga", "brigas", "agressao", "matar", "morte"], "propor_violencia", "propor_violencia_multa", "propor_violencia_prisao"))
+            .or_else(|| of(&["extorsao", "ameaca", "ameacas", "chantagem"], "propor_extorsao", "propor_extorsao_multa", "propor_extorsao_prisao"))
+            .or_else(|| of(&["monopolio", "monopolios"], "propor_monopolio", "propor_monopolio_multa", "propor_monopolio_prisao"))
+            .or_else(|| of(&["imposto", "impostos"], "propor_imposto", "propor_imposto_multa", "propor_imposto_prisao"))
+            .unwrap_or("propor");
+        return Some((law, k, nay(k)));
+    }
     // Expressões de mais de uma palavra.
     let phrases: [(&'static str, Option<usize>); 11] = [
         ("matar", pair(&["acaba", "acabe", "acabar"], &["com"])),
@@ -666,14 +692,19 @@ fn will(t: &Temper, act: &str) -> i32 {
         "golpe" => (g + c + b) / 2 - h,
         "romper" => b / 2,
         "desconfiar" => 20,
+        "candidatar" => b - 10,
+        "votar" | "apoiar" | "rejeitar" | "nomear" | "publicar" => 30,
+        "julgar" | "prender" => (h + b) / 2,
+        _ if act.starts_with("propor") => h / 2 + 10,
         _ => (will(t, "roubar") + will(t, "ameacar") + will(t, "cobrar")) / 3,
     }
 }
 fn hostile(act: &str) -> bool {
-    !matches!(
-        act,
-        "proteger" | "reconciliar" | "recrutar" | "romper" | "monopolizar" | ""
-    )
+    !civic::is_civic(act)
+        && !matches!(
+            act,
+            "proteger" | "reconciliar" | "recrutar" | "romper" | "monopolizar" | ""
+        )
 }
 /// O que nem um conselho muda: quem é da paz não fere, quem é íntegro não vira bandido.
 fn never(a: &Person, t: &Temper, act: &str) -> bool {
@@ -768,7 +799,7 @@ fn covers(tip: &Tip, act: &str, target: &str) -> bool {
         "desconfiar" => matches!(act, "recrutar" | "reconciliar" | "proteger" | "subornar"),
         // Quem pede para não matar também não quer ver a vingança acabar em morte.
         "matar" if tip.against => matches!(act, "matar" | "vingar"),
-        mine => mine == act,
+        mine => civic::same_act(mine, act),
     }
 }
 /// Peso final de uma possibilidade depois dos conselhos recentes do jogador.
@@ -816,7 +847,7 @@ pub(super) fn urged(w: &Land, i: usize, c: &Chance) -> bool {
     let target = w.people[c.target].name.as_str();
     a.life.shade.tips.iter().any(|tip| {
         !tip.against
-            && tip.act == c.act
+            && civic::same_act(&tip.act, c.act)
             && covers(tip, c.act, target)
             && strength(w, i, tip, c.act, target) > 0
             && mood(a, &t, tip, c.act, target) == Mood::Agrees
@@ -887,7 +918,7 @@ pub(crate) fn hint(w: &mut Land, i: usize, text: &str) -> bool {
                 let ready = !against
                     && mood != Mood::Refuses
                     && w.chances(i).iter().any(|c| {
-                        c.act == act
+                        civic::same_act(act, c.act)
                             && (tip.target.is_empty() || w.people[c.target].name == tip.target)
                     });
                 eager |= ready && mood == Mood::Agrees;
@@ -916,6 +947,9 @@ fn pick<'a>(salt: usize, list: &[&'a str]) -> &'a str {
 }
 fn deed(act: &str, target: &str) -> String {
     let who = if target.is_empty() { "alguém" } else { target };
+    if civic::is_civic(act) {
+        return civic::deed(act, who);
+    }
     match act {
         "roubar" => format!("roubar {who}"),
         "ameacar" => format!("ameaçar {who}"),
