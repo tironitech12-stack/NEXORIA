@@ -147,8 +147,9 @@ func titles():
 		if s<g.de or s>=g.ate:continue
 		var cell=7.0
 		var n=g.linhas.size()
-		var y=(370.0 if n==2 else 420.0) if V else 940.0
+		var y=(370.0 if n==2 else 420.0) if V else (940.0 if n==1 else 905.0)
 		if V and q.nome=="titulo":y=1372.0
+		if not V and q.nome=="foguete":y=985.0
 		var a=minf(clampf((s-g.de)/0.2,0,1),clampf((g.ate-s)/0.15,0,1))
 		var alto=(n-1)*96+7*cell
 		for i in 30:
@@ -176,6 +177,7 @@ func titles():
 				top.draw_texture_rect(porco,Rect2(x0,yy-14,largo,alto),false,Color(1,1,1,clampf((e-0.6)/0.3,0,1)))
 				linha("Pork Belly Studios",x0+largo+22+nome/2.0,yy,6.0,e-0.6,9,"titulo")
 				linha("Estúdio de games da TironiTech",cx,yy+72,4.0,e-0.85,9,"titulo")
+				linha("Inovação e produção",cx,yy+128,4.0,e-1.1,9,"titulo")
 	# começa e termina em preto
 	if s<0.45:top.draw_rect(Rect2(0,0,W,H),Color(0,0,0,1-s/0.45))
 	var fim=R.total/float(R.fps)-s

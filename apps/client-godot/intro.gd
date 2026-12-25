@@ -213,43 +213,40 @@ func block(caption,w=580,h=339,y=347):
 	close.grab_focus()
 	return panel
 
-const GUIDE="""[color=#ffcf79]O que é o jogo[/color]
-NEXORIA (Terra Viva) é uma simulação de vida. Você cria um personagem jogável e entra num vale com habitantes de IA. Eles sentem fome, sede, cansaço e medo, e decidem o próprio trabalho. Você anda, chama a atenção deles, conversa, influencia e, se ganharem confiança, pode liderá-los.
+const GUIDE="""[color=#ffcf79]Você não manda: aconselha. Cada habitante decide sozinho.[/color]
+Eles são IA. Podem seguir o seu conselho, mudar de ideia ou recusar.
 
-[color=#ffcf79]Como começar[/color]
-1. Selecione Criar personagem na primeira partida ou Continuar para voltar ao vale.
-2. Digite o nome, escolha sexo, aparência e o perfil: Inventivo, Cauteloso ou Coletor.
-3. Em Atributos e objetivos, distribua até 30 pontos (no máximo 5 por atributo), escolha um valor e um objetivo. Se quiser, escreva uma crença e a personalidade. Os atributos não mudam durante a vida.
-4. Confirme, ande pelo vale e chame alguém para conversar.
+[color=#ffcf79]Em 5 passos[/color]
+1. Escolha Criar personagem (ou Continuar). Na primeira vez, escolha nome, aparência e jeito de ser.
+2. %s
+3. Aconselhe o seu personagem com frases curtas: "se candidate", "vote no Davi", "não roube", "beba água". O botão "Para …" troca entre ele e um vizinho por perto.
+4. Veja o que foi decidido no %s: ele abre em Decisões, com o que foi feito e por quê.
+5. Acompanhe o vale em %s, no botão Boatos.
 
-[color=#ffcf79]O que você vê na tela[/color]
-Cartão do habitante: vida, fome, sede e energia. Balão sobre o personagem: o que ele faz agora e o progresso. Barra de recursos: o que ele carrega. Relógio: dia, hora e clima.
+[color=#ffcf79]A sociedade[/color]
+O vale tem prefeito e eleições, leis (com multa ou prisão), delegado e polícia, facções (os bandos) e uma rede social, onde os habitantes publicam. Tudo aparece em Boatos. Ali, tocar numa ideia só escreve o conselho; é você quem envia.
 
-[color=#ffcf79]Como andar e conversar[/color]
-Clique no chão para caminhar, ou use as setas. Clique num habitante para ir até ele e chamar a atenção. Abra a Conversa (C) e fale: "Onde tem água?", "Como vai o abrigo?", "Explore o vale". A resposta e o conselho valem para quem está perto e prestando atenção. Ninguém recebe itens nem técnicas por mensagem. Se a confiança subir, peça "Siga-me". "Espere aqui" encerra a liderança.
+[color=#ffcf79]%s[/color]
+%s
 
-[color=#ffcf79]O que ele faz sozinho[/color]
-Primeiro sobrevive: bebe água, come frutas e descansa. Depois testa amarras, ergue um abrigo e fabrica faca e machado. Trabalha a madeira, faz picareta, lança e arco, caça, explora a caverna, planta e evolui com projetos: fogueira, casa de madeira, bancada, depósito, serraria e loja. Também troca recursos com outros habitantes.
+[color=#ffcf79]Bom saber[/color]
+Eles sentem fome, sede e cansaço, e à noite faz frio. A morte é permanente: depois dela vem uma Nova vida. O jogo grava sozinho. Numa sala, chame amigos com o código (até 16 pessoas)."""
 
-[color=#ffcf79]Dia, noite e perigos[/color]
-Um dia dura cerca de 9 min 36 s. Às vezes chove, e à noite esfria. Lobos ferem, e feridas podem infeccionar. A morte é permanente: depois dela você começa uma Nova vida.
-
-[color=#ffcf79]Abas e atalhos[/color]
-C Conversa · D Diário · P Pessoa · S Ciência · R Relações · Esc Menu · H esconde ou mostra o painel · M silencia música e efeitos · F11 tela cheia. Setas ou clique no chão para andar. Arraste o mapa com o botão esquerdo e use a roda do mouse ou + e − para aproximar.
-
-[color=#ffcf79]Salas e salvamento[/color]
-Crie uma sala com amigos e compartilhe o código (até 16 pessoas por sala). O jogo grava sozinho, e o mundo só avança enquanto o servidor está ligado."""
+func guide():
+	if Touch.on():return GUIDE%["Toque em Conversa, embaixo da tela.","Diário","Relações","No celular","Toque no chão para andar e num habitante para chamar a atenção. Ações mostra o que dá para fazer e Buscar encontra pessoas."]
+	return GUIDE%["Abra a Conversa: tecla C ou o botão Conversa.","Diário (D)","Relações (R)","No computador","Clique no chão (ou use as setas) para andar e num habitante para chamar a atenção. C Conversa · D Diário · P Pessoa · S Ciência · R Relações · B Boatos · A Ações · F Buscar · H painel · M som · F11 tela cheia · Esc menu."]
 
 func show_help():
-	var panel=block("Como jogar",760,740 if narrow() else 510,165)
+	var low=Touch.on() and not narrow() # deitado só cabem uns 400 de altura
+	var panel=block("Como jogar",880,740 if narrow() else (400 if low else 540),150)
 	var text=RichTextLabel.new()
 	text.position=Vector2(28,68)
-	text.size=Vector2(NARROW-46,585) if narrow() else Vector2(704,355)
+	text.size=Vector2(NARROW-46,585) if narrow() else Vector2(824,245 if low else 385)
 	text.bbcode_enabled=true
 	text.scroll_active=true
 	text.focus_mode=Control.FOCUS_ALL
-	text.add_theme_font_size_override("normal_font_size",18)
-	text.text=GUIDE
+	text.add_theme_font_size_override("normal_font_size",22 if Touch.on() else 19) # a tela do celular encolhe a cena
+	text.text=guide()
 	panel.add_child(text)
 
 func row_label(panel,caption,y):

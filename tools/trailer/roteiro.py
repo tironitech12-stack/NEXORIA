@@ -44,18 +44,19 @@ PLANOS = [
     ("titulo", "F", 2.5, 2),
 ]
 
-# Legendas: (texto, seção, compasso de entrada, seção, compasso de saída) no h e no v. "|" quebra a linha no vertical.
+# Legendas: (texto, seção, compasso de entrada, seção, compasso de saída) no h e no v; None = fora daquele corte.
+# "|" quebra a linha no vertical; no horizontal só quando a frase não cabe numa linha. Um par dá textos (h, v).
 LEGENDAS = [
-    ("Tudo começa com|uma fogueira.", ("M", .6, "M", 2.2), ("M", .6, "M", 2.2)),
-    ("Eles constroem|com as próprias mãos.", ("M", 2.25, "M", 4.45), ("M", 2.25, "M", 3.98)),
-    ("Você aconselha.|Eles decidem.", ("M", 4.6, "M", 6.9), ("M", 4.02, "M", 5.55)),
-    ("Mas toda riqueza atrai|quem quer tudo.", ("A", .4, "A", 1.85), ("A", .35, "A", 1.65)),
-    ("O bando cobra.|A vila paga.", ("A", 1.9, "A", 3.2), ("A", 1.7, "A", 2.96)),
-    ("Uma amiga|vende um segredo.", ("A", 3.25, "A", 4.55), ("A", 2.99, "A", 4.23)),
-    ("Aqui, a morte|é para sempre.", ("L", .15, "L", 1.45), ("L", .2, "L", 1.36)),
-    ("Da madeira|ao concreto.", ("N", .05, "N", 1.45), ("L", 1.36, "F", 0)),
-    ("Até onde eles vão?", ("F", .23, "F", 1.71), ("F", .2, "F", 1.72)),
-    ("A história é deles.|O conselho é seu.", ("F", 3.6, "FIM", 0), ("F", 3.1, "FIM", 0)),
+    ("Nexoria: o primeiro jogo|em que você aconselha a IA.", ("M", .35, "M", 2.45), ("M", .3, "M", 2.4)),
+    ("Ela decide.|Você ajuda a pensar.", ("M", 2.5, "M", 4.45), ("M", 2.45, "M", 3.95)),
+    ("Como jogar?|Escreva um conselho.", ("M", 4.55, "M", 6.95), ("M", 4.02, "M", 5.5)),
+    ("Eles acham|que são pessoas.", ("A", .15, "A", 1.75), ("A", .15, "A", 1.5)),
+    ("Produtores influenciam.|Gente vai atrás.", ("A", 1.8, "A", 3.25), ("A", 1.55, "A", 2.9)),
+    ("Facções, acordos|e traições.", ("A", 3.3, "A", 4.75), ("A", 3.0, "A", 4.9)),
+    ("Aqui, a morte|é para sempre.", ("L", .1, "L", 1.45), ("L", .1, "L", 1.45)),
+    ("Leis, prefeito, polícia|e redes sociais.", ("N", .05, "N", 1.45), None),
+    (("Tudo do mundo real,|amanhã em Nexoria.", "Leis, polícia, redes:|amanhã em Nexoria."), ("F", .15, "F", 2.4), ("F", .1, "F", 1.9)),
+    (("Vai ficar de fora da maior|experiência tecnológica?", "Vai ficar de fora|da maior experiência|tecnológica?"), ("F", 2.9, "FIM", 0), ("F", 2.15, "FIM", 0)),
 ]
 
 
@@ -76,8 +77,13 @@ def montar(f):
     for texto, *lim in LEGENDAS:
         a = lim[0 if f == "h" else 1]
         if a:
-            linhas = texto.split("|")
-            leg.append(dict(linhas=linhas if f == "v" else [" ".join(linhas)], de=em(a[0], a[1]), ate=em(a[2], a[3])))
+            if not isinstance(texto, str):
+                linhas = texto[0 if f == "h" else 1].split("|")
+            else:
+                linhas = texto.split("|")
+            if f == "h" and len(" ".join(linhas)) <= 40:
+                linhas = [" ".join(linhas)]
+            leg.append(dict(linhas=linhas, de=em(a[0], a[1]), ate=em(a[2], a[3])))
     return dict(formato=f, fps=FPS, total=total, planos=planos, legendas=leg, secoes={k: list(v) for k, v in ini.items()})
 
 

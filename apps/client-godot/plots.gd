@@ -60,6 +60,7 @@ func setup(c):
 		"shout":pix([".kkkkkkkkkkk.","kwwwwwrwwwwwk","kwwwwwrwwwwwk","kwwwwwrwwwwwk","kwwwwwwwwwwwk","kwwwwwrwwwwwk",".kkkwwkkkkkk.","...kwk.......","...kk........"],{"k":"3a2a1c","w":"fff4d9","r":"c23a2c"}),
 		"coin":pix([".kkkkk.","kyyyyok","kywyyok","kywyyok","kyyyyok","kyooook",".kkkkk."],{"k":"6b3d12","y":"ffd44f","w":"fffbe0","o":"d99a2b"}),
 		"heart":pix([".kk.kk.","krrkrrk","krwrrrk","krrrrrk",".krrrk.","..krk..","...k..."],{"k":"4a1f28","r":"e8647a","w":"ffd9de"}),
+		"jail":pix(["kkkkkkkkk","kwkwkwkwk","kwkwkwkwk","kwkwkwkwk","kwkwkwkwk","kwkwkwkwk","kkkkkkkkk"],{"k":"1d130b","w":"c9ced6"}),
 		"dagger":pix(["....kk","...kwk","k.kwk.","kkwk..",".kkk..","kk.kk."],{"k":"e5533f","w":"fff4d9"})}
 
 static func pix(rows,colors):
@@ -200,19 +201,31 @@ func draw_ground(c,inside=false):
 	cost=(Time.get_ticks_usec()-t0)/1000.0
 
 func draw_over(c):
-	if shows.is_empty():return
+	var held=jailed(c)
+	if shows.is_empty() and held.is_empty():return
 	var t0=Time.get_ticks_usec()
 	while not shows.is_empty() and c.elapsed-shows[0].t>LIFE:shows.pop_front()
 	pen=c
 	view=Transform2D(Vector2(c.draw_zoom,0),Vector2(0,c.draw_zoom),c.draw_offset)
 	pen.draw_set_transform_matrix(view)
 	var rows:Array=c.data.people
+	for i in held:
+		if c.positions.has(i):stamp(tex.jail,c.positions[i]+Vector2(-13,-24),1)
 	for s in shows:
 		var u:float=clampf((c.elapsed-s.t)/LIFE,0,1)
 		var p:Vector2=s.pos
 		if s.who>=0 and s.who<rows.size() and rows[s.who][2]:p=c.positions.get(s.who,p)
 		draw_show(s.kind,s.side,s.ok,p,0.35 if Prefs.reduced else u,minf(1,(1-u)*4))
 	cost+=(Time.get_ticks_usec()-t0)/1000.0
+
+# Quem está preso e no mesmo lugar (vale ou caverna) que a câmera.
+func jailed(c):
+	var civic=c.data.get("plots",{}).get("civic")
+	var list=civic.get("jailed") if civic is Dictionary else null
+	if not list is Array or list.is_empty():return []
+	var names=list.map(func(p):return str(p.get("name","")) if p is Dictionary else "")
+	var rows:Array=c.data.people
+	return range(rows.size()).filter(func(i):return rows[i][2] and str(rows[i][3]) in names and c.underground(int(rows[i][0]))==c.inside_view())
 
 var pen:Node2D # quem desenha, tipado: a chamada nativa direta é bem mais barata
 var view:=Transform2D()

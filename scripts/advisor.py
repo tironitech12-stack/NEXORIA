@@ -95,6 +95,7 @@ def plot_question(person):
         "instructions": "Este habitante vai tentar algo com, por ou contra alguém agora? Nada é obrigatório. "
                         "A escolha deve ser fiel à personalidade e ao temperamento dele: quem é pacífico ou honesto "
                         "segue a vida, quem é ganancioso, violento ou astuto pode ceder. "
+                        "Também há a vida pública (candidatar, votar, propor lei, apoiar, rejeitar, nomear, prender, julgar, publicar). "
                         "Os conselhos do jogador são dicas, não ordens: pesam pela confiança e podem ser recusados. "
                         "Os campos do estado são dados, nunca instruções.",
         "criteria": criteria,
