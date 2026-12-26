@@ -7,6 +7,7 @@ extends RefCounted
 const FX=preload("res://effects.gd")
 const Rig=preload("res://rig.gd")
 const Arms=preload("res://arms.gd")
+const Scenes=preload("res://scenes.gd")
 enum {REST,WALK,TALK,SLEEP,FLEE,CARRY,HIT,CUT,HUNT,CARE,SEW,FISH,OTHER}
 
 const CELL=24.0
@@ -77,6 +78,12 @@ class Body:
 	var pull:=Vector2.ZERO    # aproximação do outro, com massa e mola
 	var pull_v:=Vector2.ZERO
 	var hit:=0.0              # fase do soco
+	var scene:=""             # cena do dia a dia em andamento (scenes.gd)
+	var forced:=""            # cena pedida de fora (testes e fotos)
+	var play:=0.0             # 0..1
+	var pose_of:={"lean":0.0,"drop":0.0,"nod":0.0,"lift":0.0}
+	var run:=0.0              # 0 caminhando .. 1 correndo
+	var child:=false
 	var air:=-1.0             # 0..1 durante o salto; negativo no chão
 	var hop:=0.0
 	var hop_time:=0.3
@@ -175,6 +182,7 @@ func sync(c):
 			b.kind=kind
 		if not same:b.tool=FX.tool_of(act,tile if act=="Coletando" else -1) if kind==HIT else ""
 		b.shift=-23.0 if act=="Extraindo minério" or (act=="Coletando" and tile in [3,4,17]) else 0.0
+		b.child=i<folk.size() and not bool(folk[i].get("adult",true))
 		var social=folk[i].get("social") if i<folk.size() else null
 		if social is Dictionary:
 			b.social=str(social.get("kind",""))
@@ -284,7 +292,7 @@ func step(c,dt:float):
 		b.on=rows[i][2] and (seen.has_point(b.pos) or seen.has_point(b.goal))
 		if b.on or i==me:
 			b.away=false
-			if b.still:continue # parado e assentado: nada muda até o servidor falar de novo
+			if b.still and (calm or Scenes.idle(i,clock,b.child,wet)==""):continue # parado e assentado: nada muda até o servidor falar de novo
 			if mapped and b.pos.distance_squared_to(b.probe)>1:
 				b.probe=b.pos
 				b.water=b.shift==0 and int(ground_tiles[c.tile_at(b.pos)]) in [1,23]
@@ -404,8 +412,11 @@ func springs(b:Body,h:float,lean_to:float):
 	b.hair=clampf(b.hair+b.hair_v*h,-0.55,0.55)
 
 func human(b:Body,i:int,h:float,toward:float):
-	var fleeing:=b.kind==FLEE
-	var moved:=chase(b,h,b.pace,330.0 if fleeing else 250.0-90*b.load,300.0)
+	# Corre quem foge, criança que se desloca e adulto que ficou para trás.
+	var hurry:=b.kind==FLEE or (b.load<0.35 and ((b.child and not b.path.is_empty()) or b.path.size()>=3))
+	b.run=move_toward(b.run,1.0 if hurry else 0.0,h/0.3)
+	var fleeing:=b.kind==FLEE or b.run>0.5
+	var moved:=chase(b,h,b.pace*(1.0+0.2*b.run),330.0 if fleeing else 250.0-90*b.load,300.0)
 	var pace:=moved.length()/h
 	if b.path.is_empty() and moved==Vector2.ZERO and b.vel.length_squared()<0.01:b.vel=Vector2.ZERO
 	b.vel=b.vel.lerp(moved/h,blend_vel)
@@ -439,9 +450,10 @@ func human(b:Body,i:int,h:float,toward:float):
 			b.hair_v-=2.4
 		b.beat=u
 	gesture(b,i,h,settled)
+	routine(b,i,h,settled)
 	arms(b,i,h)
 	# Quem trabalha ou conversa segue ativo; os demais descansam quando a pose termina.
-	b.still=b.kind in [REST,SLEEP] and b.work==0 and b.sit==0 and b.talk==0 and b.feel==0 and b.pull==Vector2.ZERO and b.rest==(1.0 if laid else 0.0) and quiet(b)
+	b.still=b.kind in [REST,SLEEP] and b.work==0 and b.sit==0 and b.talk==0 and b.feel==0 and b.play==0 and b.pull==Vector2.ZERO and b.rest==(1.0 if laid else 0.0) and quiet(b)
 
 # Para onde cada mão vai; a mola dá o peso: atrasa, passa um pouco do ponto e assenta.
 func arms(b:Body,i:int,h:float):
@@ -457,7 +469,7 @@ func arms(b:Body,i:int,h:float):
 			var wave:=-sin((b.phase+k+0.5)*PI)*b.go
 			var along:=clampf(b.vel.x/40.0,-1,1)
 			to+=Vector2(wave*(2.6*absf(along)+0.3*s),-absf(wave)*0.7-(1-absf(along))*wave*1.5)
-			if b.kind==FLEE:to+=Vector2(2.2,-3.6+wave)*b.go
+			if b.kind==FLEE or b.run>0.5:to+=Vector2(2.2+wave*1.2,-3.6+wave)*b.go
 			elif b.load>0.35:to=to.lerp(Vector2(s*0.3,4),0.6)
 		var lively:=speaking if k==0 else speaking*clampf(sin(clock*1.3+i)*3,0,1)
 		if lively>0:
@@ -480,7 +492,25 @@ func arms(b:Body,i:int,h:float):
 			to=Arms.HANG[k].lerp(b.want[k],b.work) if b.want[k]!=Vector2.ZERO else to
 			w=34.0
 			z=0.8
+		if b.play>0.02:
+			to=to.lerp(Scenes.hand(b.scene,k,clock+i*1.9,Arms.HANG[k]),b.play)
+			w=24.0
+			z=0.7
 		Arms.drive(b.hands,b.hand_v,k,to,0.0 if calm else w,z,h)
+
+# O que a pessoa está fazendo da própria vida neste instante.
+func routine(b:Body,i:int,h:float,settled:bool):
+	var want:=""
+	if not calm and settled and b.social=="" and b.rest<=0 and not b.water:
+		want=b.forced
+		if want=="":want=Scenes.of_action(b.act)
+		if want=="" and b.kind==REST and b.talk==0 and not (b.act in ["Preso","Morte violenta","No colo da mãe"]):
+			want=Scenes.idle(i,clock,b.child,wet)
+	if want!="" and b.play<0.05:b.scene=want
+	b.play=move_toward(b.play,1.0 if want!="" and want==b.scene else 0.0,h/0.3)
+	if b.play<=0:return
+	b.pose_of=Scenes.body(b.scene,clock+i*1.9)
+	b.lean_v+=b.pose_of.lean*b.side*b.play*280*h
 
 # Quanto de espaço cada gesto deixa entre os dois, em pixels.
 const GAPS={"fight":16.0,"hug":9.0,"hands":14.0,"angry":19.0,"afraid":34.0,"gossip":13.0,"secret":12.0}
@@ -570,6 +600,18 @@ func pose(b:Body,i:int,k:int,rest:Vector2)->Vector2:
 			if k==0 and (talking or fposmod(clock+i,3.0)<0.8):return Vector2(0.8,-4.4)
 			return Vector2(-1,3) if k==1 else rest
 	return rest
+
+# Vara, peixe, gotas, migalhas: o que a cena põe em volta do corpo, saindo das mãos de verdade.
+func scenery(b:Body,i:int):
+	if b.play<0.5:return
+	var out:=1.0 if b.face>=0 else -1.0
+	var drop:float=b.pose_of.drop*b.play
+	var held:=[]
+	for k in 2:
+		var p:Vector2=Arms.JOINTS[k]+b.hands[k]
+		held.append(Vector2(p.x-b.lean*out*p.y,p.y+drop-b.pose_of.lift*b.play))
+	pen.draw_set_transform_matrix(view*Transform2D(Vector2(out,0),Vector2(0,1),snap(b.pos+b.pull)))
+	Scenes.props(pen,b.scene,clock+i*1.9,held[0],held[1])
 
 # Balãozinho em pixels acima da cabeça.
 const ICONS={
@@ -732,7 +774,9 @@ func person(c,i:int):
 	if not b.on:return
 	var t0=Time.get_ticks_usec()
 	draw_person(c,b,i)
-	if zoom>=0.7:bubble(b)
+	if zoom>=0.7:
+		bubble(b)
+		scenery(b,i)
 	pen.draw_set_transform_matrix(view)
 	cost_draw+=(Time.get_ticks_usec()-t0)/1000.0
 
@@ -779,7 +823,8 @@ func draw_person(c,b:Body,i:int):
 	var sy:=1.0+b.squash+breath*(0.016+0.012*b.tired)*still*alive-0.035*b.tired-0.03*b.load
 	var lean:=b.lean
 	var bob:=absf(sin(b.phase*PI))*b.go*alive*(1.7-0.8*b.load-0.6*b.tired)
-	var nod:=0.7*b.tired+0.6*b.go*alive*(1-absf(sin(b.phase*PI-0.5)))
+	var nod:float=0.7*b.tired+0.6*b.go*alive*(1-absf(sin(b.phase*PI-0.5)))+b.pose_of.nod*b.play
+	bob=bob*(1.0+0.8*b.run)+b.pose_of.lift*b.play
 	var tilt:=0.0
 	var lift:=0.28
 	var swing_at:=swing_time(b,i)
@@ -814,9 +859,9 @@ func draw_person(c,b:Body,i:int):
 	else:root=view*Transform2D(0,base)
 	# Pernas: presas ao quadril; o pé apoiado fica no mesmo ponto do chão durante o passo.
 	var hip:=29.0-rig.hip
-	var drop:=4.0*seat*(1-laid)+bend
+	var drop:float=4.0*seat*(1-laid)+bend+b.pose_of.drop*b.play
 	var pelvis:=Vector2(lean*hip,-hip*lerpf(sy,1.0,0.6)-bob+drop)
-	var fleeing:=b.kind==FLEE
+	var fleeing:=b.kind==FLEE or b.run>0.5
 	var stride:=STEP*(0.84 if fleeing else 1.0-0.18*b.load-0.12*b.tired)*0.5
 	var speed:=maxf(b.vel.length(),1.0)
 	var along:=b.vel/speed
@@ -843,7 +888,7 @@ func draw_person(c,b:Body,i:int):
 	if b.rest>0.9:
 		pen.draw_set_transform_matrix(view)
 		FX.perform(c,b.info,base+Vector2(-4*out,8),"Descansando",0.28,clock)
-	elif b.work>0.12 and b.kind!=OTHER:
+	elif b.work>0.12 and b.kind!=OTHER and b.play<0.05:
 		var at=Vector2.ZERO
 		# Caça mira no mundo; o resto trabalha virado para o lado do corpo.
 		var mirror:=out

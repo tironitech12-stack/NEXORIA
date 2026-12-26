@@ -1,5 +1,5 @@
 //! O que o corpo de cada um mostra: briga, abraço, mãos dadas, raiva, medo, fofoca e segredo.
-//! Só descreve o que quem está perto veria; o conteúdo continua escondido.
+//! A tela de todos recebe o mesmo: ato escondido não aparece no corpo, nem contra quem é o rancor.
 use super::*;
 
 /// Por quantos tiques um acontecimento ainda aparece no corpo (~8 s).
@@ -18,7 +18,8 @@ impl Land {
         let named = |name: &str| self.people.iter().position(|p| p.name == name && p.hp > 0);
         for e in self.plots.events.iter().take_while(|e| self.tick.saturating_sub(e.at) <= LINGER) {
             let mine = e.who == a.name;
-            if !mine && e.target != a.name {
+            // O que o vale não sabe quem fez não pode apontar ninguém.
+            if !e.known || !mine && e.target != a.name {
                 continue;
             }
             let other = named(if mine { &e.target } else { &e.who }).filter(|&j| close(j, NEAR));
@@ -40,10 +41,11 @@ impl Land {
             return Some(("afraid", None));
         }
         let free = a.adult && a.focus != "fugir" && !a.action.starts_with("Construindo");
-        if let Some(j) = (0..self.people.len()).find(|&j| {
+        // A raiva aparece; de quem é o rancor continua guardado.
+        if (0..self.people.len()).any(|j| {
             close(j, 2) && a.life.shade.grudge.get(&self.people[j].name).is_some_and(|&g| g >= 60)
         }) {
-            return Some(("angry", Some(j)));
+            return Some(("angry", None));
         }
         let kin = (0..self.people.len()).find(|&j| {
             let b = &self.people[j];
@@ -93,7 +95,13 @@ mod tests {
         assert_eq!(w.gesture(0), Some(("fight", Some(1))));
         assert_eq!(w.gesture(1), Some(("fight", Some(0))));
         w.plots.events.clear();
-        w.tell("ameacar", 0, 1, true, false, "ameaça".into());
+        w.tell("ameacar", 0, 1, true, true, "ameaça".into());
         assert_eq!(w.gesture(1).unwrap().0, "afraid");
+        w.plots.events.clear();
+        w.people[0].life.partners.clear();
+        w.tell("chantagear", 0, 1, true, false, "segredo".into());
+        assert_eq!(w.gesture(0), None, "ato escondido não pode apontar ninguém");
+        w.people[0].life.shade.grudge.insert("Davi".into(), 90);
+        assert_eq!(w.gesture(0), Some(("angry", None)));
     }
 }
