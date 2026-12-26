@@ -885,6 +885,12 @@ pub(crate) fn names() -> Vec<&'static str> {
 }
 
 /// Se a vila sabe produzir ou recolher. O resto depende de quem descobrir e entregar.
+/// A peça em si desafia a física.
+pub(super) fn impossible(item: &str) -> bool {
+    let said = fold(item);
+    LAWS.iter().any(|(words, _)| cites(&said, words))
+}
+
 pub(super) fn village_makes(item: &str) -> bool {
     RAW.contains(&item) || civilization::makes().any(|k| k == item)
 }
@@ -947,6 +953,8 @@ impl Land {
                 a.propose_creation(&old.name, &old.description);
             }
             for d in &mut a.business.waiting {
+                // Projetos antigos parados por uma peça que ninguém sabe fazer.
+                d.improvise();
                 for (k, &n) in &d.parts {
                     let have = d.held.get(k).copied().unwrap_or(0);
                     if have >= n {
