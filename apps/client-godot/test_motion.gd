@@ -67,5 +67,33 @@ func run():
 	# Toda ação conhecida cai numa pose; a desconhecida fica em repouso.
 	assert(Motion.classify("Buscando madeira",0)==Motion.REST and Motion.classify("Coletando",3)==Motion.HIT)
 	assert(Motion.classify("Descansando",0)==Motion.SLEEP and Motion.classify("Fugindo do lobo",0)==Motion.FLEE)
+	# Dois de mãos dadas se aproximam e as mãos se encontram; acabado o gesto, cada um volta ao lugar.
+	var pair=Motion.new()
+	for x in [0.0,24.0]:
+		var p=Motion.Body.new()
+		pair.target(p,Vector2(x,0))
+		pair.people.append(p)
+	for i in 2:
+		pair.people[i].social="hands"
+		pair.people[i].mate=1-i
+	var play=func(seconds):
+		for f in int(seconds*60):
+			pair.clock+=1.0/60
+			pair.blend(1.0/60)
+			for i in 2:pair.human(pair.people[i],i,1.0/60,0)
+	play.call(2.0)
+	var a=pair.people[0]
+	var z=pair.people[1]
+	var hand_a=a.pos.x+a.pull.x+3+a.hands[0].x
+	var hand_z=z.pos.x+z.pull.x-(3+z.hands[0].x)
+	print("mãos dadas: distância entre as mãos %.1f px"%absf(hand_a-hand_z))
+	assert(absf(hand_a-hand_z)<3.0)
+	for kind in ["fight","hug","angry","afraid","gossip","secret"]:
+		for i in 2:pair.people[i].social=kind
+		play.call(2.0)
+		for p in pair.people:assert(absf(p.lean)<0.6 and p.pull.length()<20 and absf(p.squash)<=0.2,kind)
+	for i in 2:pair.people[i].social=""
+	play.call(2.0)
+	for p in pair.people:assert(p.pull==Vector2.ZERO and p.feel==0,"o gesto precisa sumir")
 	print("MOTION OK")
 	quit()
