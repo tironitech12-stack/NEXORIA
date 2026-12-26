@@ -95,5 +95,29 @@ func run():
 	for i in 2:pair.people[i].social=""
 	play.call(2.0)
 	for p in pair.people:assert(p.pull==Vector2.ZERO and p.feel==0,"o gesto precisa sumir")
+	# Cada cena mexe os braços sem estourar a física, e termina devolvendo o corpo ao lugar.
+	var Scenes=load("res://scenes.gd")
+	var solo=Motion.new()
+	var s=Motion.Body.new()
+	solo.target(s,Vector2.ZERO)
+	for scene in ["fish","eat","drink","wash","shelter","stretch","yawn","wave","juggle","dance","gaze","kick","flower","hop"]:
+		var moved=0.0
+		s.forced=scene
+		for f in 600:
+			solo.clock+=1.0/60
+			solo.blend(1.0/60)
+			solo.human(s,0,1.0/60,0)
+			for k in 2:moved=maxf(moved,s.hands[k].distance_to(Vector2(1-2*k,4)))
+			assert(absf(s.lean)<0.6 and s.hands[0].length()<12,scene)
+		assert(s.scene==scene and moved>1.5,"cena parada: "+scene)
+	s.forced=""
+	s.kind=Motion.OTHER
+	for f in 120:
+		solo.clock+=1.0/60
+		solo.human(s,0,1.0/60,0)
+	assert(s.play==0 and Scenes.of_action("Pescando")=="fish" and Scenes.of_action("Comendo fruta")=="eat")
+	var free={}
+	for n in 400:free[Scenes.idle(n%9,n*1.7,n%3==0,false)]=true
+	assert(free.size()>=8,"poucos momentos livres")
 	print("MOTION OK")
 	quit()
