@@ -1,0 +1,156 @@
+use super::*;
+use std::net::TcpListener;
+
+fn config(public: bool, header: Option<&str>) -> Config {
+    Config {
+        max_connections: 4,
+        max_players: 2,
+        max_per_ip: 3,
+        ip_header: header.map(Into::into),
+        origins: vec![normal_origin("https://jogo.exemplo.com/")],
+        public,
+    }
+}
+fn ip(v: &str) -> IpAddr {
+    v.parse().unwrap()
+}
+fn head(lines: &[&str]) -> String {
+    format!("GET / HTTP/1.1\r\n{}", lines.join("\r\n"))
+}
+
+#[test]
+fn bucket_empties_and_refills() {
+    let start = Instant::now();
+    let limit = rate(3.0, 1.0);
+    let mut b = Bucket::new(limit, start);
+    assert!((0..3).all(|_| b.take(limit, start)));
+    assert!(!b.take(limit, start));
+    assert!(b.take(limit, start + Duration::from_secs(1)));
+    assert_eq!(b.spend(limit, start + Duration::from_secs(1)).as_secs(), 1);
+}
+
+#[test]
+fn repeated_abuse_bans_for_longer_each_time() {
+    let g = Guard::new(config(true, None));
+    let (bad, good) = (ip("203.0.113.5"), ip("203.0.113.6"));
+    let now = Instant::now();
+    for _ in 0..STRIKES {
+        g.strike_at(bad, now);
+    }
+    assert!(g.banned_at(bad, now));
+    assert!(!g.banned_at(good, now));
+    let later = now + BAN + Duration::from_secs(1);
+    assert!(!g.banned_at(bad, later));
+    for _ in 0..STRIKES {
+        g.strike_at(bad, later);
+    }
+    assert!(g.banned_at(bad, later + BAN + Duration::from_secs(1)));
+}
+
+#[test]
+fn creation_is_paced_per_address_and_refused_names_are_free() {
+    let g = Guard::new(config(true, None));
+    let a = ip("198.51.100.1");
+    let now = Instant::now();
+    assert!((0..5).all(|_| g.allow_at(a, Limit::Create, now)));
+    assert!(!g.allow_at(a, Limit::Create, now));
+    assert!(g.allow_at(ip("198.51.100.2"), Limit::Create, now));
+    g.refund(a, Limit::Create);
+    assert!(g.allow_at(a, Limit::Create, now));
+}
+
+#[test]
+fn connection_caps_free_on_drop() {
+    let g = Guard::new(config(true, None));
+    let a = ip("198.51.100.1");
+    let held: Vec<_> = (0..3).map(|_| g.address(a).unwrap()).collect();
+    assert!(g.address(a).is_none());
+    assert!(g.address(ip("198.51.100.2")).is_some());
+    drop(held);
+    assert!(g.address(a).is_some());
+    let players = [g.player(), g.player()];
+    assert!(g.player().is_none());
+    drop(players);
+    assert!(g.player().is_some());
+    let all: Vec<_> = std::iter::from_fn(|| g.connection()).collect();
+    assert_eq!(all.len(), 4 + 32);
+    assert!(g.crowded());
+}
+
+#[test]
+fn only_a_local_private_server_trusts_loopback() {
+    let local = Guard::new(config(false, None));
+    assert!(local.trusted(ip("127.0.0.1")));
+    assert!(!local.trusted(ip("192.168.0.9")));
+    assert!(!Guard::new(config(true, None)).trusted(ip("127.0.0.1")));
+    assert!(!Guard::new(config(false, Some("Fly-Client-IP"))).trusted(ip("127.0.0.1")));
+}
+
+#[test]
+fn forwarded_address_only_counts_behind_the_proxy() {
+    let h = head(&["Fly-Client-IP: 203.0.113.7", "X-Forwarded-For: 1.2.3.4"]);
+    let peer = ip("172.16.0.1");
+    assert_eq!(config(true, None).client_ip(peer, &h), peer);
+    let fly = config(true, Some("Fly-Client-IP"));
+    assert_eq!(fly.client_ip(peer, &h), ip("203.0.113.7"));
+    assert_eq!(fly.client_ip(peer, &head(&["Fly-Client-IP: lixo"])), peer);
+    assert_eq!(ip_key(ip("2001:db8:1:2:3:4:5:6")), ip("2001:db8:1:2::"));
+    assert_eq!(ip_key(ip("::ffff:203.0.113.7")), ip("203.0.113.7"));
+}
+
+#[test]
+fn foreign_pages_cannot_open_the_socket() {
+    let public = config(true, None);
+    let with =
+        |origin: &str, host: &str| head(&[&format!("Origin: {origin}"), &format!("Host: {host}")]);
+    // Cliente de computador e scripts não mandam Origin.
+    assert!(public.origin_allowed(&head(&["Host: nexoria.fly.dev"])));
+    assert!(public.origin_allowed(&with("https://nexoria.fly.dev", "nexoria.fly.dev")));
+    assert!(public.origin_allowed(&with("https://nexoria.fly.dev", "nexoria.fly.dev:443")));
+    assert!(public.origin_allowed(&with("https://jogo.exemplo.com", "nexoria.fly.dev")));
+    assert!(!public.origin_allowed(&with("https://mau.exemplo", "nexoria.fly.dev")));
+    assert!(!public.origin_allowed(&with("null", "nexoria.fly.dev")));
+    let local = config(false, None);
+    assert!(local.origin_allowed(&with("http://127.0.0.1:17342", "127.0.0.1:17342")));
+    assert!(local.origin_allowed(&with("http://localhost:8060", "127.0.0.1:17342")));
+    assert!(local.origin_allowed(&with("http://192.168.0.5:17342", "192.168.0.5:17342")));
+    assert!(!local.origin_allowed(&with("https://mau.exemplo", "127.0.0.1:17342")));
+    assert!(!local.origin_allowed(&with("http://mau.exemplo:17342", "mau.exemplo:17342")));
+}
+
+#[test]
+fn slow_peer_hits_the_total_deadline() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (server, _) = listener.accept().unwrap();
+    let mut timed = Timed::new(server, Duration::from_millis(300));
+    let start = Instant::now();
+    let drip = std::thread::spawn(move || {
+        for _ in 0..40 {
+            if client.write_all(b"x").is_err() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+    let mut all = Vec::new();
+    assert!(timed.read_to_end(&mut all).is_err());
+    assert!(start.elapsed() < Duration::from_secs(1));
+    drop(timed);
+    drip.join().unwrap();
+}
+
+#[test]
+fn secrets_compare_whole() {
+    assert!(same_secret("abc", "abc"));
+    assert!(!same_secret("abc", "abd") && !same_secret("abc", "abcd"));
+}
+
+#[test]
+fn full_states_are_delayed_per_address_not_refused() {
+    let g = Guard::new(config(true, None));
+    let a = ip("198.51.100.1");
+    assert!((0..24).all(|_| g.delay(a, Limit::Heavy).is_zero()));
+    assert!(!g.delay(a, Limit::Heavy).is_zero());
+    assert!(g.delay(ip("198.51.100.2"), Limit::Heavy).is_zero());
+}

@@ -550,3 +550,32 @@ fn opposite_partners_raise_a_child() {
     assert!(grown.life.identity.belief.contains("Cresci"));
     assert!(grown.log.iter().any(|line| line.contains("Cresci")));
 }
+
+#[test]
+fn other_players_do_not_read_private_plans() {
+    let mut w = solo();
+    w.add("Bia", 1, 1);
+    w.people[0].player = true;
+    w.people[1].player = true;
+    w.people[0].life.strategy = "segredo da Ana".into();
+    w.people[0].life.short_plan = "plano da Ana".into();
+    let mut ids = BTreeMap::from([("aa".to_string(), 0), ("bb".to_string(), 1)]);
+    let mut view = |key: &str| {
+        let session = Session {
+            key: key.into(),
+            demo: false,
+            room: "LOCAL".into(),
+        };
+        reply(
+            &mut w,
+            &mut ids,
+            session,
+            Request::Poll { have: None },
+            "LOCAL",
+        )
+    };
+    let other = view("bb");
+    assert!(!other.contains("segredo da Ana") && !other.contains("plano da Ana"));
+    let own = view("aa");
+    assert!(own.contains("segredo da Ana") && own.contains("plano da Ana"));
+}
