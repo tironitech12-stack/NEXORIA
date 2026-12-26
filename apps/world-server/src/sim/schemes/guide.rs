@@ -390,7 +390,9 @@ fn parse(w: &Land, i: usize, text: &str) -> Vec<Said> {
         } else {
             w.people[i].hail.as_str()
         };
-        let target = if let Some(name) = named {
+        let target = if act == "fundar" {
+            String::new() // o nome citado é o da província, não de uma pessoa
+        } else if let Some(name) = named {
             name
         } else if me && !speaker.is_empty() {
             speaker.to_string()
@@ -490,6 +492,28 @@ fn verb(list: &[&str], name: Option<(usize, usize)>) -> Option<(&'static str, us
         if nay(b) || has(&["longe"]).is_some() {
             return Some(("recrutar", b, true));
         }
+    }
+    // Províncias: fundar, entrar, sair, derrubar ou mudar de título.
+    let place = has(&["provincia", "provincias", "reino", "imperio"]);
+    let throne = has(&["rei", "rainha", "presidente", "governador", "lider", "imperador", "cacique"]);
+    if let Some(k) = has(&["destrone", "destronar", "deponha", "depor"])
+        .or_else(|| throne.and(has(&["derrube", "derruba", "derrubar"])))
+    {
+        return Some(("destronar", k, nay(k)));
+    }
+    if place.is_some() {
+        if let Some(k) = has(&["entre", "entra", "entrar", "junte", "junta", "apoie"]) {
+            return Some(("aderir", k, nay(k)));
+        }
+        if let Some(k) = has(LEAVE) {
+            return Some(("deixar", k, nay(k)));
+        }
+        if let Some(k) = has(&["crie", "cria", "criar", "funde", "fundar", "monte", "montar", "forme", "formar"]) {
+            return Some(("fundar", k, nay(k)));
+        }
+    }
+    if let (Some(k), Some(_)) = (has(&["seja", "vire", "declare", "proclame", "torne"]), throne) {
+        return Some(("fundar", k, nay(k)));
     }
     // "Crie uma lei contra roubo": o assunto da lei não é um conselho para roubar.
     let making = has(&["crie", "cria", "criar", "proponha", "propoe", "propor", "faca", "fazer", "aprove", "aprovar"]);
@@ -696,6 +720,7 @@ fn will(t: &Temper, act: &str) -> i32 {
         "votar" | "apoiar" | "rejeitar" | "nomear" | "publicar" => 30,
         "julgar" | "prender" => (h + b) / 2,
         _ if act.starts_with("propor") => h / 2 + 10,
+        _ if super::province::is_province(act) => super::province::will(t, act),
         _ => (will(t, "roubar") + will(t, "ameacar") + will(t, "cobrar")) / 3,
     }
 }
@@ -902,6 +927,10 @@ pub(crate) fn hint(w: &mut Land, i: usize, text: &str) -> bool {
                     against,
                     from: from.clone(),
                 };
+                if act == "fundar" && !against {
+                    let name = w.people[i].name.clone();
+                    w.plots.civic.wishes.insert(name, super::province::wish(text));
+                }
                 let temper = Temper::of(&w.people[i]);
                 let mood = mood(&w.people[i], &temper, &tip, act, &tip.target);
                 let tips = &mut w.people[i].life.shade.tips;

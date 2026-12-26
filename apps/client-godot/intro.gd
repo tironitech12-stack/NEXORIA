@@ -224,7 +224,7 @@ Eles são IA. Podem seguir o seu conselho, mudar de ideia ou recusar.
 5. Acompanhe o vale em %s, no botão Boatos.
 
 [color=#ffcf79]A sociedade[/color]
-O vale tem prefeito e eleições, leis (com multa ou prisão), delegado e polícia, facções (os bandos) e uma rede social, onde os habitantes publicam. Tudo aparece em Boatos. Ali, tocar numa ideia só escreve o conselho; é você quem envia.
+O vale tem prefeito e eleições. Qualquer um pode fundar uma província e se dizer líder, presidente, rei ou o que quiser; os outros entram, saem ou o derrubam. Há leis (com multa ou prisão), delegado e polícia, facções (os bandos) e uma rede social, onde os habitantes publicam. Tudo aparece em Boatos. Ali, tocar numa ideia só escreve o conselho; é você quem envia.
 
 [color=#ffcf79]%s[/color]
 %s

@@ -12,6 +12,7 @@ use super::*;
 use serde_json::{Value, json};
 
 pub(crate) mod civic;
+pub(crate) mod province;
 mod conflict;
 pub(crate) mod guide;
 mod power;

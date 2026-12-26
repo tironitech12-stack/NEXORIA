@@ -2,6 +2,7 @@
 //! Lei nunca impede um ato: o crime acontece e a consequência vem depois.
 use super::*;
 use std::collections::BTreeSet;
+use super::province;
 
 pub(crate) const KINDS: [&str; 5] = ["roubo", "violencia", "extorsao", "monopolio", "imposto"];
 /// "propor_<lei>_<pena>", na ordem de `KINDS`.
@@ -74,10 +75,15 @@ pub struct Civic {
     pub treasury: u32,
     /// Último tique em que cada um publicou.
     pub posted: BTreeMap<String, usize>,
+    pub provinces: BTreeMap<String, province::Province>,
+    pub wishes: BTreeMap<String, province::Wish>,
+    /// Último tique em que cada um tentou derrubar um líder.
+    pub tried: BTreeMap<String, usize>,
 }
 
 pub(crate) fn is_civic(act: &str) -> bool {
     act.starts_with("propor")
+        || province::is_province(act)
         || matches!(
             act,
             "candidatar"
@@ -96,7 +102,7 @@ pub(super) fn walks(act: &str) -> bool {
 }
 /// Um conselho sobre `mine` vale para o ato `act`? "propor_roubo" vale para qualquer pena.
 pub(super) fn same_act(mine: &str, act: &str) -> bool {
-    mine == act || mine.starts_with("propor") && act.starts_with(mine)
+    mine == act || (mine.starts_with("propor") || mine == "fundar") && act.starts_with(mine)
 }
 pub(super) fn meaning(act: &str) -> &'static str {
     match act {
@@ -118,10 +124,13 @@ pub(super) fn meaning(act: &str) -> &'static str {
         "propor_monopolio_prisao" => "propor lei contra monopólio, com prisão",
         "propor_imposto_multa" => "propor imposto que paga a delegacia, multa para quem sonegar",
         "propor_imposto_prisao" => "propor imposto que paga a delegacia, prisão para quem sonegar",
-        _ => "",
+        _ => province::meaning(act),
     }
 }
 pub(super) fn deed(act: &str, who: &str) -> String {
+    if province::is_province(act) {
+        return province::deed(act, who);
+    }
     match act {
         "candidatar" => "me candidatar".into(),
         "votar" => format!("votar em {who}"),
@@ -198,6 +207,7 @@ impl Land {
             "proposal": c.proposal.as_ref().map(|p| json!({
                 "kind": p.kind, "by": person(&p.by), "yes": p.yes.len(), "no": p.no.len(),
             })),
+            "provinces": province::view(self),
             "jailed": c.jailed.iter().filter_map(|(n, j)| Some(json!({
                 "id": id(n)?, "name": n, "left": secs(j.until),
             }))).collect::<Vec<_>>(),
@@ -229,6 +239,7 @@ pub(super) fn chances(w: &Land, i: usize, temper: &Temper) -> Vec<Chance> {
             why,
         });
     };
+    province::chances(w, i, temper, &mut add);
     let others: Vec<usize> = (0..w.people.len())
         .filter(|&j| j != i && w.schemer(j))
         .collect();
@@ -406,6 +417,10 @@ pub(super) fn act(w: &mut Land, i: usize, j: usize, act: &str) -> bool {
         return false;
     }
     let (t, a, b) = (w.tick, w.people[i].name.clone(), w.people[j].name.clone());
+    if province::is_province(act) {
+        province::act(w, i, j, act);
+        return true;
+    }
     match act {
         "candidatar" => {
             let c = &mut w.plots.civic;
@@ -655,6 +670,7 @@ pub(super) fn upkeep(w: &mut Land) {
     if !t.is_multiple_of(10) {
         return;
     }
+    province::upkeep(w);
     let alive: BTreeSet<String> = (0..w.people.len())
         .filter(|&i| w.schemer(i))
         .map(|i| w.people[i].name.clone())
@@ -888,5 +904,6 @@ mod tests {
             elected |= !w.plots.civic.mayor.is_empty();
         }
         assert!(elected);
+        assert!(!w.plots.civic.provinces.is_empty(), "ninguém fundou província");
     }
 }
