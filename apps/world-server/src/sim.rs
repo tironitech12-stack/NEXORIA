@@ -647,8 +647,10 @@ impl Land {
     pub fn folk(&self) -> Vec<serde_json::Value> {
         self.people
             .iter()
-            .map(|a| {
+            .enumerate()
+            .map(|(i, a)| {
                 serde_json::json!({
+                    "social": self.gesture(i).map(|(kind, with)| serde_json::json!({"kind": kind, "with": with})),
                     "name": a.name,
                     "pos": a.pos,
                     "cell": atlas::pos_name(a.pos),

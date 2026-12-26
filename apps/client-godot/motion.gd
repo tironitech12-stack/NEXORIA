@@ -70,6 +70,13 @@ class Body:
 	var water:=false
 	# animais
 	var species:=0
+	var social:=""            # o que o corpo mostra: fight, hug, hands, angry, afraid, gossip, secret
+	var shown:=""             # o gesto que ainda está sumindo
+	var mate:=-1
+	var feel:=0.0             # 0..1: o gesto entra e sai aos poucos
+	var pull:=Vector2.ZERO    # aproximação do outro, com massa e mola
+	var pull_v:=Vector2.ZERO
+	var hit:=0.0              # fase do soco
 	var air:=-1.0             # 0..1 durante o salto; negativo no chão
 	var hop:=0.0
 	var hop_time:=0.3
@@ -168,6 +175,12 @@ func sync(c):
 			b.kind=kind
 		if not same:b.tool=FX.tool_of(act,tile if act=="Coletando" else -1) if kind==HIT else ""
 		b.shift=-23.0 if act=="Extraindo minério" or (act=="Coletando" and tile in [3,4,17]) else 0.0
+		var social=folk[i].get("social") if i<folk.size() else null
+		if social is Dictionary:
+			b.social=str(social.get("kind",""))
+			b.mate=int(social.get("with")) if social.get("with")!=null else -1
+			b.still=false
+		else:b.social=""
 		b.partner=-1
 		if kind==TALK:
 			b.partner=names.get(act.trim_prefix("Conversando com "),-1)
@@ -425,9 +438,10 @@ func human(b:Body,i:int,h:float,toward:float):
 			b.squash_v-=1.5
 			b.hair_v-=2.4
 		b.beat=u
+	gesture(b,i,h,settled)
 	arms(b,i,h)
 	# Quem trabalha ou conversa segue ativo; os demais descansam quando a pose termina.
-	b.still=b.kind in [REST,SLEEP] and b.work==0 and b.sit==0 and b.talk==0 and b.rest==(1.0 if laid else 0.0) and quiet(b)
+	b.still=b.kind in [REST,SLEEP] and b.work==0 and b.sit==0 and b.talk==0 and b.feel==0 and b.pull==Vector2.ZERO and b.rest==(1.0 if laid else 0.0) and quiet(b)
 
 # Para onde cada mão vai; a mola dá o peso: atrasa, passa um pouco do ponto e assenta.
 func arms(b:Body,i:int,h:float):
@@ -456,12 +470,126 @@ func arms(b:Body,i:int,h:float):
 				if k==0:to=Vector2(3.5,1)
 			else:to=Vector2(s*3.6,2.4)
 			w=28.0
+		var mine:=b.feel>0.05 and b.work<=0.12 and b.kind!=CARRY and b.rest<=0.3
+		if mine:
+			to=to.lerp(pose(b,i,k,to),b.feel)
+			w=30.0 if b.shown=="fight" else 20.0
+			z=0.6
 		if b.rest>0.3:to=Arms.HANG[k]
 		elif b.work>0.12 and b.kind!=OTHER:
 			to=Arms.HANG[k].lerp(b.want[k],b.work) if b.want[k]!=Vector2.ZERO else to
 			w=34.0
 			z=0.8
 		Arms.drive(b.hands,b.hand_v,k,to,0.0 if calm else w,z,h)
+
+# Quanto de espaço cada gesto deixa entre os dois, em pixels.
+const GAPS={"fight":16.0,"hug":9.0,"hands":14.0,"angry":19.0,"afraid":34.0,"gossip":13.0,"secret":12.0}
+
+func companion(b:Body)->Body:
+	if b.mate<0 or b.mate>=people.size():return null
+	var other:=people[b.mate]
+	if not other.ready or other.pos.distance_squared_to(b.pos)>CELL*CELL*9:return null
+	return other
+
+# O corpo inteiro reage: aproxima ou recua do outro, inclina, treme, avança no soco e sofre o impacto.
+func gesture(b:Body,i:int,h:float,settled:bool):
+	if b.social!="" and b.social!=b.shown and b.feel<0.05:b.shown=b.social
+	var on:=b.social!="" and b.social==b.shown and b.rest<=0 and b.water==false
+	b.feel=move_toward(b.feel,1.0 if on else 0.0,h/0.25)
+	var other:=companion(b)
+	var dir:=b.side
+	var to:=Vector2.ZERO
+	if other!=null and b.feel>0:
+		var gap:=other.pos-b.pos
+		dir=signf(gap.x) if absf(gap.x)>1 else (1.0 if i<b.mate else -1.0)
+		if settled:b.side=dir
+		var together:=other.mate==i or b.shown=="afraid"
+		if together:
+			var spot:Vector2=(b.pos+other.pos)*0.5-Vector2(dir*GAPS.get(b.shown,16.0)*0.5,0)
+			to=(spot-b.pos).limit_length(14)*b.feel
+	var alive:=0.0 if calm else 1.0
+	var lean:=0.0
+	match b.shown:
+		"fight":
+			var before:=b.hit
+			b.hit=fposmod(clock*1.3+(0.5 if i>b.mate else 0.0),1.0)
+			var punch:=sin(clampf((b.hit-0.35)/0.3,0,1)*PI)
+			to.x+=dir*punch*4*b.feel*alive
+			lean=dir*(0.06+0.2*punch)
+			if before<0.5 and b.hit>=0.5 and other!=null and other.mate==i and b.feel>0.9:
+				other.lean_v+=dir*3.2*alive
+				other.squash_v-=1.6*alive
+				other.hair_v+=dir*3*alive
+				if not b.water:footfall(b,int(clock)&1,STEP)
+		"hug":lean=dir*0.13
+		"gossip":lean=dir*0.15
+		"secret":lean=dir*0.2
+		"angry":
+			lean=dir*0.1
+			if fposmod(clock+i*0.37,0.7)<h:
+				b.squash_v-=1.3*alive
+		"afraid":
+			lean=-dir*0.16
+			to.x+=sin(clock*41+i)*0.7*alive*b.feel
+	if calm:
+		b.pull=to
+		b.pull_v=Vector2.ZERO
+		return
+	b.lean_v+=lean*b.feel*260*h
+	b.pull_v+=((to-b.pull)*140-b.pull_v*19)*h
+	b.pull+=b.pull_v*h
+	if to==Vector2.ZERO and b.pull.length_squared()<0.02 and b.pull_v.length_squared()<0.05:
+		b.pull=Vector2.ZERO
+		b.pull_v=Vector2.ZERO
+
+# Onde cada mão quer estar em cada gesto (+x é a frente do corpo).
+func pose(b:Body,i:int,k:int,rest:Vector2)->Vector2:
+	var alive:=0.0 if calm else 1.0
+	var talking:=(int(clock/2.6)&1)==(0 if i<b.mate else 1)
+	match b.shown:
+		"fight":
+			if k==1:return Vector2(4,-3)   # guarda
+			if b.hit<0.35:return Vector2(-3,-2)
+			return Vector2(8,-3) if b.hit<0.62 else Vector2(2,-1)
+		"hug":return Vector2(6,0.5) if k==0 else Vector2(7,-1.5)
+		"hands":
+			var other:=companion(b)
+			if other==null:return rest
+			# A mão do lado do outro vai até o meio do caminho; a outra balança solta.
+			var toward:=signf(other.pos.x-b.pos.x)*(1.0 if b.face>=0 else -1.0)
+			if (k==0)!=(toward>=0):return rest
+			return Vector2(toward*4.2,3.4+sin(clock*3)*0.3*alive)
+		"angry":
+			if k==0 and fposmod(clock+i,2.4)<0.9:return Vector2(3,-4+sin(clock*22)*1.3*alive)
+			return Vector2(2.0 if k==0 else -2.0,3.6)
+		"afraid":return Vector2(3.0,-4.0+sin(clock*31+k)*0.5*alive) if k==0 else Vector2(5.5,-2.5)
+		"gossip":
+			if talking:return Vector2(2.2,-4.6) if k==0 else rest
+			return Vector2(1.5,-3.5) if k==0 and fposmod(clock,2.6)>1.8 else rest
+		"secret":
+			if k==0 and (talking or fposmod(clock+i,3.0)<0.8):return Vector2(0.8,-4.4)
+			return Vector2(-1,3) if k==1 else rest
+	return rest
+
+# Balãozinho em pixels acima da cabeça.
+const ICONS={
+	"hug":["01010","11111","11111","01110","00100"],"hands":["01010","11111","11111","01110","00100"],
+	"fight":["10001","01010","00000","01010","10001"],"angry":["01010","11011","00000","11011","01010"],
+	"afraid":["00100","00100","01110","11111","01110"],"gossip":["00000","00000","10101","00000","00000"],
+	"secret":["01110","01010","11111","11011","11111"]}
+const TINTS={"hug":Color("e8557a"),"hands":Color("e8557a"),"fight":Color("e2532f"),"angry":Color("d83b2b"),"afraid":Color("4f9fe0"),"gossip":Color("6b5a86"),"secret":Color("b58a1e")}
+
+func bubble(b:Body):
+	if b.feel<0.6 or not ICONS.has(b.shown):return
+	var at:=snap(b.pos+b.pull)+Vector2(0,-37+(0.0 if calm else sin(clock*3)*0.8))
+	pen.draw_set_transform_matrix(view*Transform2D(0,at))
+	pen.draw_rect(Rect2(-5,-5,11,11),Color("2a1b24"))
+	pen.draw_rect(Rect2(-4,-4,9,9),Color("fff6e4"))
+	pen.draw_rect(Rect2(-1,6,3,2),Color("fff6e4"))
+	var rows=ICONS[b.shown]
+	for y in 5:
+		for x in 5:
+			if rows[y][x]=="1":pen.draw_rect(Rect2(-2+x,-2+y,1,1),TINTS[b.shown])
 
 # Quanto a pessoa está com a palavra neste instante.
 func speech(b:Body)->float:
@@ -604,6 +732,7 @@ func person(c,i:int):
 	if not b.on:return
 	var t0=Time.get_ticks_usec()
 	draw_person(c,b,i)
+	if zoom>=0.7:bubble(b)
 	pen.draw_set_transform_matrix(view)
 	cost_draw+=(Time.get_ticks_usec()-t0)/1000.0
 
@@ -623,7 +752,7 @@ func draw_person(c,b:Body,i:int):
 	var row:Array=last.people[i]
 	if not b.fixed or not is_same(b.worn,row):dress(c,b,row)
 	var rig:Rig.Person=b.skin
-	var base:=snap(b.pos)
+	var base:=snap(b.pos+b.pull)
 	if zoom<0.7 and b.rest<=0 and b.kind!=CARRY and not b.water:
 		# Mapa afastado: poucos pixels por pessoa, uma chamada.
 		var flip:=20.0 if b.face>=0 else -20.0
