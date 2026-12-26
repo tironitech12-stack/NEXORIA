@@ -270,7 +270,7 @@ func window(c) -> PackedByteArray:
 		var x := x0
 		while x < x0 + VIEW:
 			var stop := mini(x0 + VIEW, (floori(x / 64.0) + 1) * 64)
-			if x < -128 or x > 191:
+			if x < -256 or x > 319:
 				out.append_array(gap.slice(0, stop - x))
 			else:
 				var i: int = game.tile_id(x, y)
@@ -595,7 +595,7 @@ func link_ambient():
 func tick(dt: float):
 	if not linked:
 		link_ambient()
-	if game.screen != "world" or game.data.is_empty() or game.data.get("tiles", []).size() != 204800:
+	if game.screen != "world" or game.data.is_empty() or game.data.get("tiles", []).size() != 368640:
 		return
 	var started := Time.get_ticks_usec()
 	clock += dt

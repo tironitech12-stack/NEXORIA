@@ -15,7 +15,7 @@ func _process(_dt):
 			sent=true
 		if socket.get_available_packet_count()>0:
 			var state=JSON.parse_string(socket.get_packet().get_string_from_utf8())
-			if state is Dictionary and state.get("v")==1 and state.get("tiles",[]).size()==204800 and state.error=="":
+			if state is Dictionary and state.get("v")==1 and state.get("tiles",[]).size()==368640 and state.error=="":
 				print("Conexão validada na porta 17342")
 				socket.close()
 				quit(0)

@@ -5,7 +5,7 @@ extends RefCounted
 const Bits = preload("res://ambient_bits.gd")
 const Grass = preload("res://ambient_grass.gd")
 const Art = preload("res://ambient_art.gd")
-const TILES := 204800
+const TILES := 368640
 const SIDE := 16
 const CELL := 24.0
 const SPAN := SIDE * CELL
@@ -120,7 +120,7 @@ static func blue(c: Color) -> bool:
 # ---------------------------------------------------------------- leitura do mapa
 
 func tile(col: int, row: int) -> int:
-	if col < -128 or col > 191 or row < 0 or row > 639:
+	if col < -256 or col > 319 or row < 0 or row > 639:
 		return -1
 	return int(game.data.tiles[game.tile_id(col, row)])
 
@@ -137,9 +137,17 @@ func watery(p: Vector2) -> bool:
 func sandy(p: Vector2) -> bool:
 	var row := floori(p.y / CELL)
 	var k := tile(floori(p.x / CELL), row)
+	if floori(p.x / CELL) >= preload("res://extremes.gd").SAND_START and k in [0, 2, 3, 5]:
+		return true
 	return k in [25, 37, 58] or row > 565 and k == 31
 
 func ground_color(p: Vector2) -> Color:
+	# Neve e areia: nada de capim nem poça verde nos extremos.
+	var cover: float = preload("res://extremes.gd").amount(floori(p.x / CELL), floori(p.y / CELL))
+	if cover > 0.35:
+		return Color("e9f1f8") if p.x < 0 else Color("e3bf7a")
+	if preload("res://extremes.gd").far(floori(p.x / CELL)):
+		return Color("3f7f48")
 	if vale == null:
 		return Color("3f7f48")
 	var col := floori(p.x / CELL)
@@ -163,7 +171,7 @@ func survey(z: Zone, budget: int) -> bool:
 		g.starts.append(g.base.size())
 		var col := at.x * SIDE + cell % SIDE
 		var row := at.y * SIDE + cell / SIDE
-		if col < -128 or col > 191 or row < 0 or row > 639:
+		if col < -256 or col > 319 or row < 0 or row > 639:
 			continue
 		var i: int = game.tile_id(col, row)
 		var k := int(tiles[i])

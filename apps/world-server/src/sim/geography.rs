@@ -54,11 +54,66 @@ pub(super) const ORES: [&str; 50] = [
     "Nascente mineral",
 ];
 
+/// Os extremos: neve a oeste e deserto a leste, cada um com uma serra na entrada.
+pub(super) fn frontiers(w: &mut Land) {
+    let mut seed = w.seed ^ 0xF20A;
+    for (strip, snow) in [(5, true), (6, false), (7, true), (8, false)] {
+        for p in strip * STRIP..(strip + 1) * STRIP {
+            let (x, y) = ((p % 64) as f64, (p % STRIP / 64) as f64);
+            // Quantas colunas faz desde o fim do vale antigo.
+            let (col, _) = xy(p);
+            let depth = if snow { 127usize.saturating_sub(col) } else { col.saturating_sub(448) } as f64;
+            // A serra serpenteia e se abre em passagens a cada noventa linhas.
+            let crest = 40. + 9. * (y / 37.).sin() + 4. * (y / 11.).cos();
+            let pass = (y + if snow { 0. } else { 45. }) % 90. < 12.;
+            let range = !pass && (depth - crest).abs() < 6. + 3. * (y / 17.).sin();
+            let shore = 574. + 7. * (x / 8.).sin() + 2. * (x / 3.).cos() - y;
+            let hills = (x / 11. + (y / 17.).cos()).sin() + (y / 13.).cos();
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let r = seed >> 22; // 0..1024
+            // Lago gelado ou oásis a cada oitenta linhas.
+            let pool = (x - 30. - 12. * (y / 80.).floor().sin()).hypot((y % 80. - 40.) * 1.4);
+            w.tiles.push(if shore < 0. {
+                23
+            } else if shore < 4. {
+                25
+            } else if pool < 6. {
+                1
+            } else if range || !pass && hills > 1.55 && depth > 16. {
+                24
+            } else if snow {
+                match r {
+                    0..=89 => 3,
+                    90..=109 => 4,
+                    110..=129 => 5,
+                    130..=137 => 2,
+                    _ => 0,
+                }
+            } else if pool < 10. {
+                match r {
+                    0..=299 => 3,
+                    300..=429 => 5,
+                    430..=479 => 2,
+                    _ => 0,
+                }
+            } else {
+                match r {
+                    0..=17 => 2,
+                    18..=39 => 4,
+                    40..=59 => 5,
+                    60..=65 => 3,
+                    _ => 0,
+                }
+            });
+        }
+    }
+}
+
 pub(super) fn widen(w: &mut Land) {
     let mut seed = w.seed ^ 0x59AF;
-    for p in STRIP..AREA {
+    for p in STRIP..crate::sim::OLD_AREA {
         let (x, y) = xy(p);
-        let u = x as f64 - 128.;
+        let u = x as f64 - 256.;
         let v = y as f64;
         let inland = (-u).max(u - 63.);
         let shore = 574.
@@ -578,4 +633,42 @@ fn lateral_restore_and_crossings() {
     let tiles = w.tiles.clone();
     w.restore();
     assert_eq!(tiles, w.tiles);
+}
+
+#[cfg(test)]
+#[test]
+fn old_saves_gain_snow_and_desert() {
+    let mut w = Land::new(518, false);
+    let old = 5 * STRIP;
+    w.tiles.truncate(old);
+    w.animals[1] = old;
+    let kept = w.tiles.clone();
+    w.restore();
+    assert_eq!(&w.tiles[..STRIP], &kept[..STRIP]);
+    assert_eq!(w.tiles.len(), AREA);
+    assert_eq!(w.animals[1], AREA);
+    assert_eq!(xy(7 * STRIP).0, 0);
+    assert_eq!(xy(8 * STRIP).0, 512);
+    assert!(adjacent(7 * STRIP + 63).any(|q| xy(q).0 == 64));
+    // A serra tem passagens: de cada margem do rio se chega à ponta daquele lado.
+    let mut seen = vec![false; AREA];
+    let mut queue = vec![index(288, 300), index(352, 300)];
+    let (mut west, mut east) = (false, false);
+    while let Some(p) = queue.pop() {
+        if std::mem::replace(&mut seen[p], true) {
+            continue;
+        }
+        west |= xy(p).0 == 2;
+        east |= xy(p).0 == 573;
+        queue.extend(adjacent(p).filter(|&q| !seen[q] && !matches!(w.tiles[q], 1 | 23 | 24)));
+    }
+    assert!(west && east, "extremo sem caminho");
+    assert_eq!(atlas::parse_cell(&atlas::pos_name(6 * STRIP + 77)), Some(atlas::cell_id(6 * STRIP + 77)));
+    for _ in 0..2000 {
+        w.step();
+    }
+    for (i, &p) in w.animals.iter().enumerate().skip(25) {
+        assert!(p == AREA || Some(p / STRIP) == super::cave::home_strip(i), "bicho {i} fora do bioma");
+    }
+    assert!(w.animals[25..].iter().any(|&p| p < AREA));
 }

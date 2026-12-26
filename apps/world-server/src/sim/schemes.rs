@@ -413,6 +413,7 @@ impl Land {
         }).collect();
         let gangs: Vec<_> = self.plots.gangs.iter().map(|(name, g)| json!({
             "name": name, "boss": g.boss, "members": g.members, "grip": g.grip,
+            "spots": province::spots(self, g.members.iter().chain([&g.boss])),
             "vault": (g.members.iter().any(|m| m == mine) || g.boss == mine).then_some(g.vault),
             "stash": (g.members.iter().any(|m| m == mine) || g.boss == mine).then_some(&g.stash),
         })).collect();

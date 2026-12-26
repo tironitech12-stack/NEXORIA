@@ -224,7 +224,7 @@ func threat(p: Vector2) -> Array:
 func tile(p: Vector2) -> int:
 	var col := floori(p.x / 24)
 	var row := floori(p.y / 24)
-	if col < -128 or col > 191 or row < 0 or row > 639:
+	if col < -256 or col > 319 or row < 0 or row > 639:
 		return -1
 	return int(game.data.tiles[game.tile_id(col, row)])
 

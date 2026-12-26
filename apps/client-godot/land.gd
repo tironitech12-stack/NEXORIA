@@ -26,7 +26,7 @@ class River extends Node2D:
 	var land
 	func _draw():
 		draw_texture(land.game.art.vale, Vector2.ZERO)
-		if land.game.data.get("tiles", []).size() != 204800:
+		if land.game.data.get("tiles", []).size() != 368640:
 			return
 		var lines := PackedVector2Array()
 		var t: float = land.game.elapsed
@@ -136,8 +136,8 @@ func drop(c: Chunk):
 	c.queue_free()
 
 func span(area: Rect2) -> Rect2i:
-	var a := Vector2i((area.position / (24.0 * SIZE)).floor()).clamp(Vector2i(-128 / SIZE, 0), Vector2i(192 / SIZE, 640 / SIZE))
-	var b := Vector2i((area.end / (24.0 * SIZE)).ceil()).clamp(Vector2i(-128 / SIZE, 0), Vector2i(192 / SIZE, 640 / SIZE))
+	var a := Vector2i((area.position / (24.0 * SIZE)).floor()).clamp(Vector2i(-320 / SIZE, 0), Vector2i(320 / SIZE, 640 / SIZE))
+	var b := Vector2i((area.end / (24.0 * SIZE)).ceil()).clamp(Vector2i(-320 / SIZE, 0), Vector2i(320 / SIZE, 640 / SIZE))
 	return Rect2i(a, b - a)
 
 func sync(offset: Vector2, z: float, near: Rect2):
@@ -189,7 +189,7 @@ func paint(c: Chunk):
 	for row in SIZE:
 		c.objects.append([])
 	var tiles: Array = game.data.get("tiles", [])
-	if tiles.size() != 204800:
+	if tiles.size() != 368640:
 		c.dirty = true
 		return
 	var col0 := c.at.x * SIZE
@@ -204,18 +204,37 @@ func paint(c: Chunk):
 			cells.append([i, k, p, row, col])
 			# Os primeiros 4096 blocos já estão na pintura do vale.
 			# Um recurso que nasce nele fica sobre a própria pintura: copiar grama de outro canto deixava um quadrado escuro.
-			if i >= 4096:
+			if i >= 4096 and not game.Extremes.far(col):
 				if not (k in [1, 23, 25, 37, 58] or row > 565 and k == 31):
 					c.draw_texture_rect_region(game.art.vale, Rect2(p - Vector2(12, 12), Vector2(24, 24)), Rect2(posmod(col, 20) * 24, (row % 64) * 24, 24, 24))
-	game.biomes.tint(c) # BIOMA
+	# Os pedaços dos extremos têm chão próprio (os limites caem em bordas de pedaço).
+	var far: bool = game.Extremes.far(col0)
+	if not far:
+		game.biomes.tint(c) # BIOMA
 	for cell in cells:
 		var i: int = cell[0]
 		var k: int = cell[1]
-		if i >= 4096 or k >= 30:
+		if far:
+			game.Extremes.ground(c, i, k, cell[2], cell[4], cell[3])
+			if k >= 30:
+				ground(c, i, k, cell[2], cell[3], cell[4], tiles)
+		elif i >= 4096 or k >= 30:
 			ground(c, i, k, cell[2], cell[3], cell[4], tiles)
+	if far:
+		for cell in cells:
+			if cell[1] == 24:
+				game.Extremes.peak(c, cell[0], cell[2], cell[4], cell[3])
 	for cell in cells:
-		place(c, cell[0], cell[1], cell[2], cell[3], tiles)
-	game.biomes.painted(c) # BIOMA
+		if far and cell[1] in [0, 2, 3, 4, 5]:
+			wild(c, cell, tiles)
+		else:
+			place(c, cell[0], cell[1], cell[2], cell[3], tiles)
+	if not far:
+		game.biomes.painted(c) # BIOMA
+		if col0 < -100 or col0 + SIZE > 164:
+			for cell in cells:
+				if not cell[1] in [1, 22, 23]:
+					game.Extremes.creep(c, cell[2], cell[4], cell[3])
 	cost = lerpf(cost, clampf((Time.get_ticks_usec() - started) / 1000.0, .2, 20.0), .2)
 
 func ground(c: Chunk, i: int, k: int, p: Vector2, row: int, col: int, tiles: Array):
@@ -227,7 +246,7 @@ func ground(c: Chunk, i: int, k: int, p: Vector2, row: int, col: int, tiles: Arr
 		for edge in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 			var x := col + int(edge.x)
 			var y := row + int(edge.y)
-			if x < -128 or x > 191 or y < 0 or y > 639:
+			if x < -256 or x > 319 or y < 0 or y > 639:
 				continue
 			if int(tiles[game.tile_id(x, y)]) in [1, 22, 23]:
 				continue
@@ -291,6 +310,20 @@ func place(c: Chunk, i: int, k: int, p: Vector2, row: int, tiles: Array):
 		n = game.building_art(k)
 		s = game.building_scale(k)
 	add(c, row, n, p, s, i)
+
+func wild(c: Chunk, cell: Array, tiles: Array):
+	var i: int = cell[0]
+	var row: int = cell[3]
+	var col: int = cell[4]
+	var oasis := false
+	if cell[1] == 3 and col >= game.Extremes.SAND_START:
+		for d in [Vector2i(-4, 0), Vector2i(4, 0), Vector2i(0, -3), Vector2i(0, 3), Vector2i(-2, -2), Vector2i(2, 2)]:
+			var x: int = clampi(col + d.x, -256, 319)
+			var y: int = clampi(row + d.y, 0, 639)
+			oasis = oasis or int(tiles[game.tile_id(x, y)]) == 1
+	var n: String = game.Extremes.scenery(i, cell[1], col, row, oasis)
+	if n != "":
+		add(c, row, n, cell[2] + Vector2(0, 6), 2.6 if n == "iglu" else 1.5, i)
 
 func add(c: Chunk, row: int, n: String, p: Vector2, s: float, i: int):
 	var tex: Texture2D = game.art[n]

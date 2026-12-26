@@ -185,7 +185,7 @@ func sharpen(value):
 	if linked:view.size_changed.connect(layout)
 
 func adjust_zoom(factor):
-	game.zoom=clampf(game.zoom*factor,.39,5*Touch.closer(self))
+	game.zoom_by(factor,5*Touch.closer(self))
 
 func layout(animate=false):
 	# O viewport é esticado: escala o HUD para que 1 px do layout nunca seja menor que

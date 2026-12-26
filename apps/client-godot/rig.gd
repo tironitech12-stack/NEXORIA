@@ -242,6 +242,12 @@ const BEASTS=[
 		"legs":[[12,2,20],[18,2,20],[26,2,20],[32,2,18]],
 		"tail":Rect2(4,7,4,6),"tail_at":Vector2(8,11),"head":Rect2(26,6,14,13),"head_at":Vector2(28,13),
 		"body":[Rect2(7,6,19,17),Rect2(25,18,7,4)]},
+	# Bichos dos extremos (arte em extremes.gd): corpo inteiro, sem recortes.
+	{"art":"camelo","scale":1.9,"width":38.0,"whole":true,"graze":0.0,"reach":0.0,"legs":[]},
+	{"art":"escorpiao","scale":1.2,"width":15.0,"whole":true,"graze":0.0,"reach":0.0,"legs":[]},
+	{"art":"urso","scale":2.1,"width":38.0,"whole":true,"graze":0.0,"reach":0.0,"legs":[]},
+	{"art":"pinguim","scale":1.6,"width":13.0,"whole":true,"graze":0.0,"reach":0.0,"legs":[]},
+	{"art":"yeti","scale":2.3,"width":40.0,"whole":true,"graze":0.0,"reach":0.0,"legs":[]},
 ]
 
 static func beast(species:int):

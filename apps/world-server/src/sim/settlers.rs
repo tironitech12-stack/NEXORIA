@@ -52,7 +52,7 @@ impl Land {
             })
             .collect();
         for (k, duo) in NAMES.chunks(2).enumerate() {
-            let center = index(32 + k % 5 * 64, 64 + k / 5 * 128);
+            let center = index(160 + k % 5 * 64, 64 + k / 5 * 128);
             let valid = |p: usize| self.tiles[p] == 0 && self.people.iter().all(|a| a.pos != p);
             let pair = |p| adjacent(p).find(|&q| valid(q)).map(|q| (p, q));
             let (p, q) = sites

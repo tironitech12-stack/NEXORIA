@@ -64,7 +64,8 @@ var positions := {}
 var seen_tiles := []
 var seen_animals := []
 var bursts := []
-const SPECIES=["animal1","animal0","animal2","animal3","animal4","animal5"]
+const SPECIES=["animal1","animal0","animal2","animal3","animal4","animal5","camelo","escorpiao","urso","pinguim","yeti"]
+const Extremes=preload("res://extremes.gd")
 const TREES=["tree0","tree1","tree2","tree3","tree4","tree5"]
 var cam := Vector2(660,780)
 var zoom := 2.35
@@ -208,6 +209,7 @@ var land = Land.new()
 var biomes = preload("res://biomes.gd").new() # BIOMA
 var ambient = preload("res://ambient.gd").new() # AMBIENTE
 var plots = preload("res://plots.gd").new() # TRAMAS
+var territory = preload("res://territory.gd").new() # mapa total
 var last_patch = null # AMBIENTE: remendo do servidor que gerou o estado atual
 
 func _ready():
@@ -224,6 +226,7 @@ func _ready():
 		texture.region=Rect2(index%16*32,index/16*32,side,side)
 		art["work_"+preload("res://works.gd").NAMES[index].to_lower()]=texture
 	biomes.load_art(art) # BIOMA
+	Extremes.load_art(art)
 	Homes.load_art(art)
 	Land.pack(art)
 	land.setup(self)
@@ -252,6 +255,11 @@ func _ready():
 	if touch!=null:touch.dress_menu()
 	ambient.setup(self) # AMBIENTE
 	plots.setup(self) # TRAMAS
+	territory.setup(self)
+	var top_layer=CanvasLayer.new() # acima da interface, que é refeita a cada tela
+	top_layer.layer=20
+	add_child(top_layer)
+	top_layer.add_child(territory)
 	build()
 	connect_local()
 
@@ -372,12 +380,12 @@ func capture():
 	get_tree().quit(err)
 
 func watch_world(packet):
-	if packet.get("tiles",[]).size()!=204800:return
-	if seen_tiles.size()==204800 and not is_same(seen_tiles,packet.tiles):
+	if packet.get("tiles",[]).size()!=368640:return
+	if seen_tiles.size()==368640 and not is_same(seen_tiles,packet.tiles):
 		var extent=get_viewport_rect().size/(2*zoom)+Vector2(96,96)
-		var left=clampi(floori((cam.x-extent.x)/24),-128,191)
+		var left=clampi(floori((cam.x-extent.x)/24),-256,319)
 		var top=clampi(floori((cam.y-extent.y)/24),0,639)
-		var cols=clampi(ceili((cam.x+extent.x)/24),left,192)-left
+		var cols=clampi(ceili((cam.x+extent.x)/24),left,320)-left
 		var rows=clampi(ceili((cam.y+extent.y)/24),top,640)-top
 		for slot in range(cols*rows):
 			var i=tile_id(left+slot%cols,top+slot/cols)
@@ -391,18 +399,19 @@ func watch_world(packet):
 				bursts.append({"kind":"house","pos":point(i),"t":elapsed})
 	if seen_animals.size()==packet.get("animals",[]).size():
 		for i in packet.animals.size():
-			if int(seen_animals[i])<204800 and int(packet.animals[i])==204800:
+			if int(seen_animals[i])<368640 and int(packet.animals[i])==368640:
 				bursts.append({"kind":"hunt","pos":point(seen_animals[i]),"t":elapsed,"art":animal_name(i,packet)})
 	seen_tiles=packet.tiles
 	seen_animals=packet.get("animals",[]).duplicate()
 	bursts=bursts.filter(func(b):return elapsed-b.t<1.4)
 
 func tree_name(i,tiles=null):
+	if Extremes.far(tile_x(i)):return "pinho_neve" if tile_x(i)<0 else "cacto"
 	var map=tiles if tiles!=null else data.tiles
 	var x=tile_x(i)
 	var y=int(i)%STRIP_SIZE/64
 	for d in [Vector2i.UP,Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT]:
-		if x+d.x>=-128 and x+d.x<=191 and y+d.y>=0 and y+d.y<640 and int(map[tile_id(x+d.x,y+d.y)])==1:
+		if x+d.x>=-256 and x+d.x<=319 and y+d.y>=0 and y+d.y<640 and int(map[tile_id(x+d.x,y+d.y)])==1:
 			return "tree4"
 	return biomes.tree(i,x,y) # BIOMA: espécie pelo lugar
 
@@ -419,12 +428,15 @@ func animal_name(i,packet=null):
 	return SPECIES[clampi(kind,0,SPECIES.size()-1)]
 
 const STRIP_SIZE = 64*640
+# Faixas do mapa na ordem em que nasceram: 5 e 7 são neve (oeste), 6 e 8 deserto (leste).
+const COLUMN=[4,5,6,2,3,1,7,0,8]
+const AT_COLUMN=[7,5,3,4,0,1,2,6,8]
 
 func tile_x(i):
-	return ((int(i)/STRIP_SIZE+2)%5-2)*64+int(i)%64
+	return (COLUMN[int(i)/STRIP_SIZE]-4)*64+int(i)%64
 
 func tile_id(x,y):
-	return ((int(x)+128)/64+3)%5*STRIP_SIZE+int(y)*64+posmod(int(x),64)
+	return AT_COLUMN[(int(x)+256)/64]*STRIP_SIZE+int(y)*64+posmod(int(x),64)
 
 func point(i):
 	return Vector2(tile_x(i)*24+12,int(i)%STRIP_SIZE/64*24+12)
@@ -447,7 +459,7 @@ func _draw():
 	draw_offset=offset
 	draw_zoom=z
 	draw_set_transform(offset,0,Vector2(z,z))
-	if data.is_empty() or data.get("tiles",[]).size()!=204800:
+	if data.is_empty() or data.get("tiles",[]).size()!=368640:
 		land.clear()
 		land.sync(offset,z,Rect2())
 		return
@@ -467,7 +479,7 @@ func _draw():
 	moves.ground(self,false)
 	var movers=[]
 	for i in data.animals.size():
-		if data.animals[i]==204800:continue
+		if data.animals[i]==368640:continue
 		var p=positions.get(data.people.size()+i,point(data.animals[i]))
 		if not near.has_point(p):continue
 		movers.append([p.y,p,"fauna",1.0,i])
@@ -529,6 +541,7 @@ func _draw():
 	draw_bursts()
 	biomes.draw_high(self) # BIOMA: bichos no ar
 	ambient.draw_over(self) # AMBIENTE
+	Extremes.snowfall(self,Rect2(-offset/z,get_viewport_rect().size/z),elapsed,moves.calm)
 	plots.draw_over(self) # TRAMAS
 	draw_set_transform(Vector2.ZERO)
 	draw_names(offset,z)
@@ -849,7 +862,7 @@ func civilization_text(c):
 	return "\n".join(lines)+"\n\nConhecimento pessoal\n\n"
 
 func cell_name(p):
-	return ["","l","ll","oo","o"][int(p)/40960]+"%s%d"%[char(97+(int(p)%64)/8),int(p)%40960/512+1]
+	return ["","l","ll","oo","o","n","s","nn","ss"][int(p)/40960]+"%s%d"%[char(97+(int(p)%64)/8),int(p)%40960/512+1]
 
 func relations_text(a):
 	var lines=["Busque por nome, ação, ofício ou setor. Selecione para acompanhar. Use Voltar para retornar ao seu personagem.","","Vínculos no vale",""]
@@ -890,7 +903,7 @@ func relations_text(a):
 	return "\n".join(lines)
 
 const MINERALS=["Argila","Areia","Calcário","Carvão","Ferro","Bauxita","Cobre","Sal","Enxofre","Petróleo","Quartzo","Estanho","Zinco","Prata","Ouro","Diamante","Níquel","Magnetita","Malaquita","Calcantita","Scheelita","Galena","Cobalto","Mica","Fosfato","Cinábrio","Grafite","Guano","Conchas","Uva","Colmeia","Seringueira","Algodão","Cânhamo","Bambu","Cedro","Carvalho","Balsa","Trigo","Painço","Cana","Beterraba","Soja","Casulo","Girassol","Gás natural","Manganês","Sal-gema","Feldspato","Nascente mineral"]
-const VEINS=["d97951","efcb89","e2d9ac","30303e","bc6044","e77535","4ac294","fff4ec","ffdf35","191228","edd5ff","88b2bf","829ab2","d2edff","ffbd24","6affff","adc193","293548","26bc79","339dde","ffbc73","81829d","4186b8","ceb6df","e9dfab","db3b2e","3e4253","947354","fff3e3","9745bb","ffb232","eee9cf","fffdef","8abe4d","bccc57","4a8952","719344","c0da79","f4c963","e5a449","a0d255","ce4566","a4c34e","fff8df","ffce32","7bddf4","626078","edb2af","efbeae","78e2da"]
+const VEINS=["d97951","efcb89","e2d9ac","30303e","bc6044","e77535","4ac294","fff4ec","ffdf35","255228","edd5ff","88b2bf","829ab2","d2edff","ffbd24","6affff","adc193","293548","26bc79","339dde","ffbc73","81829d","4186b8","ceb6df","e9dfab","db3b2e","3e4253","947354","fff3e3","9745bb","ffb232","eee9cf","fffdef","8abe4d","bccc57","4a8952","719344","c0da79","f4c963","e5a449","a0d255","ce4566","a4c34e","fff8df","ffce32","7bddf4","626078","edb2af","efbeae","78e2da"]
 
 func draw_deposit(id,p,canvas=null):
 	var to=canvas if canvas!=null else self
@@ -920,13 +933,13 @@ func mineral_label(id,p):
 
 func draw_mineral_name():
 	var at=(world_from_screen(get_local_mouse_position())/24).floor()
-	if at.x< -128 or at.x>191 or at.y<0 or at.y>639:return
+	if at.x< -256 or at.x>319 or at.y<0 or at.y>639:return
 	var i=tile_id(at.x,at.y)
 	var k=int(data.tiles[i])
 	if k>=30 and k<80:mineral_label(k-30,point(i))
 
 func underground(i):
-	if i<0 or i>=204800:return false
+	if i<0 or i>=368640:return false
 	var tile=int(data.tiles[i])
 	return (tile>=14 and tile<=19) or tile>=80
 
@@ -952,7 +965,7 @@ func draw_interior(offset,z):
 			var rect=Rect2(p-Vector2(12,12),Vector2(24,24))
 			if k==14:
 				draw_rect(rect,Color("121a29"))
-				if i+64<204800 and int(data.tiles[i+64]) in [15,16,17,18,19]:
+				if i+64<368640 and int(data.tiles[i+64]) in [15,16,17,18,19]:
 					for j in 4:
 						var foot=p+Vector2(j*6-12,12)
 						var height=12+(seed_id+j*7)%9
@@ -1135,12 +1148,19 @@ func world_buildings():
 	var list=data.get("buildings",[])
 	if data.has("buildings"):return list
 	var out=[]
-	if data.get("tiles",[]).size()!=204800:return out
-	for i in 204800:
+	if data.get("tiles",[]).size()!=368640:return out
+	for i in 368640:
 		var k=int(data.tiles[i])
 		if k==6 or (k>=9 and k<=13) or Homes.has(k):
 			out.append({"pos":i,"kind":k,"builder":"","owner":"","work":""})
 	return out
+
+# Já no máximo afastamento e ainda afastando: abre o mapa total.
+func zoom_by(factor,most=5.0):
+	if factor<1 and zoom<=0.391 and screen=="world":
+		territory.open()
+		return
+	zoom=clampf(zoom*factor,0.39,most)
 
 func world_from_screen(screen):
 	return (screen-draw_offset)/draw_zoom
@@ -1269,7 +1289,7 @@ func close_inspect():
 	if screen=="world":hud.open_panel()
 
 func tile_at(world):
-	var x=clampi(int(floor(world.x/24.0)),-128,191)
+	var x=clampi(int(floor(world.x/24.0)),-256,319)
 	var y=clampi(int(floor(world.y/24.0)),0,639)
 	return tile_id(x,y)
 
@@ -1334,7 +1354,7 @@ func step_dir(dx,dy):
 	if demo or data.get("me")==null or data.me.hp<=0:return
 	if get_viewport().gui_get_focus_owner() is LineEdit:return
 	var pos=int(data.me.pos)
-	var x=clampi(tile_x(pos)+dx,-128,191)
+	var x=clampi(tile_x(pos)+dx,-256,319)
 	var y=clampi(pos%STRIP_SIZE/64+dy,0,639)
 	watched=-1
 	walk_to(tile_id(x,y))
@@ -1412,7 +1432,7 @@ func creation_art(c):
 	return {"tower":"work_outra torre","fence":"work_outra cerca"}.get(c.design.shape,"work_outro")
 
 func draw_works():
-	if data.get("tiles",[]).size()!=204800:return
+	if data.get("tiles",[]).size()!=368640:return
 	var origin=((get_viewport_rect().size/2)-cam*zoom).round()
 	draw_set_transform(origin,0,Vector2(zoom,zoom))
 	var a=worker()
@@ -1506,16 +1526,16 @@ func _unhandled_input(e):
 		if panning:
 			pointer.grab(e)
 			follow=false
-			cam=(cam-e.relative/zoom).clamp(Vector2(-3072,0),Vector2(4608,15360))
+			cam=(cam-e.relative/zoom).clamp(Vector2(-6144,0),Vector2(7680,15360))
 	if e is InputEventScreenDrag:
 		if e.position.distance_to(press_at)>10:panning=true
 		if panning:
 			follow=false
-			cam=(cam-e.relative/zoom).clamp(Vector2(-3072,0),Vector2(4608,15360))
+			cam=(cam-e.relative/zoom).clamp(Vector2(-6144,0),Vector2(7680,15360))
 	if e is InputEventMouseButton and e.pressed and e.button_index in [4,5]:
-		zoom=clampf(zoom*(1.16 if e.button_index==4 else 0.86),0.39,5)
+		zoom_by(1.16 if e.button_index==4 else 0.86)
 	if e is InputEventMagnifyGesture:
-		zoom=clampf(zoom*e.factor,0.39,5)
+		zoom_by(e.factor)
 
 
 

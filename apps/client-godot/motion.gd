@@ -216,7 +216,7 @@ func sync(c):
 	for i in fauna.size():
 		var b:=fauna[i]
 		var cell=int(data.animals[i])
-		if cell>=204800:
+		if cell>=368640:
 			b.ready=false
 			continue
 		b.species=int(kinds[i]) if i<kinds.size() else (0 if i==0 else 1+i%5)
@@ -285,7 +285,7 @@ func step(c,dt:float):
 	var positions:Dictionary=c.positions
 	var rows:Array=c.data.people
 	var ground_tiles:Array=c.data.get("tiles",[])
-	var mapped:=ground_tiles.size()==204800
+	var mapped:=ground_tiles.size()==368640
 	for i in people.size():
 		var b:=people[i]
 		if not b.ready:continue
@@ -340,8 +340,8 @@ func water_side(c,b:Body)->float:
 	var cell=c.tile_at(b.goal)
 	var x=c.tile_x(cell)
 	var y=int(cell)%c.STRIP_SIZE/64
-	if x<191 and int(c.data.tiles[c.tile_id(x+1,y)]) in [1,23]:return 1.0
-	if x>-128 and int(c.data.tiles[c.tile_id(x-1,y)]) in [1,23]:return -1.0
+	if x<319 and int(c.data.tiles[c.tile_id(x+1,y)]) in [1,23]:return 1.0
+	if x>-256 and int(c.data.tiles[c.tile_id(x-1,y)]) in [1,23]:return -1.0
 	return 1.0
 
 func prey_at(c,b:Body)->Vector2:
@@ -1008,6 +1008,15 @@ func draw_beast(c,b:Body,i:int):
 	var tex:Texture2D=c.art[rig.art]
 	var s:=float(rig.scale)
 	var size:=tex.get_size()
+	if rig.has("whole"):
+		# Balança no passo e respira parado; o pinguim gingando.
+		var pace:=0.0 if calm else 1.0
+		var step:=absf(sin(b.phase*PI))*b.go*pace
+		var roll:=sin(b.phase*PI)*(0.16 if b.species==9 else 0.04)*b.go*pace
+		var grow:=1.0+sin((clock+i*2.3)*2.2)*0.02*(1-b.go)*pace
+		pen.draw_set_transform_matrix(view*Transform2D(roll,snap(b.pos)-Vector2(0,step*1.6))*Transform2D(Vector2(s if b.face>=0 else -s,0),Vector2(0,s*grow),Vector2.ZERO))
+		pen.draw_texture(tex,Vector2(-size.x/2,-size.y))
+		return
 	if zoom<0.7:
 		var area:=size*s
 		pen.draw_texture_rect(tex,Rect2(snap(b.pos)-Vector2(area.x/2,area.y+b.height),Vector2(area.x if b.face>=0 else -area.x,area.y)),false)

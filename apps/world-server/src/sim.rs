@@ -5,13 +5,19 @@ mod settlers;
 mod visits;
 // Keep the original strip first so all saved tile and sector IDs remain valid.
 const STRIP: usize = 64 * 640;
-const WIDTH: usize = 320;
+// Nove faixas de 64 colunas. A ordem no vetor é a de quando cada uma nasceu (mundos salvos
+// guardam índices): 5 e 7 são a neve, no extremo oeste, e 6 e 8 o deserto, no leste.
+const WIDTH: usize = 576;
 pub const AREA: usize = WIDTH * 640;
+/// Mundo salvo antes dos extremos; também era o sentinela de "sem lugar".
+const OLD_AREA: usize = STRIP * 5;
+const COLUMN: [usize; 9] = [4, 5, 6, 2, 3, 1, 7, 0, 8];
+const AT_COLUMN: [usize; 9] = [7, 5, 3, 4, 0, 1, 2, 6, 8];
 fn xy(p: usize) -> (usize, usize) {
-    ((p / STRIP + 2) % 5 * 64 + p % 64, p % STRIP / 64)
+    (COLUMN[p / STRIP % 9] * 64 + p % 64, p % STRIP / 64)
 }
 fn index(x: usize, y: usize) -> usize {
-    (x / 64 + 3) % 5 * STRIP + y * 64 + x % 64
+    AT_COLUMN[x / 64 % 9] * STRIP + y * 64 + x % 64
 }
 pub(crate) mod atlas;
 mod catalog;
@@ -301,7 +307,7 @@ impl Land {
                 a.atlas = vec![];
             }
         }
-        while self.animals.len() < 25 {
+        while self.animals.len() < cave::FAUNA {
             let i = self.animals.len();
             self.animals.push(crate::sim::AREA);
             self.animal_kinds.push(cave::species(i, t, self.seed));
@@ -313,7 +319,10 @@ impl Land {
         for (i, p) in self.animals.iter_mut().enumerate() {
             if *p == crate::sim::AREA {
                 if (t + i).is_multiple_of(43) {
-                    let q = (t * 71 + i * 193 + self.seed as usize) % crate::sim::AREA;
+                    let mut q = (t * 71 + i * 193 + self.seed as usize) % crate::sim::AREA;
+                    if let Some(strip) = cave::home_strip(i) {
+                        q = strip * STRIP + q % STRIP;
+                    }
                     if self.tiles[q] == 0 && self.people.iter().all(|a| distance(q, a.pos) > 6) {
                         *p = q;
                         born.push(i);
@@ -324,6 +333,7 @@ impl Land {
             if (t + i).is_multiple_of(4) {
                 let choices: Vec<_> = adjacent(*p)
                     .filter(|q| !cave::blocked(self.tiles[*q]) && !cave::is_cave(self.tiles[*q]))
+                    .filter(|q| cave::home_strip(i).is_none_or(|s| q / STRIP == s))
                     .collect();
                 if !choices.is_empty() {
                     *p = choices[((t * 71 + i * 17) ^ (t / 8)) % choices.len()]

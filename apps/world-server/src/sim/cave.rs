@@ -152,6 +152,14 @@ impl Land {
             }
             geography::widen(self);
         }
+        if self.tiles.len() == crate::sim::OLD_AREA {
+            for p in &mut self.animals {
+                if *p == crate::sim::OLD_AREA {
+                    *p = AREA;
+                }
+            }
+            geography::frontiers(self);
+        }
         if self.tiles.len() != crate::sim::AREA {
             return;
         }
@@ -168,7 +176,7 @@ impl Land {
                 .map(|(i, _)| species(i, self.tick, self.seed))
                 .collect();
         }
-        while self.animals.len() < 25 {
+        while self.animals.len() < FAUNA {
             let i = self.animals.len();
             self.animals.push(crate::sim::AREA);
             self.animal_kinds.push(species(i, self.tick, self.seed));
@@ -211,8 +219,27 @@ impl Land {
     }
 }
 
+// Bichos dos extremos, a partir do índice 25: 6 camelo, 7 escorpião (deserto);
+// 8 urso-polar, 9 pinguim, 10 yeti (neve).
+const FAR: [u8; 14] = [6, 6, 6, 7, 7, 7, 8, 8, 9, 9, 9, 9, 10, 10];
+pub const FAUNA: usize = 25 + FAR.len();
+/// Faixa de onde o bicho não sai.
+pub fn home_strip(i: usize) -> Option<usize> {
+    let kind = *i.checked_sub(25).and_then(|k| FAR.get(k))?;
+    // Metade em cada faixa do seu lado; o yeti só no extremo.
+    Some(match (kind, i % 2) {
+        (10, _) => 7,
+        (8 | 9, 0) => 5,
+        (8 | 9, _) => 7,
+        (_, 0) => 6,
+        _ => 8,
+    })
+}
+
 pub fn species(i: usize, t: usize, seed: u32) -> u8 {
-    if i == 0 {
+    if let Some(&kind) = i.checked_sub(25).and_then(|k| FAR.get(k)) {
+        kind
+    } else if i == 0 {
         0
     } else {
         1 + ((i * 3 + t + seed as usize) % 5) as u8
