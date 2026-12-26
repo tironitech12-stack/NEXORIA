@@ -45,8 +45,8 @@ impl Person {
         if !self.player || self.hp <= 0 {
             return Err("Personagem indisponível.");
         }
-        if project.chars().count() > 36 || (action != "obra" && !project.is_empty()) {
-            return Err("Use um nome de obra com até 36 letras.");
+        if project.chars().count() > 80 || (action != "obra" && !project.is_empty()) {
+            return Err("Use um nome de obra com até 80 letras.");
         }
         match action {
             "Picareta" | "Lança" | "Arco" | "lenha" | "vender" | "preço" | "assoalho" => (),
@@ -54,13 +54,20 @@ impl Person {
                 if !project.trim().is_empty()
                     && !self.propose_creation(project, "Projeto escolhido pelo jogador")
                 {
-                    return Err("Obra repetida, já testada, em andamento ou com a fila cheia.");
+                    return Err("Obra repetida, já testada ou em andamento.");
                 }
-                if !project.trim().is_empty() && self.awaits(project.trim()).is_some() {
+                if !project.trim().is_empty()
+                    && let Some(queued) = self.awaits(project.trim())
+                {
+                    let after = if queued.parts.is_empty() {
+                        "Faço depois da obra atual."
+                    } else {
+                        "O vale vai produzir as peças."
+                    };
                     self.note(
                         t,
                         &format!(
-                            "Projeto {} registrado. O vale vai produzir as peças.",
+                            "Projeto {} registrado. {after}",
                             project.trim()
                         ),
                     );
@@ -286,7 +293,7 @@ mod tests {
         a.bag = [1, 4, 4];
         a.goods.insert("Tábua".into(), 4);
         assert!(a.order("obra", "Fazenda", 1).is_ok());
-        assert!(a.order("obra", "Loja", 1).is_err());
+        assert!(a.order("obra", "Loja", 1).is_ok(), "a segunda obra entra na fila");
         for t in 2..90 {
             a.mind(t, &mut m, &mut [4095]);
         }

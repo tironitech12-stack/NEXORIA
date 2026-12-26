@@ -128,11 +128,31 @@ impl Design {
             .filter(|k| !matter::village_makes(k))
             .cloned()
             .collect();
+        self.improvise();
+    }
+    /// Peça que ninguém sabe fazer não segura a ideia: quem constrói improvisa, pagando
+    /// em metal, pedra e tempo. O que desafia a física continua sem sair.
+    pub(super) fn improvise(&mut self) {
+        let doable: Vec<String> = self
+            .unknown
+            .iter()
+            .filter(|k| !matter::impossible(k))
+            .cloned()
+            .collect();
+        for k in doable {
+            let Some(n) = self.parts.remove(&k) else {
+                continue;
+            };
+            let n = n.min(4);
+            self.metal = (self.metal + n).min(12);
+            self.stone = (u32::from(self.stone) + n).min(12) as u8;
+            self.time = self.time.saturating_add(12 * n as u8);
+        }
     }
 }
 
-/// Projetos e ideias descartadas que uma pessoa guarda ao mesmo tempo.
-const QUEUE: usize = 40;
+/// Ideias já refutadas que uma pessoa lembra. Projetos novos não têm limite.
+const REFUTED: usize = 40;
 
 impl Person {
     pub fn propose_creation(&mut self, name: &str, description: &str) -> bool {
@@ -153,7 +173,7 @@ impl Person {
                 .take(n)
                 .collect::<String>()
         };
-        let name = clean(name, 36);
+        let name = clean(name, 80);
         let key = conversation::fold(&name);
         if !name.chars().any(char::is_alphabetic)
             || self
@@ -163,24 +183,23 @@ impl Person {
                 .any(|c| conversation::fold(&c.design.name) == key)
             || self.refuted(&name)
             || self.awaits(&name).is_some()
+            || self
+                .business
+                .idea
+                .as_ref()
+                .is_some_and(|d| conversation::fold(&d.name) == key)
         {
             return false;
         }
         let work = catalog::infer(&name, description);
-        let mut design = Design::from_work(&name, &clean(description, 140), work);
+        let mut design = Design::from_work(&name, &clean(description, 400), work);
         design.realize(!work.effect.is_empty(), matter::proposed(materials));
         design.since = self.business.waiting.last().map_or(0, |d| d.since + 1);
-        if design.parts.is_empty() {
-            if self.business.idea.is_some() {
-                return false;
-            }
+        if design.parts.is_empty() && self.business.idea.is_none() {
             self.business.wish = Some(name);
             self.business.idea = Some(design);
         } else {
-            // Só protege o tamanho do save. Terminar um projeto abre vaga.
-            if self.business.waiting.len() >= QUEUE {
-                return false;
-            }
+            // Com as mãos ocupadas, a ideia espera a vez.
             if self.business.idea.is_none() {
                 self.business.wish = None;
             }
@@ -277,6 +296,9 @@ impl Person {
         }
         let status = if self.propose_creation(&name, &detail) {
             if let Some(d) = self.awaits(&name) {
+                if d.parts.is_empty() {
+                    return Some(format!("Anotei {}. Faço assim que terminar a obra atual.", d.name));
+                }
                 let mut text = format!(
                     "Quero construir {}. Preciso de {}.",
                     d.name,
@@ -288,7 +310,7 @@ impl Person {
                 text.push_str(if d.unknown.is_empty() {
                     " O vale vai produzir cada peça. Enquanto isso, sigo minha vida."
                 } else {
-                    " Parte disso ninguém no vale sabe obter ainda."
+                    " Parte disso contraria a natureza, e não há como obter."
                 });
                 return Some(text);
             }
@@ -321,8 +343,6 @@ impl Person {
                 .filter(|(_, n)| *n > 0)
                 .collect();
             format!("{} ainda espera {}.", d.name, matter::list(&left))
-        } else if self.business.waiting.len() >= QUEUE {
-            format!("já tenho {QUEUE} projetos esperando peças. Quando um sair, começo {name}.")
         } else if let Some(idea) = &self.business.idea {
             format!("já tenho {} em andamento.", idea.name)
         } else {
@@ -429,7 +449,7 @@ impl Person {
             self.bag[1] -= idea.logs;
             self.note(t, &format!("Testei {}. {}", idea.name, law));
             self.business.refuted.push(idea.name);
-            if self.business.refuted.len() > QUEUE {
+            if self.business.refuted.len() > REFUTED {
                 self.business.refuted.remove(0);
             }
             self.business.idea = None;
@@ -685,4 +705,24 @@ fn custom_model_does_not_open_river() {
     assert_eq!(c.design.description, "Imaginar como atravessar o rio");
     assert_eq!(c.design.shape, "blocks");
     assert!(c.effect.is_none());
+}
+
+#[test]
+fn ideas_never_wait_for_a_known_part() {
+    let mut a = Person {
+        hp: 100,
+        ..Default::default()
+    };
+    assert!(a.propose_creation("Totem da Lua", "Enfeite"));
+    assert!(a.propose_creation("Portal de Flores", "Enfeite"));
+    assert!(a.propose_made(
+        "Sino dos Ventos",
+        "Enfeite que canta",
+        &serde_json::json!({"Liga estelar": 3})
+    ));
+    for n in 0..60 {
+        assert!(a.propose_creation(&format!("Marco {n}"), "Enfeite"));
+    }
+    assert!(a.business.waiting.iter().all(Design::supplied));
+    assert!(a.business.waiting.iter().any(|d| d.name == "Sino dos Ventos" && d.metal >= 3));
 }

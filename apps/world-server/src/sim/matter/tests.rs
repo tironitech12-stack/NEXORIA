@@ -245,9 +245,9 @@ fn projects_spare_daily_needs_and_belong_to_residents() {
 }
 
 #[test]
-fn the_queue_of_projects_has_an_end() {
+fn the_queue_of_projects_has_no_end() {
     let mut a = maker();
     let made = (0..90).filter(|i| a.propose_made(&format!("Robô modelo {i}x"), "", &json!({"Aço": 1}))).count();
-    assert_eq!((made, a.business.waiting.len()), (40, 40));
+    assert_eq!((made, a.business.waiting.len()), (90, 90));
     assert_eq!(a.business.pending().len(), 8);
 }
