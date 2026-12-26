@@ -89,6 +89,8 @@ static func civics(civic):
 	var proposal=civic.get("proposal")
 	if proposal is Dictionary:laws.append("Em votação: %s, proposta de %s (%d a favor, %d contra)"%[law(proposal),who(proposal.get("by")),int(proposal.get("yes",0)),int(proposal.get("no",0))])
 	out.append(laws)
+	var places=listed(civic.get("provinces"))
+	if not places.is_empty():out.append(["Províncias"]+places.map(func(p):return "%s · %s %s · %s"%[str(p.get("name","")),str(p.get("title","líder")),who(p.get("leader")),count(p.get("members",0),"pessoa","pessoas")]))
 	var jailed=listed(civic.get("jailed"))
 	if not jailed.is_empty():out.append(["Presos"]+jailed.map(func(p):return "%s · sai em %s"%[who(p),left(p.get("left",0))]))
 	return out
