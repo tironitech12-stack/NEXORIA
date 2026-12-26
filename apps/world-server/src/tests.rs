@@ -566,7 +566,13 @@ fn other_players_do_not_read_private_plans() {
             demo: false,
             room: "LOCAL".into(),
         };
-        reply(&mut w, &mut ids, session, Request::Poll { have: None }, "LOCAL")
+        reply(
+            &mut w,
+            &mut ids,
+            session,
+            Request::Poll { have: None },
+            "LOCAL",
+        )
     };
     let other = view("bb");
     assert!(!other.contains("segredo da Ana") && !other.contains("plano da Ana"));
