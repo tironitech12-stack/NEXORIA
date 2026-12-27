@@ -247,7 +247,7 @@ const BEASTS=[
 	{"art":"escorpiao","scale":1.2,"width":15.0,"whole":true,"graze":0.0,"reach":0.0,"legs":[]},
 	{"art":"urso","scale":2.1,"width":38.0,"whole":true,"graze":0.0,"reach":0.0,"legs":[]},
 	{"art":"pinguim","scale":1.6,"width":13.0,"whole":true,"graze":0.0,"reach":0.0,"legs":[]},
-	{"art":"yeti","scale":2.3,"width":40.0,"whole":true,"graze":0.0,"reach":0.0,"legs":[]},
+	{"art":"yeti","scale":2.9,"width":78.0,"whole":true,"graze":0.0,"reach":0.0,"legs":[]},
 ]
 
 static func beast(species:int):

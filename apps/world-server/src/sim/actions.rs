@@ -100,6 +100,8 @@ impl Person {
                     && self.has("Lança")
                 {
                     animals[i] = crate::sim::AREA;
+                    // Grandão: o que o yeti dá vale por três caças.
+                    let size = if crate::sim::cave::is_yeti(i) { 3 } else { 1 };
                     for (item, n) in [
                         ("Carne", 2),
                         ("Couro", 1),
@@ -107,9 +109,13 @@ impl Person {
                         ("Sebo", 1),
                         ("Chifre", 1),
                     ] {
-                        *self.goods.entry(item.into()).or_default() += n;
+                        *self.goods.entry(item.into()).or_default() += n * size;
                     }
-                    "Caça · +2 carne, +1 couro, +1 osso."
+                    if size > 1 {
+                        "Abati um yeti · +6 carne, +3 couro, +3 osso."
+                    } else {
+                        "Caça · +2 carne, +1 couro, +1 osso."
+                    }
                 } else {
                     "A presa escapou."
                 }
