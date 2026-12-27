@@ -672,3 +672,28 @@ fn old_saves_gain_snow_and_desert() {
     }
     assert!(w.animals[25..].iter().any(|&p| p < AREA));
 }
+
+#[cfg(test)]
+#[test]
+fn the_yeti_runs_from_people() {
+    let mut w = Land::new(518, false);
+    let i = (25..super::cave::FAUNA).find(|&i| super::cave::is_yeti(i)).unwrap();
+    for row in 90..131 {
+        for col in 0..64 {
+            w.tiles[7 * STRIP + row * 64 + col] = 0;
+        }
+    }
+    w.add("Caçador", 0, 0);
+    while w.animals.len() < super::cave::FAUNA {
+        w.step();
+    }
+    let spot = 7 * STRIP + 110 * 64 + 32;
+    w.people[0].pos = spot - 3;
+    w.animals[i] = spot;
+    let before = distance(spot, spot - 3);
+    for _ in 0..6 {
+        w.people[0].pos = spot - 3;
+        w.step();
+    }
+    assert!(distance(w.animals[i], spot - 3) > before + 2, "o yeti não fugiu");
+}

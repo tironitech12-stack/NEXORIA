@@ -221,6 +221,9 @@ impl Land {
 
 // Bichos dos extremos, a partir do índice 25: 6 camelo, 7 escorpião (deserto);
 // 8 urso-polar, 9 pinguim, 10 yeti (neve).
+pub(crate) const YETI: u8 = 10;
+/// A quantos blocos de gente o yeti já foge.
+pub(crate) const WARY: usize = 12;
 const FAR: [u8; 14] = [6, 6, 6, 7, 7, 7, 8, 8, 9, 9, 9, 9, 10, 10];
 pub const FAUNA: usize = 25 + FAR.len();
 /// Faixa de onde o bicho não sai.
@@ -234,6 +237,10 @@ pub fn home_strip(i: usize) -> Option<usize> {
         (_, 0) => 6,
         _ => 8,
     })
+}
+
+pub(crate) fn is_yeti(i: usize) -> bool {
+    i.checked_sub(25).and_then(|k| FAR.get(k)) == Some(&YETI)
 }
 
 pub fn species(i: usize, t: usize, seed: u32) -> u8 {

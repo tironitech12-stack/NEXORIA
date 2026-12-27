@@ -330,12 +330,36 @@ impl Land {
                 }
                 continue;
             }
-            if (t + i).is_multiple_of(4) {
+            // O yeti é arisco: sente gente de longe e dispara na direção contrária.
+            let near = (i >= 25 && self.animal_kinds[i] == cave::YETI)
+                .then(|| {
+                    self.people
+                        .iter()
+                        .filter(|a| a.hp > 0 && distance(*p, a.pos) <= cave::WARY)
+                        .map(|a| a.pos)
+                        .min_by_key(|&q| distance(*p, q))
+                })
+                .flatten();
+            // Em fuga anda duas vezes em cada três passos: dá para alcançar, mas custa.
+            let due = if near.is_some() {
+                !(t + i).is_multiple_of(3)
+            } else {
+                (t + i).is_multiple_of(4)
+            };
+            if due {
                 let choices: Vec<_> = adjacent(*p)
                     .filter(|q| !cave::blocked(self.tiles[*q]) && !cave::is_cave(self.tiles[*q]))
                     .filter(|q| cave::home_strip(i).is_none_or(|s| q / STRIP == s))
                     .collect();
-                if !choices.is_empty() {
+                if let Some(from) = near {
+                    if let Some(&q) = choices
+                        .iter()
+                        .filter(|&&q| distance(q, from) > distance(*p, from))
+                        .max_by_key(|&&q| distance(q, from))
+                    {
+                        *p = q;
+                    }
+                } else if !choices.is_empty() {
                     *p = choices[((t * 71 + i * 17) ^ (t / 8)) % choices.len()]
                 }
             }

@@ -113,10 +113,34 @@ const ART := {
 		".wwwwwwwwwwwwwwssss.", ".wwwwwwwwwwwwwss....", ".swwwwwwwwwwwws.....", ".swww.ssss.wwws.....", ".sww..ss...sww......", ".ddd.......ddd......"],
 	"pinguim": ["...kkk..", "..kkkkk.", "..kwkwk.", "..kkkyyy", ".kkwwk..", "kkwwwwk.", "kkwwwwkk", "k.wwwwk.", ".kwwwwk.", "..kkkk..", ".yy..yy."],
 	"yeti": [
-		"........wwwwww........", "......wwwwwwwwww......", ".....wwbbbbbbbbww.....", ".....wbbkbbbbkbbw.....", ".....wbbbbbbbbbbw.....",
-		"...wwwwbbkkkkbbwwww...", "..wwwwwwbwwwwbwwwwww..", ".wwwwwwwwwwwwwwwwwwww.", "wwwsswwwwwwwwwwwwsswww", "wwws.swwwwwwwwwws.swww",
-		"www..wwwwwwwwwwww..www", "wws..wwwwwwwwwwww..sww", "bb...swwwwssswwww...bb", ".....wwwws..swwww.....", ".....wwww....wwww.....",
-		"....swwww....wwwws....", "....bbbbb....bbbbb...."],
+		"............wwwwwwww............",
+		"..........wwwwwwwwwwww..........",
+		".........wwwkkwwwwkkwww.........",
+		".........wwbbbkkkkbbbww.........",
+		"........wwbbrkbbbbkrbbww........",
+		"........wwbbbbbbbbbbbbww........",
+		"......wwwwbbkkkkkkkkbbwwww......",
+		"....wwwwwwwbkhwhhwhkbwwwwwww....",
+		"..wwwwwwwwwwbkkkkkkbwwwwwwwwww..",
+		".wwwwwwwwwwwwwbbbbwwwwwwwwwwwww.",
+		"wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+		"wwwwwwwsswwwwwwwwwwwwwwsswwwwwww",
+		"wwwwwwss.wssssswwssssssw.sswwwww",
+		"wwwwwss..wwsssswwsssswww..sswwww",
+		"wwwwws...wwwwwwsswwwwwww...swwww",
+		"wwwww....wwwssssssssswww....wwww",
+		"wwwww....wwwwwwsswwwwwww....wwww",
+		"swwwws...wwssssssssssww...swwwws",
+		"bbbbbb...wwwwwwsswwwwww...bbbbbb",
+		"bbbbbbb..swwwwwwwwwwwws..bbbbbbb",
+		"bbkbkbb..wwwwwwsswwwwww..bbkbkbb",
+		".........wwwwww..wwwwww.........",
+		"........swwwwww..wwwwwws........",
+		"........wwwwwws..swwwwww........",
+		"........swwwww....wwwwws........",
+		".......bbbbbbbb..bbbbbbbb.......",
+		".......bkbbkbbk..kbbkbbkb.......",
+	],
 }
 
 static func load_art(art: Dictionary):
@@ -127,6 +151,8 @@ static func load_art(art: Dictionary):
 			for x in mini(rows[y].length(), img.get_width()):
 				if INK.has(rows[y][x]):
 					img.set_pixel(x, y, Color(INK[rows[y][x]]))
+		if name == "yeti": # contorno: branco sobre neve sumiria
+			img = outline(img, Color("4d6a8c"))
 		art[name] = ImageTexture.create_from_image(img)
 	blot = FastNoiseLite.new()
 	blot.seed = 4127
@@ -134,6 +160,21 @@ static func load_art(art: Dictionary):
 	for v in VARIANTS:
 		hills["neve%d" % v] = mountain(101 + v * 13, true)
 		hills["rocha%d" % v] = mountain(707 + v * 17, false)
+
+static func outline(src: Image, color: Color) -> Image:
+	var out := Image.create(src.get_width() + 2, src.get_height() + 1, false, Image.FORMAT_RGBA8)
+	out.blit_rect(src, Rect2i(Vector2i.ZERO, src.get_size()), Vector2i(1, 1))
+	var base := out.duplicate() as Image
+	for y in base.get_height():
+		for x in base.get_width():
+			if base.get_pixel(x, y).a > 0.0:
+				continue
+			for d: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+				var q := Vector2i(x, y) + d
+				if q.x >= 0 and q.y >= 0 and q.x < base.get_width() and q.y < base.get_height() and base.get_pixel(q.x, q.y).a > 0.0:
+					out.set_pixel(x, y, color)
+					break
+	return out
 
 static func dice(i: int) -> int:
 	return absi(hash(i)) % 1000
