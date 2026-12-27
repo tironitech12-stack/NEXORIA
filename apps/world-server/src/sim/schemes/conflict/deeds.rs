@@ -98,7 +98,7 @@ fn disturb(w: &mut Land, i: usize, j: usize, fear: u8) {
         a.duration = 0;
         a.life.dialogue = None;
         if a.life.pact.as_ref().is_some_and(|p| p.with == other) {
-            a.life.pact = None;
+            a.drop_pact();
         }
         if a.hail == other {
             a.hail.clear();
@@ -783,7 +783,7 @@ fn bury(w: &mut Land, j: usize) {
     dead.focus.clear();
     dead.wait = 0;
     dead.duration = 0;
-    dead.life.pact = None;
+    dead.drop_pact();
     dead.life.dialogue = None;
     dead.life.shade.scheme = None;
     dead.life.shade.tips.clear();
@@ -803,7 +803,7 @@ fn bury(w: &mut Land, j: usize) {
             idle = true;
         }
         if p.life.pact.as_ref().is_some_and(|x| x.with == b) {
-            p.life.pact = None;
+            p.drop_pact();
             idle = true;
         }
         if p.hail == b {
