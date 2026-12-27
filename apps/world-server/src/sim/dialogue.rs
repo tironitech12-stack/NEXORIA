@@ -195,10 +195,14 @@ impl Land {
             return;
         }
         let msg = format!("{} · {}", self.people[i].name, line);
+        // A plateia se mede de quem falou, não de quem ouviu.
+        let heard: Vec<usize> = (0..self.people.len())
+            .filter(|&k| k == i || self.can_hear(k, i))
+            .collect();
         for x in [i, j] {
             self.people[x].hear_from(Some(if x == i { j } else { i }), msg.clone());
             self.people[x].life.last_line = msg.clone();
-            self.people[x].life.heard = (0..self.people.len()).filter(|&j| self.can_hear(j, x)).collect();
+            self.people[x].life.heard = heard.clone();
             self.people[x].life.dialogue = None;
         }
         d.lines.push_back(msg);
