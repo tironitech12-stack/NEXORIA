@@ -9,7 +9,7 @@ fn config(public: bool, header: Option<&str>) -> Config {
         ip_header: header.map(Into::into),
         origins: vec![normal_origin("https://jogo.exemplo.com/")],
         public,
-        hosts: vec![],
+        hosts: vec!["nexoria.fly.dev".into()],
     }
 }
 fn ip(v: &str) -> IpAddr {
@@ -162,4 +162,20 @@ fn a_public_server_with_known_names_refuses_a_rebound_domain() {
     c.hosts = vec!["nexoria.fly.dev".into()];
     assert!(c.origin_allowed(&head(&["Host: nexoria.fly.dev", "Origin: https://nexoria.fly.dev"])));
     assert!(!c.origin_allowed(&head(&["Host: mau.exemplo.com", "Origin: https://mau.exemplo.com"])));
+}
+
+#[test]
+fn a_full_table_stays_bounded_and_keeps_recent_bans() {
+    let mut state = State::default();
+    let now = Instant::now();
+    for n in 0..MAX_TRACKED as u32 {
+        let c = state.clients.entry(IpAddr::V4(n.into())).or_default();
+        c.seen = Some(now);
+        if n == 7 {
+            c.until = Some(now + Duration::from_secs(60));
+        }
+    }
+    Guard::trim(&mut state, now);
+    assert_eq!(state.clients.len(), MAX_TRACKED / 4 * 3);
+    assert!(state.clients.contains_key(&IpAddr::V4(7.into())));
 }

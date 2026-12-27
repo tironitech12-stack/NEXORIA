@@ -184,8 +184,8 @@ impl Config {
         };
         let host = normal_origin(crate::http_header(head, "host"));
         // Um domínio de fora apontado para este servidor manda Origin e Host iguais:
-        // quando os nomes são conhecidos, só eles (e a rede local) passam.
-        if self.public && (self.hosts.is_empty() || self.hosts.contains(&host)) {
+        // só passam os nomes conhecidos (FLY_APP_NAME, NEXORIA_ORIGINS) e a rede local.
+        if self.public && self.hosts.contains(&host) {
             return authority == host;
         }
         // Servidor local: o Host também precisa ser local, contra páginas que religam o DNS.
@@ -262,20 +262,28 @@ impl Guard {
     pub fn trusted(&self, ip: IpAddr) -> bool {
         !self.config.public && self.config.ip_header.is_none() && ip.is_loopback()
     }
+    /// Teto firme da tabela. Saem primeiro os parados há mais tempo; banidos só se faltar
+    /// lugar, começando por quem está mais perto de cumprir. Desce a três quartos para não
+    /// repetir a varredura a cada endereço novo.
+    fn trim(state: &mut State, now: Instant) {
+        let mut idle: Vec<_> = state
+            .clients
+            .iter()
+            .filter(|(_, c)| c.open == 0)
+            .map(|(ip, c)| {
+                let until = c.until.filter(|&t| t > now);
+                ((until.is_some(), until.or(c.seen)), *ip)
+            })
+            .collect();
+        idle.sort_unstable_by_key(|e| e.0);
+        let extra = state.clients.len().saturating_sub(MAX_TRACKED / 4 * 3);
+        for (_, ip) in idle.into_iter().take(extra) {
+            state.clients.remove(&ip);
+        }
+    }
     fn client(state: &mut State, ip: IpAddr, now: Instant) -> &mut Client {
         if state.clients.len() >= MAX_TRACKED && !state.clients.contains_key(&ip) {
-            state.clients.retain(|_, c| {
-                c.open > 0
-                    || c.until.is_some_and(|t| t > now)
-                    || c.seen
-                        .is_some_and(|t| now.duration_since(t) < STRIKE_WINDOW)
-            });
-            if state.clients.len() >= MAX_TRACKED {
-                // Mesmo com a tabela cheia, quem está banido continua banido.
-                state
-                    .clients
-                    .retain(|_, c| c.open > 0 || c.until.is_some_and(|t| t > now));
-            }
+            Self::trim(state, now);
         }
         let c = state.clients.entry(ip).or_default();
         if c.seen.is_some_and(|t| now.duration_since(t) > FORGET) {
