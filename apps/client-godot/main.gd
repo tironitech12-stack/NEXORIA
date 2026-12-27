@@ -228,7 +228,10 @@ func _ready():
 	biomes.load_art(art) # BIOMA
 	Extremes.load_art(art)
 	Homes.load_art(art)
+	for k in Extremes.hills:art["morro_"+k]=Extremes.hills[k]
 	Land.pack(art)
+	for k in Extremes.hills:Extremes.hills[k]=art["morro_"+k]
+	Extremes.disc_tex=art.get("shadow")
 	land.setup(self)
 	biomes.setup(self) # BIOMA
 	add_child(land)
@@ -451,8 +454,10 @@ func sprite(n,p,s=1.0):
 	draw_texture_rect(tex,Rect2((p-Vector2(sz.x/2,sz.y)).round(),sz),false)
 
 func _draw():
-	land.visible=screen!="menu"
-	if screen=="menu": return
+	# O mapa dos domínios cobre a tela inteira: o vale por baixo não precisa ser desenhado.
+	var covered:bool=screen=="world" and territory.visible
+	land.visible=screen!="menu" and not covered
+	if screen=="menu" or covered: return
 	var z=zoom
 	var center=(get_viewport_rect().size/2)
 	var offset=(center-cam*z).round()
@@ -508,6 +513,8 @@ func _draw():
 	var start_row=clampi(floori(near.position.y/24),0,640)
 	var end_row=clampi(ceili(near.end.y/24),0,640)
 	var next=0
+	var band:=-99999
+	var strip:=[]
 	var site=Homes.site_foot(self)
 	var folk=Homes.folk(self)
 	for row in range(start_row,end_row):
@@ -516,15 +523,22 @@ func _draw():
 			next+=1
 		if floori(site.y/24)==row:Homes.draw_site(self)
 		var hidden=behind.get(row,[])
-		for x in range(land.area.position.x,land.area.end.x):
-			var part=land.chunks.get(Vector2i(x,row/Land.SIZE))
-			if part==null or part.objects.is_empty():continue
-			for o in part.objects[row%Land.SIZE]:
+		var covered_row:bool=not hidden.is_empty()
+		# Os pedaços de uma faixa são os mesmos por 16 linhas: procura uma vez só.
+		if row/Land.SIZE!=band:
+			band=row/Land.SIZE
+			strip.clear()
+			for x in range(land.area.position.x,land.area.end.x):
+				var part=land.chunks.get(Vector2i(x,band))
+				if part!=null and not part.objects.is_empty():strip.append(part.objects)
+		var line:int=row%Land.SIZE
+		for objects in strip:
+			for o in objects[line]:
 				if o[0]==site:continue
-				if Homes.is_big(o[4]):
+				if o[6]:
 					draw_texture_rect(o[1],o[2],false,Color(1,1,1,0.55) if Homes.covers(o[2],o[0],folk) else Color.WHITE)
 					continue
-				if o[3] and not hidden.is_empty():
+				if covered_row and o[3]:
 					if o[4].begins_with("tree") and chopping_tree(o[0]):
 						draw_chopped(o)
 						continue

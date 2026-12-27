@@ -176,6 +176,14 @@ static func outline(src: Image, color: Color) -> Image:
 					break
 	return out
 
+static var disc_tex: Texture2D
+
+static func disc(c: CanvasItem, at: Vector2, r: float, color: Color):
+	if disc_tex == null:
+		c.draw_circle(at, r, color)
+		return
+	c.draw_texture_rect(disc_tex, Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), false, color)
+
 static func dice(i: int) -> int:
 	return absi(hash(i)) % 1000
 
@@ -201,6 +209,14 @@ static func zone(col: int, row: int) -> int:
 	return clampi(int(at / 160.0), 0, 3) + (0 if col < 32 else 4)
 
 # Chão de um bloco dos extremos.
+# Traço como retângulo girado: entra no mesmo lote de desenho do chão (draw_line não entra).
+static func stroke(c: CanvasItem, a: Vector2, b: Vector2, color: Color, width: float):
+	var origin: Vector2 = -(c as Node2D).position
+	var way := b - a
+	c.draw_set_transform(origin + a, way.angle(), Vector2.ONE)
+	c.draw_rect(Rect2(0.0, -width / 2.0, way.length(), width), color)
+	c.draw_set_transform(origin)
+
 static func ground(c: CanvasItem, i: int, k: int, p: Vector2, col: int, row: int):
 	var rect := Rect2(p - Vector2(12, 12), Vector2(24, 24))
 	var snow := col < SNOW_END
@@ -208,7 +224,7 @@ static func ground(c: CanvasItem, i: int, k: int, p: Vector2, col: int, row: int
 	if k == 1 or k == 23:
 		c.draw_rect(rect, Color("bfe3f2") if snow and k == 1 else (Color("2a6f9c") if snow else Color("1f8fa8")))
 		if n < 180:
-			c.draw_line(p + Vector2(-7, n % 9 - 4), p + Vector2(5, n % 7 - 3), Color(1, 1, 1, 0.7), 1)
+			stroke(c, p + Vector2(-7, n % 9 - 4), p + Vector2(5, n % 7 - 3), Color(1, 1, 1, 0.7), 1)
 		return
 	var full := amount(col, row)
 	var area := zone(col, row)
@@ -232,27 +248,28 @@ static func ground(c: CanvasItem, i: int, k: int, p: Vector2, col: int, row: int
 			6: c.draw_rect(rect, Color("e8dca0") if edge else Color("39a7b8").darkened((n % 5) * 0.008))
 			7: c.draw_rect(rect, Color("cdb98d") if edge else Color("b8a274"))
 		if not edge and n < 120:
-			c.draw_line(p + Vector2(-6, n % 9 - 4), p + Vector2(4, n % 9 - 6), Color(1, 1, 1, 0.45), 1.0)
+			stroke(c, p + Vector2(-6, n % 9 - 4), p + Vector2(4, n % 9 - 6), Color(1, 1, 1, 0.45), 1.0)
 	# O detalhe do chão diz em que área se está.
 	var at := p + Vector2(n % 15 - 8, (n / 15) % 15 - 8)
 	if area == 0 and n % 11 == 0: # rachaduras no gelo
-		c.draw_polyline(PackedVector2Array([at, at + Vector2(7, 3), at + Vector2(10, -4)]), Color("8fc4e4"), 1.0)
+		stroke(c, at, at + Vector2(7, 3), Color("8fc4e4"), 1.0)
+		stroke(c, at + Vector2(7, 3), at + Vector2(10, -4), Color("8fc4e4"), 1.0)
 	elif area == 1 and n % 9 == 0: # agulhas de pinheiro
-		c.draw_line(at, at + Vector2(3, -2), Color("7b8a6a"), 1.0)
+		stroke(c, at, at + Vector2(3, -2), Color("7b8a6a"), 1.0)
 	elif area == 2 and n % 13 == 0: # terra morna aparecendo
-		c.draw_circle(at, 3.0 + n % 3, Color("a9b89a"))
+		disc(c, at, 3.0 + n % 3, Color("a9b89a"))
 	elif area == 4 and posmod(row + int(sin(col * 0.6) * 2), 4) == 0: # ondas de areia
-		c.draw_line(p + Vector2(-12, n % 3), p + Vector2(12, -(n % 3)), base.lightened(0.14), 1.0)
+		stroke(c, p + Vector2(-12, n % 3), p + Vector2(12, -(n % 3)), base.lightened(0.14), 1.0)
 	elif area == 5 and posmod(row, 5) == 0: # camadas de pedra vermelha
 		c.draw_rect(Rect2(p + Vector2(-12, n % 4), Vector2(24, 2)), Color("b86a45"))
 	elif area == 6 and n % 4 == 0: # capim do oásis
-		c.draw_line(at, at + Vector2(-2, -4), Color("6e9a46"), 1.0)
-		c.draw_line(at, at + Vector2(2, -5), Color("86b055"), 1.0)
+		stroke(c, at, at + Vector2(-2, -4), Color("6e9a46"), 1.0)
+		stroke(c, at, at + Vector2(2, -5), Color("86b055"), 1.0)
 	elif area == 7 and posmod(col, 13) < 6 and posmod(row, 15) < 5 and n % 3 != 0: # calçamento quebrado
 		var slab := Rect2(p - Vector2(11 - n % 3, 11 - n % 4), Vector2(19 + n % 4, 18 + n % 5))
 		c.draw_rect(slab, Color("c3b08a").darkened((n % 6) * 0.02))
-		c.draw_line(slab.position, slab.position + Vector2(slab.size.x, 0), Color("e6d7b4"), 1.0)
-		c.draw_line(slab.position + Vector2(0, slab.size.y), slab.end, Color("8f7d5a"), 1.0)
+		stroke(c, slab.position, slab.position + Vector2(slab.size.x, 0), Color("e6d7b4"), 1.0)
+		stroke(c, slab.position + Vector2(0, slab.size.y), slab.end, Color("8f7d5a"), 1.0)
 	# Montes de neve e dunas seguem o terreno, sem costura entre blocos.
 	if posmod(row * 3 + int(sin(col * 0.35) * 5), 11) < 2:
 		c.draw_rect(Rect2(p + Vector2(-12, n % 5 - 2), Vector2(24, 2)), base.darkened(0.07))
@@ -261,10 +278,13 @@ static func ground(c: CanvasItem, i: int, k: int, p: Vector2, col: int, row: int
 	if k == 24:
 		var rock := Color("7d8a9c") if snow else Color("a9603a")
 		c.draw_rect(rect, base.lerp(rock, 0.55).darkened((n % 5) * 0.015))
-		c.draw_circle(at, 2.0 + n % 4, rock.darkened(0.1))
 
 # Uma montanha por célula de 5 x 4 blocos, de tamanhos bem diferentes; o resto é pedregal.
 static func peak(c: CanvasItem, i: int, p: Vector2, col: int, row: int):
+	# A pedrinha do bloco sai aqui, junto das outras figuras: no meio do chão ela partia o lote.
+	var d := dice(i)
+	var stone := Color("7d8a9c") if col < SNOW_END else Color("a9603a")
+	disc(c, p + Vector2(d % 15 - 8, (d / 15) % 15 - 8), 2.0 + d % 4, stone.darkened(0.1))
 	var cell := Vector2i(floori(col / 5.0), floori(row / 4.0))
 	var h := absi(hash(cell * 17))
 	if posmod(col, 5) != 1 + h % 3 or posmod(row, 4) != 1 + (h / 3) % 2:
@@ -273,8 +293,8 @@ static func peak(c: CanvasItem, i: int, p: Vector2, col: int, row: int):
 		if n < 90:
 			var rock := Color("8d99ad") if col < SNOW_END else Color("a85f3c")
 			var at := p + Vector2(n % 11 - 5, n % 7)
-			c.draw_circle(at, 5.0 + n % 4, rock.darkened(0.3))
-			c.draw_circle(at + Vector2(-1.5, -2), 3.5 + n % 3, rock.lightened(0.08))
+			disc(c, at, 5.0 + n % 4, rock.darkened(0.3))
+			disc(c, at + Vector2(-1.5, -2), 3.5 + n % 3, rock.lightened(0.08))
 		return
 	var tex: Texture2D = hills[("neve" if col < SNOW_END else "rocha") + str((h / 7) % VARIANTS)]
 	var sizes: Array[float] = [0.7, 0.9, 1.0, 1.15, 1.55]

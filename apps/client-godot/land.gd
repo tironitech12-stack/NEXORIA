@@ -251,8 +251,8 @@ func ground(c: Chunk, i: int, k: int, p: Vector2, row: int, col: int, tiles: Arr
 			if int(tiles[game.tile_id(x, y)]) in [1, 22, 23]:
 				continue
 			var side: Vector2 = edge.orthogonal() * 12
-			c.draw_line(p + edge * 9 - side, p + edge * 9 + side, Color("42bcc1"), 6)
-			c.draw_line(p + edge * 11 - side, p + edge * 11 + side, Color("f4e5b1"), 2)
+			game.Extremes.stroke(c, p + edge * 9 - side, p + edge * 9 + side, Color("42bcc1"), 6)
+			game.Extremes.stroke(c, p + edge * 11 - side, p + edge * 11 + side, Color("f4e5b1"), 2)
 		if k == 1 and row in [114, 208, 302, 396]:
 			c.draw_rect(rect, Color("59bdce"))
 			c.falls.append(p)
@@ -331,7 +331,7 @@ func wild(c: Chunk, cell: Array, tiles: Array):
 func add(c: Chunk, row: int, n: String, p: Vector2, s: float, i: int):
 	var tex: Texture2D = game.art[n]
 	var dims := tex.get_size() * s
-	c.objects[posmod(row, SIZE)].append([p, tex, Rect2((p - Vector2(dims.x / 2, dims.y)).round(), dims), n.begins_with("tree") or n in SOLID, n, s])
+	c.objects[posmod(row, SIZE)].append([p, tex, Rect2((p - Vector2(dims.x / 2, dims.y)).round(), dims), n.begins_with("tree") or n in SOLID, n, s, Homes.is_big(n)])
 	shadow(c, p, dims.x * 0.38)
 
 func shadow(c: CanvasItem, p: Vector2, w: float):
@@ -373,6 +373,6 @@ func draw_moving(t: float):
 					continue
 				for p in c.falls:
 					for j in 6:
-						game.draw_circle(p + Vector2(j * 4 - 10, 9 + sin(j + t * 4)), 3, Color("e2ffff"))
+						game.Extremes.disc(game, p + Vector2(j * 4 - 10, 9 + sin(j + t * 4)), 3, Color("e2ffff"))
 	if not waves.is_empty():
 		game.draw_multiline(waves, Color("b0f7ff99"), 1)
