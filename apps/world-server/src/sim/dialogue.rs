@@ -198,6 +198,7 @@ impl Land {
         for x in [i, j] {
             self.people[x].hear_from(Some(if x == i { j } else { i }), msg.clone());
             self.people[x].life.last_line = msg.clone();
+            self.people[x].life.heard = (0..self.people.len()).filter(|&j| self.can_hear(j, x)).collect();
             self.people[x].life.dialogue = None;
         }
         d.lines.push_back(msg);

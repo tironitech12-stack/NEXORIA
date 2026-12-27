@@ -542,8 +542,8 @@ fn reply(
             }
             entry["role"] = serde_json::Value::Null;
         }
-        // Fala se ouve de perto; de longe ninguém sabe o que foi dito.
-        if !mine && !me.is_some_and(|m| w.can_hear(m, i)) {
+        // Só quem estava perto na hora sabe o que foi dito.
+        if !mine && !me.is_some_and(|m| a.life.heard.contains(&m)) {
             entry["dialogue"] = serde_json::json!("");
         }
     }
