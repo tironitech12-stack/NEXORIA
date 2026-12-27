@@ -349,7 +349,7 @@ func painted(c):
 
 func stand(c, t: Array):
 	var tex: Texture2D = figure(t[0], t[2])
-	c.objects[posmod(floori(t[1].y / CELL), SIDE)].append([t[1], tex, Rect2(t[1] - Vector2(20, 39), Vector2(TALL, TALL)), false, "bioma", 1.0])
+	c.objects[posmod(floori(t[1].y / CELL), SIDE)].append([t[1], tex, Rect2(t[1] - Vector2(20, 39), Vector2(TALL, TALL)), false, "bioma", 1.0, false])
 
 # Cada figura alta é uma textura só: trocar o recorte dela muda todas as plantas de uma vez.
 func figure(s: int, col: int) -> Texture2D:
