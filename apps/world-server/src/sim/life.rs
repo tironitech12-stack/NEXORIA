@@ -40,6 +40,8 @@ pub struct Pact {
 pub struct Life {
     pub dialogue: Option<super::dialogue::Dialogue>,
     pub last_line: String,
+    /// Quem estava ao alcance quando a fala foi dita; só esses a recebem.
+    pub heard: Vec<usize>,
     pub intrigue: bool,
     pub ambition: String,
     pub betrayed: Option<String>,
