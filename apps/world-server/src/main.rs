@@ -532,14 +532,13 @@ fn reply(
         .collect();
     for (i, (entry, a)) in folk.iter_mut().zip(&w.people).enumerate() {
         let mine = me == Some(i);
-        if !mine && a.life.pact.as_ref().is_some_and(|p| hidden.contains(&p.with.as_str())) {
-            entry["pact"] = serde_json::json!("");
-            entry["ally"] = serde_json::json!("");
-            entry["role"] = serde_json::Value::Null;
-        }
-        if a.player && Some(i) != me {
-            for private in ["strategy", "short_plan", "ambition", "cause", "focus", "pact", "ally"] {
-                entry[private] = json!("");
+        // Uma lista só: o que é privado no dono também é no parceiro dele.
+        let shared = a.life.pact.as_ref().is_some_and(|p| hidden.contains(&p.with.as_str()));
+        if !mine && (a.player || shared) {
+            for private in [
+                "strategy", "short_plan", "ambition", "cause", "focus", "pact", "ally", "dialogue",
+            ] {
+                entry[private] = serde_json::json!("");
             }
             entry["role"] = serde_json::Value::Null;
         }

@@ -561,6 +561,17 @@ fn other_players_do_not_read_private_plans() {
     w.people[0].life.short_plan = "plano da Ana".into();
     w.people[0].life.ambition = "ambicao da Ana".into();
     w.people[0].life.cause = "causa da Ana".into();
+    // Um morador em acordo com a Ana não pode entregar o que combinaram.
+    w.add("Caio", 2, 2);
+    w.people[2].life.cause = "recado do parceiro".into();
+    w.people[2].life.last_line = "fala do parceiro".into();
+    let with = w.people[0].name.clone();
+    w.people[2].life.pact = Some(crate::sim::life::Pact {
+        with,
+        goal: "meta secreta".into(),
+        task: "tarefa secreta".into(),
+        ..Default::default()
+    });
     let mut ids = BTreeMap::from([("aa".to_string(), 0), ("bb".to_string(), 1)]);
     let mut view = |key: &str| {
         let session = Session {
@@ -577,7 +588,10 @@ fn other_players_do_not_read_private_plans() {
         )
     };
     let other = view("bb");
-    for secret in ["segredo da Ana", "plano da Ana", "ambicao da Ana", "causa da Ana"] {
+    for secret in [
+        "segredo da Ana", "plano da Ana", "ambicao da Ana", "causa da Ana",
+        "recado do parceiro", "fala do parceiro", "meta secreta", "tarefa secreta",
+    ] {
         assert!(!other.contains(secret), "{secret}");
     }
     let own = view("aa");
