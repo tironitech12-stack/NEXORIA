@@ -9,6 +9,7 @@ fn config(public: bool, header: Option<&str>) -> Config {
         ip_header: header.map(Into::into),
         origins: vec![normal_origin("https://jogo.exemplo.com/")],
         public,
+        hosts: vec![],
     }
 }
 fn ip(v: &str) -> IpAddr {
@@ -153,4 +154,12 @@ fn full_states_are_delayed_per_address_not_refused() {
     assert!((0..24).all(|_| g.delay(a, Limit::Heavy).is_zero()));
     assert!(!g.delay(a, Limit::Heavy).is_zero());
     assert!(g.delay(ip("198.51.100.2"), Limit::Heavy).is_zero());
+}
+
+#[test]
+fn a_public_server_with_known_names_refuses_a_rebound_domain() {
+    let mut c = config(true, None);
+    c.hosts = vec!["nexoria.fly.dev".into()];
+    assert!(c.origin_allowed(&head(&["Host: nexoria.fly.dev", "Origin: https://nexoria.fly.dev"])));
+    assert!(!c.origin_allowed(&head(&["Host: mau.exemplo.com", "Origin: https://mau.exemplo.com"])));
 }

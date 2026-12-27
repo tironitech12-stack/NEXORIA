@@ -559,6 +559,8 @@ fn other_players_do_not_read_private_plans() {
     w.people[1].player = true;
     w.people[0].life.strategy = "segredo da Ana".into();
     w.people[0].life.short_plan = "plano da Ana".into();
+    w.people[0].life.ambition = "ambicao da Ana".into();
+    w.people[0].life.cause = "causa da Ana".into();
     let mut ids = BTreeMap::from([("aa".to_string(), 0), ("bb".to_string(), 1)]);
     let mut view = |key: &str| {
         let session = Session {
@@ -575,7 +577,9 @@ fn other_players_do_not_read_private_plans() {
         )
     };
     let other = view("bb");
-    assert!(!other.contains("segredo da Ana") && !other.contains("plano da Ana"));
+    for secret in ["segredo da Ana", "plano da Ana", "ambicao da Ana", "causa da Ana"] {
+        assert!(!other.contains(secret), "{secret}");
+    }
     let own = view("aa");
     assert!(own.contains("segredo da Ana") && own.contains("plano da Ana"));
 }

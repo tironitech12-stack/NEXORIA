@@ -123,6 +123,8 @@ pub struct Config {
     pub origins: Vec<String>,
     /// Servidor exposto: aplica limites também ao loopback e exige mais do navegador.
     pub public: bool,
+    /// Nomes pelos quais o servidor público atende. Vazio: aceita o Host que vier.
+    pub hosts: Vec<String>,
 }
 impl Config {
     pub fn from_env(public: bool) -> Self {
@@ -134,7 +136,8 @@ impl Config {
                 .unwrap_or(default)
         };
         let var = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
-        let fly = var("FLY_APP_NAME").is_some();
+        let app = var("FLY_APP_NAME");
+        let fly = app.is_some();
         Self {
             max_connections: number("NEXORIA_MAX_CONNECTIONS", 256),
             max_players: number("NEXORIA_MAX_PLAYERS", 64),
@@ -145,6 +148,15 @@ impl Config {
                 .map(|v| v.split(',').map(|o| normal_origin(o.trim())).collect())
                 .unwrap_or_default(),
             public: public || fly,
+            hosts: app
+                .map(|name| format!("{name}.fly.dev").to_ascii_lowercase())
+                .into_iter()
+                .chain(var("NEXORIA_ORIGINS").iter().flat_map(|v| {
+                    v.split(',')
+                        .filter_map(|o| Some(normal_origin(o.trim()).split_once("://")?.1.to_string()))
+                        .collect::<Vec<_>>()
+                }))
+                .collect(),
         }
     }
     /// O IP que responde pelo pedido. Cabeçalho repassado só vale atrás do proxy configurado.
@@ -171,7 +183,9 @@ impl Config {
             return false;
         };
         let host = normal_origin(crate::http_header(head, "host"));
-        if self.public {
+        // Um domínio de fora apontado para este servidor manda Origin e Host iguais:
+        // quando os nomes são conhecidos, só eles (e a rede local) passam.
+        if self.public && (self.hosts.is_empty() || self.hosts.contains(&host)) {
             return authority == host;
         }
         // Servidor local: o Host também precisa ser local, contra páginas que religam o DNS.
@@ -257,7 +271,10 @@ impl Guard {
                         .is_some_and(|t| now.duration_since(t) < STRIKE_WINDOW)
             });
             if state.clients.len() >= MAX_TRACKED {
-                state.clients.retain(|_, c| c.open > 0);
+                // Mesmo com a tabela cheia, quem está banido continua banido.
+                state
+                    .clients
+                    .retain(|_, c| c.open > 0 || c.until.is_some_and(|t| t > now));
             }
         }
         let c = state.clients.entry(ip).or_default();

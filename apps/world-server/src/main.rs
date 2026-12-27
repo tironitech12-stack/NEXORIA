@@ -524,8 +524,10 @@ fn reply(
     let mut folk = w.folk();
     for (i, (entry, a)) in folk.iter_mut().zip(&w.people).enumerate() {
         if a.player && Some(i) != me {
-            entry["strategy"] = json!("");
-            entry["short_plan"] = json!("");
+            for private in ["strategy", "short_plan", "ambition", "cause", "focus", "pact"] {
+                entry[private] = json!("");
+            }
+            entry["role"] = serde_json::Value::Null;
         }
     }
     let creations: Vec<_> = w
