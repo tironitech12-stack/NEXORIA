@@ -522,9 +522,23 @@ fn reply(
         .collect();
     // O que outro jogador escreveu sobre o próprio personagem não sai para os demais.
     let mut folk = w.folk();
+    // Um acordo com outro jogador também é segredo dele, mesmo visto no parceiro.
+    let hidden: Vec<&str> = w
+        .people
+        .iter()
+        .enumerate()
+        .filter(|(i, a)| a.player && Some(*i) != me)
+        .map(|(_, a)| a.name.as_str())
+        .collect();
     for (i, (entry, a)) in folk.iter_mut().zip(&w.people).enumerate() {
+        let mine = me == Some(i);
+        if !mine && a.life.pact.as_ref().is_some_and(|p| hidden.contains(&p.with.as_str())) {
+            entry["pact"] = serde_json::json!("");
+            entry["ally"] = serde_json::json!("");
+            entry["role"] = serde_json::Value::Null;
+        }
         if a.player && Some(i) != me {
-            for private in ["strategy", "short_plan", "ambition", "cause", "focus", "pact"] {
+            for private in ["strategy", "short_plan", "ambition", "cause", "focus", "pact", "ally"] {
                 entry[private] = json!("");
             }
             entry["role"] = serde_json::Value::Null;
@@ -894,6 +908,9 @@ fn main() {
     let web_accept = web.clone();
     let (tx, rx) = mpsc::sync_channel::<Job>(64);
     let guard = Guard::new(guard::Config::from_env(env_flag("NEXORIA_PUBLIC")));
+    if guard.config.public && guard.config.hosts.is_empty() {
+        eprintln!("Servidor público sem nome: o navegador só entra pela rede local. Defina NEXORIA_ORIGINS=https://seu-dominio");
+    }
     thread::spawn(move || {
         for conn in listener.incoming().flatten() {
             let Ok(peer) = conn.peer_addr() else {
