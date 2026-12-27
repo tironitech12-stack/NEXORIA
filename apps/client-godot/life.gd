@@ -155,7 +155,7 @@ static func knowledge(a):
 	var known=0
 	for cell in a.get("atlas",[]):
 		if cell.get("seen",false):known+=1
-	s+="\nCélulas registradas · %d / 3200"%known
+	s+="\nCélulas registradas · %d / 5760"%known
 	s+="\nSaldo · %d moedas"%int(a.get("coins",0))
 	if sites.size()>=5:
 		var price=int(a.get("business",{}).get("price",0))
@@ -167,6 +167,6 @@ static func memories(a):
 	for e in a.life.milestones:
 		var t=int(e[0])
 		var p=int(e[1])
-		var cell=["","l","ll","oo","o"][int(p)/40960]+"%s%d"%[char(97+(int(p)%64)/8),int(p)%40960/512+1]
+		var cell=["","l","ll","oo","o","n","s","nn","ss"][int(p)/40960]+"%s%d"%[char(97+(int(p)%64)/8),int(p)%40960/512+1]
 		s+="\nD%d  %02d:%02d    ·    %s\n%s\n"%[1+t/1440,t/60%24,t%60,cell,e[2]]
 	return s

@@ -724,6 +724,14 @@ fn will(t: &Temper, act: &str) -> i32 {
         _ => (will(t, "roubar") + will(t, "ameacar") + will(t, "cobrar")) / 3,
     }
 }
+/// Quanto a mais o habitante escuta quem o criou nas ideias que não ferem ninguém.
+const EAR: i32 = 22;
+/// Ideia que não fere nem toma nada de ninguém: liderar, juntar gente, proteger, criar.
+fn peaceful(act: &str) -> bool {
+    civic::is_civic(act) && !matches!(act, "julgar" | "prender")
+        || super::province::is_province(act) && act != "destronar"
+        || matches!(act, "proteger" | "reconciliar" | "recrutar" | "monopolizar" | "")
+}
 fn hostile(act: &str) -> bool {
     !civic::is_civic(act)
         && !matches!(
@@ -788,7 +796,9 @@ fn mood(a: &Person, t: &Temper, tip: &Tip, act: &str, target: &str) -> Mood {
         } else {
             0
         };
-        will(t, act) + faith + weak + bond + past
+        // A palavra do próprio jogador pesa mais que a de um estranho.
+        let heard = if tip.from.is_empty() && peaceful(act) { EAR } else { 0 };
+        will(t, act) + faith + weak + bond + past + heard
     };
     match score {
         20.. => Mood::Agrees,
@@ -856,6 +866,8 @@ pub(super) fn sway(w: &Land, i: usize, c: &Chance, temper: &Temper) -> u8 {
             weight -= weight * cut * force / 10_000;
         } else {
             weight += match mood(a, temper, tip, c.act, target) {
+                Mood::Agrees if peaceful(c.act) => 70,
+                Mood::Wavers if peaceful(c.act) => 30,
                 Mood::Agrees => 55,
                 Mood::Wavers => 12,
                 Mood::Refuses => 0,
@@ -1736,6 +1748,19 @@ mod tests {
         w.tick += 1;
         w.tell("roubar", 0, 1, true, false, "Roubei".into());
         assert_eq!(sway(&w, 0, &chance("roubar", 20), &t), 20);
+    }
+    #[test]
+    fn the_player_is_heard_on_peaceful_ideas() {
+        let w = world("");
+        let t = Temper::of(&w.people[0]);
+        let tip = |from: &str| Tip {
+            act: "recrutar".into(),
+            from: from.into(),
+            ..Default::default()
+        };
+        let score = |from: &str| mood(&w.people[0], &t, &tip(from), "recrutar", "Davi");
+        assert_eq!(score(""), Mood::Agrees);
+        assert_ne!(score("?"), Mood::Agrees);
     }
     #[test]
     fn stranger_counts_less_than_the_own_player() {

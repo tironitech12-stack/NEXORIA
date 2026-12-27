@@ -323,12 +323,22 @@ pub(super) fn upkeep(w: &mut Land) {
     }
 }
 
+/// Onde cada um mora (ou está): o cliente pinta o território em volta.
+pub(super) fn spots<'a>(w: &Land, names: impl Iterator<Item = &'a String>) -> Vec<usize> {
+    names
+        .filter_map(|n| w.people.iter().find(|x| &x.name == n && x.hp > 0))
+        .map(|x| x.home.unwrap_or(x.pos))
+        .filter(|&p| p < crate::sim::AREA)
+        .collect()
+}
+
 pub(super) fn view(w: &Land) -> Value {
     json!(w.plots.civic.provinces.iter().filter_map(|(name, p)| {
         let i = w.people.iter().position(|x| x.name == p.leader && x.hp > 0)?;
         Some(json!({
             "name": name, "title": shown(&p.title, w.people[i].sex == 1),
             "leader": {"id": i, "name": p.leader}, "members": p.members.len(),
+            "spots": spots(w, p.members.iter().chain([&p.leader])),
         }))
     }).collect::<Vec<_>>())
 }

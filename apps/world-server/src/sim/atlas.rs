@@ -2,7 +2,7 @@ use super::*;
 
 pub const COLS: usize = 8;
 pub const ROWS: usize = 80;
-pub const CELLS: usize = COLS * ROWS * 5;
+pub const CELLS: usize = COLS * ROWS * 9;
 pub const SPAN: usize = 8;
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize, Debug)]
@@ -44,7 +44,7 @@ pub fn cell_name(id: usize) -> String {
     let col = (b'a' + (id % COLS) as u8) as char;
     format!(
         "{}{col}{}",
-        ["", "l", "ll", "oo", "o"][id / (COLS * ROWS)],
+        ["", "l", "ll", "oo", "o", "n", "s", "nn", "ss"][id / (COLS * ROWS)],
         id / COLS % ROWS + 1
     )
 }
@@ -74,6 +74,10 @@ pub fn parse_cell(s: &str) -> Option<usize> {
                 [.., b'l', b'l'] => 2,
                 [.., b'o', b'o'] => 3,
                 [.., b'o'] => 4,
+                [.., b'n', b'n'] => 7,
+                [.., b's', b's'] => 8,
+                [.., b'n'] => 5,
+                [.., b's'] => 6,
                 [.., b'l'] => 1,
                 _ => 0,
             };

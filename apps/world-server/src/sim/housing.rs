@@ -802,8 +802,8 @@ pub fn staged(phase: &str) -> Option<Land> {
     // Os mesmos lotes em todas as fases: cada casa evolui no próprio lugar.
     let mut lots: Vec<usize> = vec![];
     for y in (22..60).step_by(11) {
-        let mut x = 130;
-        while x < 190 && lots.len() < 12 {
+        let mut x = 258;
+        while x < 318 && lots.len() < 12 {
             let p = index(x, y);
             let dry = lot(p, TOWER).is_some_and(|(a, b)| {
                 a.iter()

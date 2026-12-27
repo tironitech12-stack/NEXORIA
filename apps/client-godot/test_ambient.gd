@@ -14,8 +14,8 @@ class FakeGame extends Node2D:
 	var demo := false
 	var cave := false
 	var land := FakeLand.new()
-	func tile_id(x, y): return ((int(x) + 128) / 64 + 3) % 5 * 40960 + int(y) * 64 + posmod(int(x), 64)
-	func point(i): return Vector2(((int(i) / 40960 + 2) % 5 - 2) * 64 + int(i) % 64, int(i) % 40960 / 64) * 24 + Vector2(12, 12)
+	func tile_id(x, y): return [7, 5, 3, 4, 0, 1, 2, 6, 8][(int(x) + 256) / 64] * 40960 + int(y) * 64 + posmod(int(x), 64)
+	func point(i): return Vector2(([4, 5, 6, 2, 3, 1, 7, 0, 8][int(i) / 40960] - 4) * 64 + int(i) % 64, int(i) % 40960 / 64) * 24 + Vector2(12, 12)
 	func tree_name(_i, _tiles = null): return "tree0"
 	func plant_name(_i, _k): return "fruit"
 	func inside_view(): return cave
@@ -33,7 +33,7 @@ func check(ok: bool, what: String):
 
 func world() -> Dictionary:
 	var tiles := []
-	tiles.resize(204800)
+	tiles.resize(368640)
 	tiles.fill(0)
 	for i in 300:
 		tiles[(10 + i / 20) * 64 + 8 + i % 20] = [3, 4, 0, 0][i % 4]

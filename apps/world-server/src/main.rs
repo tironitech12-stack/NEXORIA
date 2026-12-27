@@ -1,9 +1,11 @@
 #![recursion_limit = "256"]
 mod advisor;
 mod delta;
+mod guard;
 mod sim;
 mod skin;
 use bevy_ecs::prelude::*;
+use guard::{Guard, Limit};
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -12,9 +14,10 @@ use std::{
     collections::{BTreeMap, HashMap},
     fs,
     io::{Read, Write},
-    net::{TcpListener, TcpStream},
+    net::{IpAddr, TcpListener, TcpStream},
+    panic::{self, AssertUnwindSafe},
     path::{Path, PathBuf},
-    sync::{Mutex, mpsc},
+    sync::{Arc, Mutex, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -96,7 +99,12 @@ struct Session {
     demo: bool,
     room: String,
 }
-type Job = (Session, Request, mpsc::SyncSender<serde_json::Value>);
+type Job = (
+    Session,
+    IpAddr,
+    Request,
+    mpsc::SyncSender<serde_json::Value>,
+);
 #[derive(Serialize, Deserialize)]
 struct Room {
     land: Land,
@@ -107,24 +115,58 @@ struct LiveRoom {
     schedule: Schedule,
     accounts: BTreeMap<String, usize>,
 }
-fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
+/// Silêncio máximo de quem já entrou; o cliente consulta ao menos uma vez por segundo.
+const IDLE: Duration = Duration::from_secs(45);
+const TOO_FAST: &str = "Muitos pedidos seguidos. Espere um instante e tente de novo.";
+const TOO_MANY_LIVES: &str = "Muitas vidas criadas deste endereço. Tente de novo mais tarde.";
+fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>, guard: &Guard, ip: IpAddr) {
+    // Aperto de mão e Hello têm prazo curto: conexão muda não ocupa vaga.
+    let stream = guard::Timed::new(stream, Duration::from_secs(10));
     let mut cfg = tungstenite::protocol::WebSocketConfig::default();
     cfg.max_message_size = Some(16384);
     cfg.max_frame_size = Some(16384);
     let Ok(mut ws) = tungstenite::accept_with_config(stream, Some(cfg)) else {
         return;
     };
-    let mut session = None;
+    let mut session: Option<Session> = None;
     let mut link = delta::Link::new();
-    while let Ok(msg) = ws.read() {
-        let Ok(raw) = msg.to_text() else { break };
-        let Ok(req) = serde_json::from_str::<Request>(raw) else {
+    let mut pace = guard::Bucket::new(guard::CONNECTION, Instant::now());
+    loop {
+        let msg = match ws.read() {
+            Ok(msg) => msg,
+            Err(tungstenite::Error::Capacity(_)) => {
+                guard.strike(ip);
+                break;
+            }
+            Err(_) => break,
+        };
+        if msg.is_close() {
+            continue;
+        }
+        if !guard.trusted(ip)
+            && (!pace.take(guard::CONNECTION, Instant::now()) || !guard.allow(ip, Limit::Messages))
+        {
+            guard.strike(ip);
+            break;
+        }
+        if msg.is_ping() || msg.is_pong() {
+            continue;
+        }
+        let Some(mut req) = msg
+            .to_text()
+            .ok()
+            .and_then(|raw| serde_json::from_str::<Request>(raw).ok())
+        else {
+            guard.strike(ip);
             break;
         };
         if let Request::Hello { key, demo, room } = &req {
-            if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+            // Uma conexão é de uma pessoa só: trocar de chave nela é abuso.
+            if key.len() != 64
+                || !key.bytes().all(|b| b.is_ascii_hexdigit())
+                || session.as_ref().is_some_and(|s| s.key != *key)
+            {
+                guard.strike(ip);
                 break;
             }
             let _ = room;
@@ -134,7 +176,32 @@ fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>) {
                 room: LOCAL_ROOM.into(),
             });
         }
-        let Some(id) = session.clone() else { break };
+        let Some(id) = session.clone() else {
+            guard.strike(ip);
+            break;
+        };
+        let limit = match &req {
+            Request::Hello { .. } | Request::Poll { .. } | Request::Sprites { .. } => None,
+            Request::Connect { .. } | Request::Unlock { .. } => Some(Limit::Auth),
+            Request::Talk { .. } | Request::SelfTalk { .. } => Some(Limit::Chat),
+            Request::Create { .. } => Some(Limit::Create),
+            _ => Some(Limit::Actions),
+        };
+        let mut refused = None;
+        if let Some(limit) = limit
+            && (!guard.allow(ip, Limit::Actions) || !guard.allow(ip, limit))
+        {
+            if limit == Limit::Auth {
+                guard.strike(ip);
+            }
+            refused = Some(if limit == Limit::Create {
+                TOO_MANY_LIVES
+            } else {
+                TOO_FAST
+            });
+            req = Request::Poll { have: None };
+        }
+        let creating = matches!(req, Request::Create { .. });
         let have = match &req {
             Request::Poll { have } => *have,
             _ => None,
@@ -142,11 +209,22 @@ fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>) {
         // Um Poll sem revisão é de cliente antigo: não vale guardar o estado para ele.
         let keep = have.is_some() || !matches!(req, Request::Poll { .. });
         let (out, rx) = mpsc::sync_channel(1);
-        if tx.send((id, req, out)).is_err() {
+        if tx.send((id, ip, req, out)).is_err() {
             break;
         }
-        let Ok(answer) = rx.recv() else { break };
+        let Ok(mut answer) = rx.recv() else { break };
+        if creating && answer["error"] != "" {
+            guard.refund(ip, Limit::Create);
+        }
+        if let Some(why) = refused {
+            answer["error"] = json!(why);
+        }
         let text = link.pack(have, keep, answer);
+        // Estado completo custa banda: quem pede sem parar passa a receber mais devagar.
+        if text.len() > 200_000 {
+            thread::sleep(guard.delay(ip, Limit::Heavy));
+        }
+        ws.get_mut().deadline = Instant::now() + IDLE;
         if ws.send(tungstenite::Message::text(text)).is_err() {
             break;
         }
@@ -442,6 +520,16 @@ fn reply(
             json!([a.pos, a.look, a.hp > 0, &a.name, looks, a.sex, a.player])
         })
         .collect();
+    // O que outro jogador escreveu sobre o próprio personagem não sai para os demais.
+    let mut folk = w.folk();
+    for (i, (entry, a)) in folk.iter_mut().zip(&w.people).enumerate() {
+        if a.player && Some(i) != me {
+            for private in ["strategy", "short_plan", "ambition", "cause", "focus", "pact"] {
+                entry[private] = json!("");
+            }
+            entry["role"] = serde_json::Value::Null;
+        }
+    }
     let creations: Vec<_> = w
         .people
         .iter()
@@ -454,7 +542,7 @@ fn reply(
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
-    let mut view = json!({"audible":audible,"civilization":w.civilization(),"creations":creations,"v":1,"weather":life::weather(w.tick),"subjects":demo.then_some(&w.people),"error":error,"tick":w.tick,"depth":me.and_then(|i|w.depth.get(&w.people[i].pos)).copied().unwrap_or(0),"tiles":w.tiles,"animals":w.animals,"animal_kinds":w.animal_kinds,"people":public,"buildings":w.buildings,"plots":w.plots_view(me),"folk":w.folk(),"me":me.map(|i|&w.people[i]),"id":me,"demo":demo,"seed":w.seed,"room":room,"sector":me.map(|i| atlas::pos_name(w.people[i].pos))});
+    let mut view = json!({"audible":audible,"civilization":w.civilization(),"creations":creations,"v":1,"weather":life::weather(w.tick),"subjects":demo.then_some(&w.people),"error":error,"tick":w.tick,"depth":me.and_then(|i|w.depth.get(&w.people[i].pos)).copied().unwrap_or(0),"tiles":w.tiles,"animals":w.animals,"animal_kinds":w.animal_kinds,"people":public,"buildings":w.buildings,"plots":w.plots_view(me),"folk":folk,"me":me.map(|i|&w.people[i]),"id":me,"demo":demo,"seed":w.seed,"room":room,"sector":me.map(|i| atlas::pos_name(w.people[i].pos))});
     if let Some(l) = view
         .get_mut("me")
         .and_then(|a| a.get_mut("life"))
@@ -559,9 +647,10 @@ fn safe_file(root: &Path, url_path: &str) -> Option<PathBuf> {
     let path = root.join(relative);
     path.is_file().then_some(path)
 }
-fn write_http(stream: &mut TcpStream, status: &str, content_type: &str, body: &[u8]) {
+const SECURITY: &str = "X-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: frame-ancestors 'self'; object-src 'none'; base-uri 'self'\r\nPermissions-Policy: camera=(), microphone=(), geolocation=()\r\n";
+fn write_http(stream: &mut impl Write, status: &str, content_type: &str, body: &[u8]) {
     let header = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n{SECURITY}Cache-Control: no-cache\r\nConnection: close\r\n\r\n",
         body.len()
     );
     let _ = stream.write_all(header.as_bytes());
@@ -594,8 +683,8 @@ fn file_tag(path: &Path, meta: &fs::Metadata) -> String {
         .insert(path.to_path_buf(), (stamp.0, stamp.1, tag.clone()));
     tag
 }
-fn serve_http(mut stream: TcpStream, web: Option<&Path>) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+fn serve_http(stream: TcpStream, web: Option<&Path>, public: bool) {
+    let mut stream = guard::Timed::new(stream, Duration::from_secs(5));
     let mut buf = vec![0; 16384];
     let Ok(n) = stream.read(&mut buf) else { return };
     let request = String::from_utf8_lossy(&buf[..n]);
@@ -606,6 +695,8 @@ fn serve_http(mut stream: TcpStream, web: Option<&Path>) {
         write_http(&mut stream, "405 Method Not Allowed", "text/plain", b"GET");
         return;
     }
+    // Um download lento tem prazo; depois disso a vaga volta.
+    stream.deadline = Instant::now() + Duration::from_secs(600);
     if path == "/health" {
         write_http(&mut stream, "200 OK", "text/plain", b"ok");
         return;
@@ -629,7 +720,6 @@ fn serve_http(mut stream: TcpStream, web: Option<&Path>) {
         return;
     };
     let Ok(meta) = input.metadata() else { return };
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
     // A imagem de produção traz `arquivo.br` e `arquivo.gz` ao lado do original.
     let accepted = http_header(&request, "accept-encoding").to_ascii_lowercase();
     let packed = [("br", "br"), ("gzip", "gz")]
@@ -650,16 +740,19 @@ fn serve_http(mut stream: TcpStream, web: Option<&Path>) {
         }
         None => (String::new(), meta),
     };
+    if public {
+        extra += "Strict-Transport-Security: max-age=31536000\r\n";
+    }
     extra += &format!("Vary: Accept-Encoding\r\nETag: \"{tag}\"\r\n");
     if http_header(&request, "if-none-match").contains(&format!("\"{tag}\"")) {
         let header = format!(
-            "HTTP/1.1 304 Not Modified\r\nCache-Control: no-cache\r\n{extra}Connection: close\r\n\r\n"
+            "HTTP/1.1 304 Not Modified\r\nCache-Control: no-cache\r\n{SECURITY}{extra}Connection: close\r\n\r\n"
         );
         let _ = stream.write_all(header.as_bytes());
         return;
     }
     let header = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\n{extra}Cache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\n{extra}{SECURITY}Cache-Control: no-cache\r\nConnection: close\r\n\r\n",
         mime(&file),
         meta.len()
     );
@@ -667,30 +760,79 @@ fn serve_http(mut stream: TcpStream, web: Option<&Path>) {
         let _ = std::io::copy(&mut input, &mut stream);
     }
 }
-fn is_websocket(stream: &TcpStream) -> bool {
+/// Espia o cabeçalho sem consumir: quem atende depois lê o pedido inteiro.
+fn read_head(stream: &TcpStream) -> Option<String> {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let start = Instant::now();
     let mut buf = [0; 16384];
     while start.elapsed() < Duration::from_secs(5) {
-        let Ok(n) = stream.peek(&mut buf) else {
-            return false;
-        };
+        let n = stream.peek(&mut buf).ok()?;
         if n == 0 {
-            return false;
+            return None;
         }
         if let Some(end) = buf[..n].windows(4).position(|v| v == b"\r\n\r\n") {
-            return String::from_utf8_lossy(&buf[..end]).lines().any(|line| {
-                line.split_once(':').is_some_and(|(k, v)| {
-                    k.eq_ignore_ascii_case("upgrade") && v.trim().eq_ignore_ascii_case("websocket")
-                })
-            });
+            return Some(String::from_utf8_lossy(&buf[..end]).into_owned());
         }
         if n == buf.len() {
             break;
         }
         thread::sleep(Duration::from_millis(5));
     }
-    false
+    None
+}
+fn refuse(mut stream: TcpStream, status: &str) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
+    // Fechar com o pedido por ler derruba a resposta junto.
+    let _ = stream.read(&mut [0; 16384]);
+    write_http(&mut stream, status, "text/plain", b"blocked");
+}
+/// Porta de entrada: decide quem passa antes de gastar memória ou tempo do mundo.
+fn handle(
+    stream: TcpStream,
+    peer: IpAddr,
+    guard: &Arc<Guard>,
+    slot: Option<guard::Permit>,
+    tx: mpsc::SyncSender<Job>,
+    web: Option<&Path>,
+) {
+    let Some(head) = read_head(&stream) else {
+        return;
+    };
+    let public = guard.config.public;
+    let target = head.split_whitespace().nth(1).unwrap_or("");
+    let upgrade = http_header(&head, "upgrade").eq_ignore_ascii_case("websocket");
+    // A checagem de saúde da hospedagem nunca é limitada.
+    if target == "/health" && !upgrade {
+        serve_http(stream, web, public);
+        return;
+    }
+    let ip = guard.config.client_ip(peer, &head);
+    if guard.banned(ip) {
+        return refuse(stream, "429 Too Many Requests");
+    }
+    let Some(_slot) = slot.or_else(|| guard.address(ip)) else {
+        return refuse(stream, "429 Too Many Requests");
+    };
+    if guard.crowded() {
+        return refuse(stream, "503 Service Unavailable");
+    }
+    if upgrade {
+        if !guard.config.origin_allowed(&head) {
+            guard.strike(ip);
+            return refuse(stream, "403 Forbidden");
+        }
+        let Some(_player) = guard.player() else {
+            return refuse(stream, "503 Service Unavailable");
+        };
+        serve(stream, tx, guard, ip);
+    } else {
+        if !guard.allow(ip, Limit::Http) {
+            guard.strike(ip);
+            return refuse(stream, "429 Too Many Requests");
+        }
+        serve_http(stream, web, public);
+    }
 }
 fn main() {
     if std::env::args().any(|a| a == "--bench") {
@@ -751,16 +893,31 @@ fn main() {
     let web = web_root();
     let web_accept = web.clone();
     let (tx, rx) = mpsc::sync_channel::<Job>(64);
+    let guard = Guard::new(guard::Config::from_env(env_flag("NEXORIA_PUBLIC")));
     thread::spawn(move || {
         for conn in listener.incoming().flatten() {
+            let Ok(peer) = conn.peer_addr() else {
+                continue;
+            };
+            let peer = peer.ip();
+            let Some(total) = guard.connection() else {
+                continue;
+            };
+            // Sem proxy o endereço já é conhecido: recusa antes de abrir uma thread.
+            let slot = if guard.config.ip_header.is_none() {
+                let Some(slot) = guard.address(guard::ip_key(peer)) else {
+                    continue;
+                };
+                Some(slot)
+            } else {
+                None
+            };
             let sender = tx.clone();
             let web = web_accept.clone();
-            thread::spawn(move || {
-                if is_websocket(&conn) {
-                    serve(conn, sender);
-                } else {
-                    serve_http(conn, web.as_deref());
-                }
+            let guard = guard.clone();
+            let _ = thread::Builder::new().spawn(move || {
+                let _total = total;
+                handle(conn, peer, &guard, slot, sender, web.as_deref());
             });
         }
     });
@@ -783,10 +940,18 @@ fn main() {
             && code.bytes().all(|b| b.is_ascii_graphic())
     });
     let mut advisors = vec![(advisor::Advisor::new(), None::<Instant>)];
+    // Com GPT aberto, cada chave nova custaria processos e chamadas pagas sem teto.
+    let ai_sessions: usize = std::env::var("NEXORIA_AI_SESSIONS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(8);
+    let mut hosted_by = HashMap::<String, IpAddr>::new();
     // Keep speech on the server until the exact tick when both people can hear each other.
     let mut approaching = BTreeMap::<usize, (usize, String)>::new();
     let mut blocked = false;
     let mut retry = Instant::now();
+    let mut changed = false;
+    let mut saved_at = Instant::now();
     loop {
         let mut dirty = false;
         if !blocked && Instant::now() >= next {
@@ -832,9 +997,9 @@ fn main() {
             }
         }
         let mut pending = vec![];
-        for (session, req, out) in rx.try_iter().take(32) {
+        for (session, ip, req, out) in rx.try_iter().take(32) {
             demo_on |= session.demo;
-            dirty |= matches!(
+            changed |= matches!(
                 req,
                 Request::SelfTalk { .. }
                     | Request::Talk { .. }
@@ -850,30 +1015,43 @@ fn main() {
             if session.demo {
                 let mut land = demo_world.0.resource_mut::<Land>();
                 let mut accounts = BTreeMap::new();
-                let packet: serde_json::Value = serde_json::from_str(&reply(
-                    &mut land,
-                    &mut accounts,
-                    session,
-                    if blocked {
-                        Request::Poll { have: None }
-                    } else {
-                        req
-                    },
-                    "DEMO",
-                ))
-                .unwrap();
+                let req = if blocked {
+                    Request::Poll { have: None }
+                } else {
+                    req
+                };
+                // Sem resposta a conexão cai; o mundo segue para os outros.
+                let Ok(raw) = panic::catch_unwind(AssertUnwindSafe(|| {
+                    reply(&mut land, &mut accounts, session, req, "DEMO")
+                })) else {
+                    continue;
+                };
+                let packet: serde_json::Value = serde_json::from_str(&raw).unwrap();
                 pending.push((out, packet, blocked));
                 continue;
             }
             let room_code = LOCAL_ROOM.to_string();
             let live = rooms.get_mut(&room_code).unwrap();
+            if ai_open && advisors.len() > ai_sessions {
+                // Vaga parada há dez minutos volta para a fila; a thread dela termina junto.
+                let mut first = true;
+                advisors.retain(|(_, seen)| {
+                    std::mem::take(&mut first)
+                        || seen.is_some_and(|t| t.elapsed() < Duration::from_secs(600))
+                });
+                hosted_by.retain(|key, _| advisors.iter().any(|(a, _)| a.allowed(key)));
+            }
             let mut slot = advisors.iter().position(|(a, _)| a.allowed(&session.key));
             let connecting = matches!(&req, Request::Connect { .. } | Request::Unlock { .. });
-            let unlocked =
-                matches!(&req, Request::Unlock { token } if access.as_ref() == Some(token));
+            let unlocked = matches!(&req, Request::Unlock { token }
+                if access.as_ref().is_some_and(|code| guard::same_secret(code, token)));
             // With a code, only two profiles per server run (slot 0 is the local one).
-            if slot.is_none() && (ai_open || unlocked && advisors.len() < 3) {
+            let open_slot = ai_open
+                && advisors.len() <= ai_sessions
+                && hosted_by.values().filter(|&&v| v == ip).count() < 2;
+            if slot.is_none() && (open_slot || unlocked && advisors.len() < 3) {
                 slot = Some(advisors.len());
+                hosted_by.insert(session.key.clone(), ip);
                 advisors.push((advisor::Advisor::hosted(session.key.clone()), None));
             }
             if let Request::Connect { token } = &req
@@ -960,14 +1138,13 @@ fn main() {
                 dirty = true;
             }
             let mut land = live.world.resource_mut::<Land>();
-            let mut packet: serde_json::Value = serde_json::from_str(&reply(
-                &mut land,
-                &mut live.accounts,
-                session,
-                req,
-                &room_code,
-            ))
-            .unwrap();
+            let accounts = &mut live.accounts;
+            let Ok(raw) = panic::catch_unwind(AssertUnwindSafe(|| {
+                reply(&mut land, accounts, session, req, &room_code)
+            })) else {
+                continue;
+            };
+            let mut packet: serde_json::Value = serde_json::from_str(&raw).unwrap();
             if packet["error"] == ""
                 && let Some(text) = chat
                 && let Some(i) = owner_index
@@ -1000,7 +1177,13 @@ fn main() {
             }
             pending.push((out, packet, blocked));
         }
-        if dirty || (blocked && Instant::now() >= retry) {
+        // Pedidos não forçam mais que cinco gravações por segundo; o tick grava de qualquer forma.
+        if dirty
+            || (changed && saved_at.elapsed() >= Duration::from_millis(200))
+            || (blocked && Instant::now() >= retry)
+        {
+            changed = false;
+            saved_at = Instant::now();
             // Serialize borrowed state directly, avoiding a JSON tree per tile.
             #[derive(Serialize)]
             struct RoomRef<'a> {
