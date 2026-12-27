@@ -21,6 +21,12 @@ advisor.ollama_models = lambda: []
 advisor.openai_models = lambda: []
 
 assert advisor.run({}) == ["jev-1.16.0"]
+picks.update(atitude="topar", acao="pescar", tom="direto")
+talk = advisor.run({"model": "jev-1.16.0", "chat": "vai pescar", "nome": "Lia", "personalidade": "calma"})
+assert talk == {"fala": "Certo. Vou pescar agora.", "acao": "pescar", "atitude": "topar"}, talk
+assert sent[-1][1]["state"]["personalidade"] == "calma" and sent[-1][1]["state"]["chat"] == "vai pescar"
+assert "personalidade" in sent[-1][1]["questions"]["atitude"]["instructions"]
+picks.clear()
 one = advisor.run({"model": "jev-1.16.0", "nome": "Lia", "outros": [{"nome": "Davi"}]})
 assert one == {"acao": "encontrar", "alvo": "Davi", "motivo": "Escolha do Jev · 80% de confiança"}, one
 assert sent[-1][0] == "https://api.typesafe.ai/v1/systemone" and sent[-1][2] == "fake"
@@ -71,7 +77,7 @@ advisor.fetch = jev_fetch
 del os.environ["OPENAI_API_KEY"]
 
 before = len(sent)
-assert advisor.run({"model": "jev-1.16.0", "chat": "oi"}) is None and len(sent) == before
+assert advisor.run({"model": "jev-1.16.0", "council": True}) is None and len(sent) == before
 del os.environ["TYPESAFE_API_KEY"]
 assert advisor.run({}) == []
 print("JEV OK")

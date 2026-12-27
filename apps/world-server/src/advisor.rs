@@ -172,11 +172,14 @@ impl Advisor {
         {
             status = "Consultando modelos…".into();
             thread::spawn(move || {
+                // Cada pedido no seu fio: a conversa não espera a decisão automática de
+                // outro morador terminar. O ritmo dos pedidos já limita quantos andam juntos.
                 while let Ok(task) = jobs.recv() {
-                    let answer = call(&task, token.as_deref()).unwrap_or(Value::Null);
-                    if out.send((task, answer)).is_err() {
-                        break;
-                    }
+                    let (out, token) = (out.clone(), token.clone());
+                    thread::spawn(move || {
+                        let answer = call(&task, token.as_deref()).unwrap_or(Value::Null);
+                        let _ = out.send((task, answer));
+                    });
                 }
             });
             let _ = tx.send(json!({}));
@@ -221,8 +224,10 @@ impl Advisor {
         if user.model.is_empty() || !self.models.contains(&user.model) {
             return;
         }
-        if user.model.starts_with("jev-") {
-            self.status = "Jev decide as ações · a conversa usa a IA local".into();
+        // O Jev escolhe, não escreve: não há o que dizer no lugar de outro jogador.
+        let jev = user.model.starts_with("jev-");
+        if jev && i != owner && a.player {
+            self.status = "Mensagem entregue ao jogador".into();
             return;
         }
         if self.chat_pending.is_some() {
@@ -281,6 +286,9 @@ impl Advisor {
             task["histórico"] = json!(talk);
             task["chat"] = json!(text);
             task["personalidade"] = json!(a.prompt);
+        }
+        if jev && guide::concerns(w, i, text) {
+            return; // conselho sobre trama: a resposta local já é a decisão
         }
         if guide::concerns(w, i, text) {
             // A pessoa já pesou o conselho (ou decidiu o que contar): o modelo só dá a voz.
@@ -461,7 +469,10 @@ impl Advisor {
                     self.status = "Desmonte em andamento · resposta local".into();
                     continue;
                 }
-                if let Some(answer) = result.as_str().filter(|v| !v.trim().is_empty()) {
+                let said = result
+                    .as_str()
+                    .or_else(|| result.get("fala").and_then(Value::as_str));
+                if let Some(answer) = said.filter(|v| !v.trim().is_empty()) {
                     let history = if task["jogador"] == true {
                         &mut a.life.player_chat
                     } else {
@@ -482,6 +493,35 @@ impl Advisor {
                                 w.people[owner].chat.iter_mut().find(|l| **l == entry)
                         {
                             *player_line = copy;
+                        }
+                    }
+                    // Topou na conversa: é isso que a pessoa vai fazer agora.
+                    if result["atitude"] == "topar"
+                        && let Some(goal) = result["acao"].as_str()
+                    {
+                        let tick = w.tick;
+                        let a = &mut w.people[i];
+                        if matches!(
+                            goal,
+                            "explorar"
+                                | "minerar"
+                                | "caçar"
+                                | "madeira"
+                                | "caverna"
+                                | "construir"
+                                | "ficar"
+                                | "descansar"
+                                | "pescar"
+                        ) && a.life.pact.is_none()
+                            && (!a.player || (a.manual.is_empty() && a.walk.is_none()))
+                        {
+                            a.focus = goal.into();
+                            a.until = tick + 180;
+                            a.life.ai_goal = goal.into();
+                            a.life.ai_until = a.until;
+                            a.life.mind = task["model"].as_str().unwrap_or("IA").into();
+                            a.life.short_plan = "Decidi depois da nossa conversa".into();
+                            a.trace(tick, &format!("Conversa · decidi {goal}"));
                         }
                     }
                 } else {
@@ -676,6 +716,7 @@ impl Advisor {
         if !hosted_world
             && !owner_due
             && self.chat_pending.is_none()
+            && !model.starts_with("jev-")
             && Instant::now() >= self.next_council
         {
             let pending = w.people.iter().enumerate().find_map(|(i, a)| {
@@ -963,6 +1004,38 @@ mod tests {
         advisor.update(&mut w, &accounts);
         assert!(w.people[0].chat[0].contains("Assistente · teste · Bia"));
         assert!(!w.people[1].chat[0].contains("Assistente"));
+    }
+
+    #[test]
+    fn jev_decides_from_the_conversation() {
+        let mut w = Land::new(518, false);
+        w.add("Ana", 0, 0);
+        w.people[0].player = true;
+        w.people[0].model = "jev-1.16.0".into();
+        let accounts = BTreeMap::from([("owner".into(), 0)]);
+        let (tx, jobs) = mpsc::sync_channel(1);
+        let (out, rx) = mpsc::channel();
+        let mut advisor = Advisor {
+            models: vec!["jev-1.16.0".into()],
+            status: String::new(),
+            owner: Some("owner".into()),
+            tx,
+            rx,
+            next_owner: Some(Instant::now() + Duration::from_secs(90)),
+            next_council: Instant::now(),
+            next: Instant::now() + Duration::from_secs(90),
+            cursor: 0,
+            chat_pending: None,
+        };
+        w.people[0].life.player_chat.push_front("Você  ·  vai pescar\nAna  ·  talvez".into());
+        advisor.chat_to(&w, 0, "vai pescar", true);
+        let task = jobs.try_recv().expect("a conversa chega ao Jev");
+        assert!(task.get("personalidade").is_some() && task["jogador"] == true);
+        let answer = json!({"fala":"Certo. Vou pescar agora.","acao":"pescar","atitude":"topar"});
+        out.send((task, answer)).unwrap();
+        advisor.update(&mut w, &accounts);
+        assert!(w.people[0].life.player_chat[0].contains("Vou pescar agora."));
+        assert_eq!(w.people[0].focus, "pescar");
     }
 
     #[test]
