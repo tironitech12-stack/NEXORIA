@@ -135,19 +135,22 @@ func decorate(kinds:PackedByteArray):
 			var at:=Vector2(x,y)
 			if at.distance_to(anchors[cells[o]]+Vector2(0,6))<22:continue
 			var col:=x*STEP-256
-			var snow:=col<-128
-			var sand:=col>=192
+			var snow:=col<Extremes.SNOW_END
 			var name:=""
 			var size_:=15.0
 			if kinds[o]==24:
-				name="pico_neve" if snow else "pico"
-				size_=13.0+n%8
-			elif snow:
-				name="yeti" if n%41==0 else ("urso" if n%29==0 else ("pinguim" if n%17==0 else ("iglu" if n%13==0 else ("pinho_neve" if n%3!=0 else ""))))
-				if name in ["yeti","iglu","urso"]:size_=14.0
-			elif sand:
-				name="camelo" if n%19==0 else ("escorpiao" if n%31==0 else ("palmeira" if n%9==0 else ("cacto" if n%3==0 else ("osso" if n%23==0 else ""))))
-				if name in ["escorpiao","osso"]:size_=9.0
+				name=("neve" if snow else "rocha")+str(n%Extremes.VARIANTS)
+				size_=18.0+n%10
+			elif Extremes.far(col):
+				var area:=Extremes.zone(col,y*STEP)
+				if n%3==0: # o bicho da área
+					var list:Array=Extremes.FAUNA[area]
+					name=list[(n/3)%list.size()][0]
+					size_=12.0
+				else:
+					name=[["iceberg","cristal_gelo"],["pinho_neve","pinho_neve","tronco_neve"],["cristal_aurora","termal","pinho_neve"],["iglu","iglu","totem","boneco","treno"],
+						["cacto","rola","osso"],["mesa","arco","mesa"],["palmeira","palmeira","flower"],["coluna","obelisco","piramide","coluna_quebrada"]][area][(n/7)%[2,3,3,5,3,3,3,4][area]]
+					if name in ["piramide","arco","iglu"]:size_=17.0
 			else:
 				var biome:int=game.biomes.inland(col,y*STEP,0)
 				if biome==4:name="tree%d"%(n%2)
@@ -157,7 +160,7 @@ func decorate(kinds:PackedByteArray):
 				elif n%3==0:name="tree%d"%(n%6)
 				elif n%11==0:name="mushroom"
 				if name in ["flower","mushroom","stone","bush"]:size_=8.0
-			if name!="" and (name.begins_with("pico") or game.art.has(name)):marks.append([at,name,size_])
+			if name!="" and (Extremes.hills.has(name) or game.art.has(name)):marks.append([at,name,size_])
 
 func refresh():
 	wait=0
@@ -271,14 +274,8 @@ func _draw():
 	for m in marks:
 		var at:Vector2=frame.position+m[0]*scale_
 		var high:float=m[2]*scale_*0.7
-		if m[1].begins_with("pico"):
-			var rock:=Color("77849a") if m[1]=="pico_neve" else Color("8a6448")
-			draw_colored_polygon(PackedVector2Array([at+Vector2(-high*0.7,0),at+Vector2(0,-high),at+Vector2(high*0.7,0)]),rock)
-			draw_colored_polygon(PackedVector2Array([at+Vector2(0,-high),at+Vector2(high*0.7,0),at+Vector2(high*0.1,0)]),rock.darkened(0.3))
-			if m[1]=="pico_neve":draw_colored_polygon(PackedVector2Array([at+Vector2(-high*0.25,-high*0.64),at+Vector2(0,-high),at+Vector2(high*0.25,-high*0.64)]),Color.WHITE)
-			continue
-		var tex:Texture2D=game.art[m[1]]
-		var dims:=tex.get_size()*(high/tex.get_height())
+		var tex:Texture2D=Extremes.hills[m[1]] if Extremes.hills.has(m[1]) else game.art[m[1]]
+		var dims:=tex.get_size()*(high/maxf(tex.get_height(),tex.get_width()*0.9))
 		draw_texture_rect(tex,Rect2((at-Vector2(dims.x/2,dims.y)).round(),dims),false)
 	var font:=ThemeDB.fallback_font
 	centered(font,Vector2(view.x/2,40),"Quem domina o vale",32,Color.WHITE)

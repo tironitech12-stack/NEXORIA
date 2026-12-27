@@ -88,6 +88,8 @@ pub struct Tip {
     pub against: bool,
     /// Morador que aconselhou; vazio quando foi o jogador da própria pessoa.
     pub from: String,
+    /// Já foi cumprido (ou tentado): não recomeça sozinho.
+    pub tried: bool,
 }
 /// Lado sombrio (e a reparação) de cada pessoa. Fica em `life.shade`.
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
@@ -269,10 +271,33 @@ impl Land {
         for i in 0..self.people.len() {
             if self.people[i].life.shade.scheme.is_some() {
                 self.pursue(i);
+            } else if t.is_multiple_of(5) && self.at_ease(i) && self.keep_word(i) {
             } else if t >= self.people[i].life.shade.next && self.at_ease(i) {
                 self.ponder(i);
             }
         }
+    }
+    /// Quem topou o conselho de quem o criou cumpre assim que houver como, sem sorteio
+    /// e sem esperar o modelo externo. O que não dá ainda fica guardado até dar.
+    fn keep_word(&mut self, i: usize) -> bool {
+        let pending = |t: &Tip| t.from.is_empty() && !t.against && !t.tried;
+        if !self.people[i].life.shade.tips.iter().any(pending) {
+            return false;
+        }
+        let Some(c) = self
+            .chances(i)
+            .into_iter()
+            .find(|c| guide::vowed(self, i, c))
+        else {
+            return false;
+        };
+        let target = self.people[c.target].name.clone();
+        for tip in &mut self.people[i].life.shade.tips {
+            if pending(tip) && guide::covers(tip, c.act, &target) {
+                tip.tried = true;
+            }
+        }
+        self.begin(i, c, "jogador")
     }
     /// IA local: sorteio pesado, com "nada" sempre forte. Com modelo externo, espera por ele.
     fn ponder(&mut self, i: usize) {

@@ -311,6 +311,9 @@ func place(c: Chunk, i: int, k: int, p: Vector2, row: int, tiles: Array):
 		s = game.building_scale(k)
 	add(c, row, n, p, s, i)
 
+const BIG := {"iglu": 3.0, "piramide": 6.0, "arco": 3.6, "mesa": 3.0, "termal": 3.0, "iceberg": 3.2, "coluna": 2.8, "coluna_quebrada": 2.4,
+	"obelisco": 3.2, "totem": 2.8, "treno": 2.0, "pinho_neve": 2.3, "cacto": 2.2, "palmeira": 2.7, "cristal_gelo": 2.2, "cristal_aurora": 2.6, "boneco": 2.0}
+
 func wild(c: Chunk, cell: Array, tiles: Array):
 	var i: int = cell[0]
 	var row: int = cell[3]
@@ -323,7 +326,7 @@ func wild(c: Chunk, cell: Array, tiles: Array):
 			oasis = oasis or int(tiles[game.tile_id(x, y)]) == 1
 	var n: String = game.Extremes.scenery(i, cell[1], col, row, oasis)
 	if n != "":
-		add(c, row, n, cell[2] + Vector2(0, 6), 2.6 if n == "iglu" else 1.5, i)
+		add(c, row, n, cell[2] + Vector2(0, 6), BIG.get(n, 1.5) * (0.85 + (i % 7) * 0.05), i)
 
 func add(c: Chunk, row: int, n: String, p: Vector2, s: float, i: int):
 	var tex: Texture2D = game.art[n]

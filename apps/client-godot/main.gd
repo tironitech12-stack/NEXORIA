@@ -496,6 +496,7 @@ func _draw():
 		if key=="" or art.get(key)==null:continue
 		var base=point(int(mark.pos))+Vector2(0,6)
 		if near.has_point(base):movers.append([base.y,base,key,1.0])
+	movers.append_array(Extremes.wildlife(near,elapsed,moves.calm,func(col,row):return int(data.tiles[tile_id(col,row)])))
 	movers.sort_custom(func(a,b):return a[0]<b[0])
 	# Quem está logo atrás de uma árvore ou casa: a linha dela fica transparente ali.
 	var behind={}
@@ -569,7 +570,12 @@ func covers(foot,people):
 	return false
 
 func draw_mover(o,behind):
-	if o.size()==6:
+	if o.size()==7: # bicho das áreas do extremo, virado para onde anda
+		var pic:Texture2D=art[o[2]]
+		var dims:Vector2=pic.get_size()*o[3]
+		draw_circle(o[1]+Vector2(0,-1),dims.x*0.28,Color(0.03,0.1,0.15,0.18))
+		draw_texture_rect(pic,Rect2((o[1]-Vector2(dims.x/2,dims.y)).round(),Vector2(-dims.x if o[4] else dims.x,dims.y)),false)
+	elif o.size()==6:
 		if data.get('id')!=o[4] or not FX.busy(worker()):moves.person(self,o[4])
 	elif o.size()==5:moves.animal(self,o[4])
 	elif o[2].begins_with("work_") and covers(o[1],behind.get(floori(o[1].y/24),[])):
