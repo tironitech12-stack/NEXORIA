@@ -825,7 +825,7 @@ fn strength(w: &Land, i: usize, tip: &Tip, act: &str, target: &str) -> i32 {
         ((STALE - age) * 100 / (STALE - FRESH)) as i32
     }
 }
-fn covers(tip: &Tip, act: &str, target: &str) -> bool {
+pub(super) fn covers(tip: &Tip, act: &str, target: &str) -> bool {
     if !tip.target.is_empty() && tip.target != target {
         return false;
     }
@@ -876,6 +876,23 @@ pub(super) fn sway(w: &Land, i: usize, c: &Chance, temper: &Temper) -> u8 {
         }
     }
     weight.clamp(0, 100) as u8
+}
+/// Conselho do próprio jogador, aceito e ainda por cumprir, que esta chance atende.
+pub(super) fn vowed(w: &Land, i: usize, c: &Chance) -> bool {
+    let a = &w.people[i];
+    let t = Temper::of(a);
+    let target = w.people[c.target].name.as_str();
+    !never(a, &t, c.act)
+        && a.life.shade.tips.iter().any(|tip| {
+            tip.from.is_empty()
+                && !tip.against
+                && !tip.tried
+                && !tip.act.is_empty()
+                && tip.act != "desconfiar"
+                && covers(tip, c.act, target)
+                && strength(w, i, tip, c.act, target) > 0
+                && mood(a, &t, tip, c.act, target) == Mood::Agrees
+        })
 }
 /// A decisão local seguiu um conselho aceito?
 pub(super) fn urged(w: &Land, i: usize, c: &Chance) -> bool {
@@ -938,6 +955,7 @@ pub(crate) fn hint(w: &mut Land, i: usize, text: &str) -> bool {
                     at: t,
                     against,
                     from: from.clone(),
+                    ..Default::default()
                 };
                 if act == "fundar" && !against {
                     let name = w.people[i].name.clone();
@@ -1209,7 +1227,7 @@ fn answer(a: &Person, t: &Temper, tip: &Tip, mood: Mood, ready: bool, salt: usiz
                     "Era o que eu queria ouvir.",
                 ],
             );
-            format!("{head} {why} Vou procurar a hora certa de {deed}.")
+            format!("{head} {why} Vou tratar de {deed} agora.")
         }
         (Mood::Agrees, false) => {
             let head = pick(
@@ -1221,7 +1239,7 @@ fn answer(a: &Person, t: &Temper, tip: &Tip, mood: Mood, ready: bool, salt: usiz
                 ],
             );
             format!(
-                "{head} {why} Só que agora não vejo como {deed}. Se surgir a chance, eu penso nisso."
+                "{head} {why} Agora ainda não dá para {deed}. Assim que der, eu faço."
             )
         }
         (Mood::Wavers, _) => {
@@ -1761,6 +1779,24 @@ mod tests {
         let score = |from: &str| mood(&w.people[0], &t, &tip(from), "recrutar", "Davi");
         assert_eq!(score(""), Mood::Agrees);
         assert_ne!(score("?"), Mood::Agrees);
+    }
+    #[test]
+    fn an_agreed_idea_is_carried_out_without_a_dice_roll() {
+        let mut w = world("");
+        w.people[0].life.shade.tips.push_front(Tip {
+            act: "recrutar".into(),
+            at: w.tick,
+            ..Default::default()
+        });
+        // Mesmo com um modelo externo tendo acabado de decidir outra coisa.
+        w.tick = 100;
+        w.people[0].life.shade.minded = w.tick;
+        w.people[0].life.shade.next = w.tick + 1000;
+        assert!(w.chances(0).iter().any(|c| vowed(&w, 0, c)), "sem chance de recrutar");
+        w.schemes();
+        let shade = &w.people[0].life.shade;
+        assert_eq!(shade.scheme.as_ref().map(|s| s.act.as_str()), Some("recrutar"));
+        assert!(shade.tips[0].tried);
     }
     #[test]
     fn stranger_counts_less_than_the_own_player() {
