@@ -542,6 +542,10 @@ fn reply(
             }
             entry["role"] = serde_json::Value::Null;
         }
+        // Fala se ouve de perto; de longe ninguém sabe o que foi dito.
+        if !mine && !me.is_some_and(|m| w.can_hear(m, i)) {
+            entry["dialogue"] = serde_json::json!("");
+        }
     }
     let creations: Vec<_> = w
         .people

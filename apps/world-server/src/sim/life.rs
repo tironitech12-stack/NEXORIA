@@ -307,3 +307,28 @@ mod tests {
         assert!(a.life.sleep > 80 && a.life.hygiene < 40)
     }
 }
+
+impl super::Person {
+    /// Acordo encerrado não deixa plano nem fala para trás: o que foi combinado com um
+    /// jogador não pode reaparecer depois na ficha de quem combinou.
+    pub(crate) fn drop_pact(&mut self) {
+        if self.life.pact.take().is_some() {
+            self.life.strategy.clear();
+            self.life.short_plan.clear();
+            self.life.last_line.clear();
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn an_ended_pact_leaves_no_words_behind() {
+    let mut w = super::Land::new(518, false);
+    w.add("Bia", 1, 1);
+    let a = &mut w.people[0];
+    a.life.pact = Some(Pact::default());
+    a.life.strategy = "combinado".into();
+    a.life.last_line = "combinado".into();
+    a.drop_pact();
+    assert!(a.life.pact.is_none() && a.life.strategy.is_empty() && a.life.last_line.is_empty());
+}

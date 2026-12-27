@@ -483,7 +483,7 @@ impl Land {
                 if a.hp > 0 && !pact.with.is_empty() {
                     a.note(t, &format!("O combinado com {} terminou.", pact.with));
                 }
-                a.life.pact = None;
+                a.drop_pact();
                 if a.seek == pact.with {
                     a.seek.clear();
                 }
@@ -785,8 +785,8 @@ impl Land {
         self.people[i].hear_from(Some(j), talk.clone());
         self.people[j].hear_from(Some(i), talk);
         if !agreed {
-            self.people[i].life.pact = None;
-            self.people[j].life.pact = None;
+            self.people[i].drop_pact();
+            self.people[j].drop_pact();
             self.people[i].note(tick, &format!("Não combinamos nada com {other}."));
             self.people[j].note(tick, &format!("Não combinamos nada com {name}."));
             return;

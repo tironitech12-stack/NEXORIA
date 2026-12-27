@@ -92,7 +92,7 @@ impl Person {
         self.hail.clear();
         self.seek.clear();
         self.seek_cell = None;
-        self.life.pact = None;
+        self.drop_pact();
         self.wait = 0;
         self.duration = 0;
         self.prey = None;
