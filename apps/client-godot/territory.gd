@@ -21,7 +21,8 @@ const REGIONS:=[
 
 var game
 var cells:=PackedInt32Array() # ponto -> região, ou -1 para água
-var shade:=PackedFloat32Array() # relevo: escurece serras e mata
+var ground:=PackedColorArray() # cor do terreno em cada ponto
+var marks:=[]        # [ponto, figura, altura]
 var picture: ImageTexture
 var domains:=[]      # {label, detail, color, spots:[Vector2 em blocos], band:bool}
 var owners:=[]       # região -> índice do domínio ou -1
@@ -77,25 +78,86 @@ static func region_at(col:float,row:float)->int:
 			best=k
 	return best
 
-# Feito uma vez: o contorno das regiões acompanha o litoral e o relevo do mundo.
+# Chão de cada bioma do vale, na ordem de biomes.gd: campina, brejo, campo, mata, pinhal,
+# encosta, praia, gruta e cerrado.
+const GROUND:=["6fae4a","3f9a7a","a9c24a","2f7d44","4c7c5e","9a9a86","e4cd8a","6a6f86","c9a24e"]
+
+# Feito uma vez: as regiões, as cores do terreno e os enfeites acompanham o mundo de verdade.
 func survey():
 	var tiles:Array=game.data.tiles
 	cells.resize(W*H)
-	shade.resize(W*H)
+	ground.resize(W*H)
+	var kinds:=PackedByteArray()
+	kinds.resize(W*H)
 	for y in H:
 		for x in W:
 			var col:=x*STEP-256
-			var k:=int(tiles[game.tile_id(col,y*STEP)])
+			var row:=y*STEP
+			var k:=int(tiles[game.tile_id(col,row)])
 			var o:=y*W+x
-			cells[o]=-1 if k==23 else region_at(col,y*STEP)
-			shade[o]=0.24 if k==24 else (0.34 if k==1 else (0.1 if k==3 else 0.0))
+			kinds[o]=k
+			cells[o]=-1 if k==23 else region_at(col,row)
+			ground[o]=terrain(col,row,k)
 	anchors=[]
 	var sums:=[]
 	sums.resize(REGIONS.size())
 	sums.fill(Vector3.ZERO)
 	for o in W*H:
 		if cells[o]>=0:sums[cells[o]]+=Vector3(o%W,o/W,1)
-	for s in sums:anchors.append(Vector2(s.x,s.y)/maxf(s.z,1))
+	for n in sums:anchors.append(Vector2(n.x,n.y)/maxf(n.z,1))
+	decorate(kinds)
+
+func terrain(col:int,row:int,k:int)->Color:
+	var snow:=Extremes.amount(col,row) if col<32 else 0.0
+	var sand:=Extremes.amount(col,row) if col>=32 else 0.0
+	var vary:=(Extremes.dice(col*131+row)%100-50)*0.0012
+	if k==1:return Color("bfe3f2") if snow>0.5 else Color("2f8fd0")
+	if k==24:return (Color("8794a8") if snow>0.5 else (Color("b0663c") if sand>0.5 else Color("8d8478"))).darkened((Extremes.dice(col+row*7)%3)*0.08)
+	if k==25:return Color("ecd59a")
+	var base:=Color(GROUND[game.biomes.inland(clampi(col,-128,191),row,0)])
+	base=base.lerp(Color("eef4fb"),snow).lerp(Color("e8c272"),sand)
+	if k in [3,14,15,16,17,18,19]:base=base.darkened(0.28*(1-snow*0.6))
+	elif k==2:base=base.lerp(Color("d9534a"),0.18)
+	return base.lightened(vary) if vary>0 else base.darkened(-vary)
+
+# Árvores, picos, iglus e bichos espalhados numa grade, conforme o que há embaixo.
+func decorate(kinds:PackedByteArray):
+	marks=[]
+	const GRID:=10
+	for gy in H/GRID:
+		for gx in W/GRID:
+			var n:=Extremes.dice(gx*7349+gy*911)
+			var x:=clampi(gx*GRID+n%7,0,W-1)
+			var y:=clampi(gy*GRID+(n/7)%7,0,H-1)
+			var o:=y*W+x
+			if cells[o]<0 or kinds[o]==1:continue
+			if kinds[o]==24 and n%2==0:continue # serra sem virar um muro de triângulos
+			var at:=Vector2(x,y)
+			if at.distance_to(anchors[cells[o]]+Vector2(0,6))<22:continue
+			var col:=x*STEP-256
+			var snow:=col<-128
+			var sand:=col>=192
+			var name:=""
+			var size_:=15.0
+			if kinds[o]==24:
+				name="pico_neve" if snow else "pico"
+				size_=13.0+n%8
+			elif snow:
+				name="yeti" if n%41==0 else ("urso" if n%29==0 else ("pinguim" if n%17==0 else ("iglu" if n%13==0 else ("pinho_neve" if n%3!=0 else ""))))
+				if name in ["yeti","iglu","urso"]:size_=14.0
+			elif sand:
+				name="camelo" if n%19==0 else ("escorpiao" if n%31==0 else ("palmeira" if n%9==0 else ("cacto" if n%3==0 else ("osso" if n%23==0 else ""))))
+				if name in ["escorpiao","osso"]:size_=9.0
+			else:
+				var biome:int=game.biomes.inland(col,y*STEP,0)
+				if biome==4:name="tree%d"%(n%2)
+				elif biome==3:name="tree%d"%(2+n%4)
+				elif biome==2:name="flower" if n%2==0 else ("tree6" if n%11==0 else "")
+				elif biome==8:name="bush" if n%3==0 else ("stone" if n%7==0 else "")
+				elif n%3==0:name="tree%d"%(n%6)
+				elif n%11==0:name="mushroom"
+				if name in ["flower","mushroom","stone","bush"]:size_=8.0
+			if name!="" and (name.begins_with("pico") or game.art.has(name)):marks.append([at,name,size_])
 
 func refresh():
 	wait=0
@@ -157,12 +219,6 @@ static func holders(list:Array)->Array:
 		extra.append(best[1] if best[0]>=0 else -1)
 	return [out,extra]
 
-func ground_color(k:int)->Color:
-	if owners[k]>=0:return domains[owners[k]].color
-	var here:=side(REGIONS[k][1])
-	var grey:=Color("aeb6bd") if here==0 else (Color("9a9184") if here==3 else Color("7d7f80"))
-	return grey.darkened(0.05*(k%3))
-
 func paint():
 	var img:=Image.create(W,H,false,Image.FORMAT_RGBA8)
 	for y in H:
@@ -171,18 +227,21 @@ func paint():
 			var k:=cells[o]
 			if k<0:continue
 			# Contorno: preto entre regiões e no litoral, um aro claro logo por dentro.
-			var edge:=4
-			for d in [1,2,3]:
+			var edge:=5
+			for d in [1,2,3,4]:
 				for n in [o-d if x>=d else -1,o+d if x<W-d else -1,o-W*d,o+W*d]:
 					if n<0 or n>=W*H or cells[n]!=k:
 						edge=d
 						break
-				if edge<4:break
-			var c:=ground_color(k).darkened(shade[o])
+				if edge<5:break
+			# Terra livre mostra a natureza; terra dominada ganha um véu e a faixa na cor do dono.
+			var c:=ground[o]
+			var held:int=owners[k]
+			if held>=0:c=c.lerp(domains[held].color,0.55)
 			if raiders[k]>=0 and (x+y)%9<3:c=domains[raiders[k]].color
-			if edge==1:c=Color("14121a")
-			elif edge==2:c=c.darkened(0.3)
-			elif edge==3:c=c.lightened(0.22)
+			if edge<=2:c=Color("14121a")
+			elif edge==3:c=domains[held].color.lightened(0.15) if held>=0 else c.darkened(0.3)
+			elif edge==4:c=domains[held].color.lightened(0.3) if held>=0 else c.lightened(0.18)
 			img.set_pixel(x,y,c)
 	picture=ImageTexture.create_from_image(img)
 
@@ -209,6 +268,18 @@ func _draw():
 	# Sombra e volume: as terras saltam do mar.
 	draw_texture_rect(picture,Rect2(frame.position+Vector2(6,8),frame.size),false,Color(0,0,0,0.55))
 	draw_texture_rect(picture,frame,false)
+	for m in marks:
+		var at:Vector2=frame.position+m[0]*scale_
+		var high:float=m[2]*scale_*0.7
+		if m[1].begins_with("pico"):
+			var rock:=Color("77849a") if m[1]=="pico_neve" else Color("8a6448")
+			draw_colored_polygon(PackedVector2Array([at+Vector2(-high*0.7,0),at+Vector2(0,-high),at+Vector2(high*0.7,0)]),rock)
+			draw_colored_polygon(PackedVector2Array([at+Vector2(0,-high),at+Vector2(high*0.7,0),at+Vector2(high*0.1,0)]),rock.darkened(0.3))
+			if m[1]=="pico_neve":draw_colored_polygon(PackedVector2Array([at+Vector2(-high*0.25,-high*0.64),at+Vector2(0,-high),at+Vector2(high*0.25,-high*0.64)]),Color.WHITE)
+			continue
+		var tex:Texture2D=game.art[m[1]]
+		var dims:=tex.get_size()*(high/tex.get_height())
+		draw_texture_rect(tex,Rect2((at-Vector2(dims.x/2,dims.y)).round(),dims),false)
 	var font:=ThemeDB.fallback_font
 	centered(font,Vector2(view.x/2,40),"Quem domina o vale",32,Color.WHITE)
 	for k in REGIONS.size():
