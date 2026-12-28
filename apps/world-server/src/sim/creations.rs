@@ -244,6 +244,7 @@ impl Person {
             design.unknown.clear();
             design.bill.clear();
         }
+        super::arms::charge(&mut design);
         design.since = self.business.waiting.last().map_or(0, |d| d.since + 1);
         if design.parts.is_empty() && self.business.idea.is_none() {
             self.business.wish = Some(name);

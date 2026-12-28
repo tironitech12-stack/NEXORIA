@@ -589,3 +589,64 @@ fn ten_days_in_three_valleys() {
         assert!(if calm { total == 0 } else { total >= days }, "{total} acontecimentos");
     }
 }
+
+fn armed(w: &mut Land, i: usize, name: &str) {
+    let a = &mut w.people[i];
+    for item in ["Tábua", "Cabo", "Metal"] {
+        a.goods.insert(item.into(), 100);
+    }
+    a.bag[1] += 10;
+    a.bag[2] += 10;
+    a.stone += 10;
+    assert!(a.propose_creation(name, ""));
+    a.finish_creation(1, &mut w.tiles);
+}
+/// Quantas vezes, em muitos ticks, um ataque mortal mata.
+fn deaths(attacker: &str, defence: &[&str]) -> usize {
+    let mut base = field(2);
+    shape(&mut base, 0, 0, 5, 5);
+    if !attacker.is_empty() {
+        armed(&mut base, 0, attacker);
+    }
+    for name in defence {
+        armed(&mut base, 1, name);
+        base.people[1].pos += 3;
+    }
+    base.people[1].pos = base.people[0].pos + 1;
+    // De dia: à noite um assassino decidido quase não erra, com qualquer arma.
+    // Um vale só, repetido: criar um novo a cada tentativa é caro.
+    let mut w = field(2);
+    (600..900)
+        .filter(|&t| {
+            w.people = base.people.clone();
+            w.tick = t;
+            go(&mut w, "matar", 0, 1);
+            w.people[1].hp == 0
+        })
+        .count()
+}
+#[test]
+fn built_weapons_and_armour_count_in_a_fight() {
+    let bare = deaths("", &[]);
+    let wood = deaths("Espada de madeira", &[]);
+    let iron = deaths("Espada de ferro", &[]);
+    assert!(bare < wood && wood < iron, "{bare} {wood} {iron}");
+    assert!(iron < 300, "a melhor arma não é morte certa");
+    let guarded = deaths("Espada de ferro", &["Armadura de ferro", "Escudo de ferro"]);
+    assert!(guarded < iron, "{guarded} {iron}");
+}
+#[test]
+fn a_weapon_is_looted_from_the_body() {
+    let found = (1..600).find_map(|t| {
+        let mut w = field(2);
+        shape(&mut w, 0, 0, 5, 5);
+        armed(&mut w, 1, "Espada de ferro");
+        w.people[1].pos = w.people[0].pos + 1;
+        w.tick = t;
+        go(&mut w, "matar", 0, 1);
+        (w.people[1].hp == 0).then_some(w)
+    });
+    let w = found.expect("uma morte");
+    assert!(w.people[0].weapon_made().is_some());
+    assert!(w.people[1].weapon_made().is_none());
+}
