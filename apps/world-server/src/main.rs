@@ -584,6 +584,20 @@ fn reply(
         .iter()
         .flat_map(|a| a.business.creations.iter())
         .collect();
+    // Obras por peças, prontas ou em andamento.
+    let structures: Vec<_> = w
+        .people
+        .iter()
+        .flat_map(|a| {
+            a.business
+                .creations
+                .iter()
+                .map(|c| (c.pos, &c.design))
+                .chain(a.business.idea.iter().filter_map(|d| Some((d.origin?, d))))
+                .filter(|(_, d)| !d.pieces.is_empty() && d.built > 0)
+                .map(|(pos, d)| json!({"pos":pos,"name":d.name,"material":d.material,"built":d.built,"pieces":d.pieces}))
+        })
+        .collect();
     let audible = me
         .map(|i| {
             (0..w.people.len())
@@ -591,7 +605,7 @@ fn reply(
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
-    let mut view = json!({"audible":audible,"civilization":w.civilization(),"creations":creations,"v":1,"weather":life::weather(w.tick),"subjects":demo.then_some(&w.people),"error":error,"tick":w.tick,"depth":me.and_then(|i|w.depth.get(&w.people[i].pos)).copied().unwrap_or(0),"tiles":w.tiles,"animals":w.animals,"animal_kinds":w.animal_kinds,"people":public,"buildings":w.buildings,"plots":w.plots_view(me),"folk":folk,"me":me.map(|i|&w.people[i]),"id":me,"demo":demo,"seed":w.seed,"room":room,"sector":me.map(|i| atlas::pos_name(w.people[i].pos))});
+    let mut view = json!({"audible":audible,"civilization":w.civilization(),"creations":creations,"structures":structures,"v":1,"weather":life::weather(w.tick),"subjects":demo.then_some(&w.people),"error":error,"tick":w.tick,"depth":me.and_then(|i|w.depth.get(&w.people[i].pos)).copied().unwrap_or(0),"tiles":w.tiles,"animals":w.animals,"animal_kinds":w.animal_kinds,"people":public,"buildings":w.buildings,"plots":w.plots_view(me),"folk":folk,"me":me.map(|i|&w.people[i]),"id":me,"demo":demo,"seed":w.seed,"room":room,"sector":me.map(|i| atlas::pos_name(w.people[i].pos))});
     if let Some(l) = view
         .get_mut("me")
         .and_then(|a| a.get_mut("life"))

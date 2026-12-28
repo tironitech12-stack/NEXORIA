@@ -200,6 +200,7 @@ const PROFILES=["Inventivo","Cauteloso","Coletor"]
 
 var music = preload("res://music.gd").new()
 var opening = preload("res://intro.gd").new()
+var structures = preload("res://structures.gd").new()
 var pointer = preload("res://cursor.gd").new()
 const Touch=preload("res://touch.gd")
 var touch # camada de toque, só no celular
@@ -480,6 +481,8 @@ func _draw():
 	land.sync(offset,z,near)
 	land.draw_moving(elapsed)
 	ambient.draw_ground(self) # AMBIENTE: depois do chão, antes das figuras
+	structures.gather(self,near)
+	structures.draw_floor(self)
 	biomes.draw_low(self) # BIOMA: bichos do chão e da água, antes das figuras
 	plots.draw_ground(self) # TRAMAS: onde alguém caiu
 	draw_mineral_name()
@@ -496,7 +499,9 @@ func _draw():
 		var p=positions.get(i,point(data.people[i][0]))
 		if not near.has_point(p):continue
 		movers.append([p.y,p,"gente",1.0,i,true])
+	movers.append_array(structures.movers())
 	for c in data.get("creations",[]):
+		if c.design.has("pieces"):continue
 		var base=point(int(c.pos))+Vector2(0,4)
 		if near.has_point(base):movers.append([base.y,base,creation_art(c),1.0])
 	for mark in data.get("civilization",{}).get("landmarks",[]):
@@ -537,7 +542,7 @@ func _draw():
 		var line:int=row%Land.SIZE
 		for objects in strip:
 			for o in objects[line]:
-				if o[0]==site:continue
+				if o[0]==site or structures.hides(o[0]):continue
 				if o[6]:
 					draw_texture_rect(o[1],o[2],false,Color(1,1,1,0.55) if Homes.covers(o[2],o[0],folk) else Color.WHITE)
 					continue
@@ -552,6 +557,7 @@ func _draw():
 	while next<movers.size():
 		draw_mover(movers[next],behind)
 		next+=1
+	structures.draw_roof(self)
 	Homes.draw_smoke(self,near)
 	draw_works()
 	if worker()==null or not underground(int(worker().pos)):draw_labor()
@@ -587,7 +593,9 @@ func covers(foot,people):
 	return false
 
 func draw_mover(o,behind):
-	if o.size()==7: # bicho das áreas do extremo, virado para onde anda
+	if o.size()==3:
+		structures.draw_wall(self,o)
+	elif o.size()==7: # bicho das áreas do extremo, virado para onde anda
 		var pic:Texture2D=art[o[2]]
 		var dims:Vector2=pic.get_size()*o[3]
 		draw_circle(o[1]+Vector2(0,-1),dims.x*0.28,Color(0.03,0.1,0.15,0.18))

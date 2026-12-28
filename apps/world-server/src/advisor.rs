@@ -603,10 +603,11 @@ impl Advisor {
                     {
                         if goal == "construir" {
                             if let Some(design) = result.get("projeto") {
-                                a.propose_made(
+                                a.propose_built(
                                     design["nome"].as_str().unwrap_or_default(),
                                     design["descricao"].as_str().unwrap_or_default(),
                                     &design["materiais"],
+                                    &design["pecas"],
                                 );
                             }
                             if a.business.idea.is_none() {
