@@ -39,6 +39,9 @@ func _ready():
 		var player := AudioStreamPlayer.new()
 		player.volume_db = -80
 		add_child(player)
+		# Na web o padrão é decodificar a faixa inteira antes de tocar: o jogo parava 1 s.
+		if OS.has_feature("web"):
+			player.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 		players[track] = player
 		# O pacote web vem sem as músicas: cada uma é baixada quando for tocar.
 		if ResourceLoader.exists(path_of(track)):
