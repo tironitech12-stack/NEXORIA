@@ -99,11 +99,13 @@ fn batch(pieces: &[Piece], built: u32) -> (u32, u32) {
             skip -= here;
             continue;
         }
-        let take = (here - skip).min(BATCH - n);
+        // Um lote nunca pede mais do que a bolsa de pedra leva.
+        let room = (u32::from(super::creations::STONES) - price) / cost(&p.kind);
+        let take = (here - skip).min(BATCH - n).min(room);
         skip = 0;
         n += take;
         price += take * cost(&p.kind);
-        if n == BATCH {
+        if n == BATCH || take < here {
             break;
         }
     }
@@ -362,12 +364,11 @@ impl Person {
     pub(super) fn piece_work(&mut self, t: usize, m: &[u8], idea: &Design) -> bool {
         let (_, price) = batch(&idea.pieces, idea.built);
         if self.material_held(&idea.material) < price {
-            match idea.material.as_str() {
-                "pedra" => self.seek(t, m, 4, "Buscando pedras", "Coletando", 8),
-                "metal" => self.seek(t, m, 4, "Buscando minério", "Extraindo minério", 10),
-                _ => return self.load_wood(t, m, price, 0),
-            }
-            return true;
+            return match idea.material.as_str() {
+                "pedra" => self.gather_stone(t, m, price as u8),
+                "metal" => self.forge(t, m),
+                _ => self.load_wood(t, m, price, 0),
+            };
         }
         let origin = match idea.origin {
             Some(o) => o,

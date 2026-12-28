@@ -638,7 +638,7 @@ impl Person {
             false
         }
     }
-    fn furnace_plot(&self, m: &[u8]) -> Option<usize> {
+    pub(super) fn furnace_plot(&self, m: &[u8]) -> Option<usize> {
         let home = self.home?;
         adjacent(home)
             .find(|&q| fits(m, &self.claims, q, FURNACE, None))
