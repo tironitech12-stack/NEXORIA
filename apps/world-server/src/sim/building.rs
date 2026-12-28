@@ -392,7 +392,8 @@ impl Person {
                 return false;
             };
             self.pos = q;
-            self.action = format!("Levando materiais · {}", idea.name);
+            // Já está na obra: começa daqui. Voltar a caminhar o poria de novo no traçado.
+            self.start(&format!("Construindo · {}", idea.name), BATCH as u8);
             return true;
         }
         // Vai até a obra; se não há caminho, trabalha de onde está.
