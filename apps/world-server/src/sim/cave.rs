@@ -19,7 +19,7 @@ pub fn blocked(tile: u8) -> bool {
 
 pub(super) fn nearest_bank(pos: usize, tiles: &[u8]) -> usize {
     (0..tiles.len())
-        .filter(|&q| !blocked(tiles[q]) && !is_cave(tiles[q]))
+        .filter(|&q| !blocked(tiles[q]) && !is_cave(tiles[q]) && !super::navigation::solid(q))
         .min_by_key(|&q| distance(pos, q))
         .unwrap_or(pos)
 }

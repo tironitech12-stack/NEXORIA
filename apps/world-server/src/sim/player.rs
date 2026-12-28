@@ -89,6 +89,9 @@ impl Land {
         if !person.player || person.hp <= 0 || pos >= crate::sim::AREA {
             return Err("Caminhada indisponível.");
         }
+        self.refresh_walls();
+        let _walls = navigation::walled(&self.walls);
+        let person = &self.people[i];
         let dest = if person.sails() && matches!(self.tiles[pos], 1 | 23) {
             Some(pos)
         } else {
@@ -451,11 +454,11 @@ impl Land {
         }
     }
     fn step_goal(&self, pos: usize) -> Option<usize> {
-        if pos < crate::sim::AREA && !cave::blocked(self.tiles[pos]) {
+        if pos < crate::sim::AREA && !cave::blocked(self.tiles[pos]) && !navigation::solid(pos) {
             return Some(pos);
         }
         (0..crate::sim::AREA)
-            .filter(|&q| !cave::blocked(self.tiles[q]) && distance(q, pos) <= 3)
+            .filter(|&q| !cave::blocked(self.tiles[q]) && !navigation::solid(q) && distance(q, pos) <= 3)
             .min_by_key(|&q| distance(q, pos))
     }
 }
