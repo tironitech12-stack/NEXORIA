@@ -1239,6 +1239,7 @@ fn main() {
                 });
             } else if allowed || advisor.shared() {
                 packet["chat_pending"] = json!(advisor.pending());
+                packet["chat_notice"] = json!(advisor.notice);
                 packet["models"] = json!(advisor.models);
                 packet["ai_status"] = json!(advisor.status);
             }
