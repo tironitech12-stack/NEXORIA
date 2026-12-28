@@ -62,7 +62,7 @@ fn batch(pieces: &[Piece], built: u32) -> (u32, u32) {
     (n, price)
 }
 /// Material já gasto nas primeiras `built` casas.
-fn spent(pieces: &[Piece], built: u32) -> u32 {
+pub(super) fn spent(pieces: &[Piece], built: u32) -> u32 {
     let mut left = built;
     pieces
         .iter()
@@ -469,6 +469,36 @@ mod tests {
         a.dismantle_request("desmonte a parede 10x1").unwrap();
         assert_eq!(a.boards(), 10);
         assert!(a.business.creations.is_empty());
+    }
+
+    #[test]
+    fn only_the_owner_dismantles() {
+        let mut w = Land::new(7, false);
+        w.add("Ana", 0, 0);
+        w.add("Bia", 0, 0);
+        let mut a = builder();
+        a.creation_request("construa uma parede 6x1").unwrap();
+        finish(&mut a);
+        w.people[0].business.creations = a.business.creations.clone();
+        w.converse(0, "desmonte a parede 6x1");
+        assert_eq!(w.people[0].business.creations.len(), 1, "fala de outro não desmonta");
+        w.player_advice(0, "desmonte a parede 6x1");
+        assert!(w.people[0].business.creations.is_empty());
+    }
+
+    #[test]
+    fn a_small_plan_never_buys_a_machine_or_a_big_effect() {
+        let one = serde_json::json!([{"tipo":"chao","x":0,"y":0,"l":1,"a":1}]);
+        let none = serde_json::Value::Null;
+        for name in ["Foguete", "Ponte"] {
+            let mut a = builder();
+            assert!(a.propose_built(name, "", &none, &one));
+            let d = a.business.idea.iter().chain(&a.business.waiting).next().unwrap();
+            assert!(d.pieces.is_empty(), "{name} segue a receita real");
+        }
+        let mut a = builder();
+        a.propose_built("Castelo", "", &none, &one);
+        assert!(a.business.idea.as_ref().unwrap().effect.is_empty());
     }
 
     #[test]

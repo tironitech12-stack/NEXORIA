@@ -219,15 +219,28 @@ impl Person {
         let mut design = Design::from_work(&name, &clean(description, 400), work);
         design.realize(!work.effect.is_empty(), matter::proposed(materials));
         // Peças: as que a IA desenhou ou as que as medidas do pedido formam.
-        if design.law().is_empty() {
+        // Máquina e travessia custam o que a física pede: planta não substitui peça.
+        if design.law().is_empty()
+            && design.parts.is_empty()
+            && design.effect != "travessia"
+            && design.place != "rio"
+        {
             design.pieces = building::drawn(pieces);
             if design.pieces.is_empty() {
                 design.pieces = building::plan(&name);
             }
         }
         if !design.pieces.is_empty() {
+            // Planta menor que o modelo pronto não dá o efeito dele.
+            let model = design.boards
+                + design.handles
+                + design.metal
+                + u32::from(design.logs)
+                + u32::from(design.stone);
+            if building::spent(&design.pieces, building::cells(&design.pieces)) < model {
+                design.effect.clear();
+            }
             design.material = building::material(&format!("{name} {description}")).into();
-            design.parts.clear();
             design.unknown.clear();
             design.bill.clear();
         }
