@@ -241,6 +241,38 @@ struct Save {
     #[serde(default)]
     demo: Option<Land>,
 }
+fn open_db() -> Connection {
+    match std::env::var("NEXORIA_DB") {
+        Ok(path) => Connection::open(path),
+        Err(_) if Path::new("save-path.local").exists() => {
+            let path = fs::read_to_string("save-path.local")
+                .expect("Configuração de salvamento indisponível");
+            Connection::open_with_flags(path.trim(), rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
+        }
+        _ => Connection::open("terra.sqlite"),
+    }
+    .expect("Não foi possível abrir a partida configurada")
+}
+type Saved = mpsc::Receiver<rusqlite::Result<()>>;
+/// Grava em outra thread: escrever o mundo no disco leva de dezenas a centenas de
+/// milissegundos, e nesse tempo o laço do jogo não respondia ninguém.
+fn save_writer(db: Connection) -> (mpsc::Sender<String>, Saved) {
+    let (send, bodies) = mpsc::channel::<String>();
+    let (done, results) = mpsc::channel();
+    thread::spawn(move || {
+        while let Ok(mut body) = bodies.recv() {
+            // Disco atrasado: só a versão mais nova interessa.
+            while let Ok(newer) = bodies.try_recv() {
+                body = newer;
+            }
+            let saved = db.execute("INSERT OR REPLACE INTO saves VALUES(1,?1)", [body]);
+            if done.send(saved.map(|_| ())).is_err() {
+                break;
+            }
+        }
+    });
+    (send, results)
+}
 impl Save {
     fn load(db: &Connection) -> Self {
         db.execute_batch("CREATE TABLE IF NOT EXISTS saves(id INTEGER PRIMARY KEY, body TEXT NOT NULL); PRAGMA user_version=1;").unwrap();
@@ -867,16 +899,7 @@ fn main() {
     }
     let (host, port) = bind_addr();
     let listener = TcpListener::bind((host.as_str(), port)).expect("Porta ocupada");
-    let db = match std::env::var("NEXORIA_DB") {
-        Ok(path) => Connection::open(path),
-        Err(_) if Path::new("save-path.local").exists() => {
-            let path = fs::read_to_string("save-path.local")
-                .expect("Configuração de salvamento indisponível");
-            Connection::open_with_flags(path.trim(), rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
-        }
-        _ => Connection::open("terra.sqlite"),
-    }
-    .expect("Não foi possível abrir a partida configurada");
+    let db = open_db();
     let mut save = Save::load(&db);
     // Cenário pronto só para teste e gravação: NEXORIA_TEST=1 NEXORIA_VALE=torre (ou torre+obra).
     if std::env::var_os("NEXORIA_TEST").is_some()
@@ -972,8 +995,18 @@ fn main() {
     let mut retry = Instant::now();
     let mut changed = false;
     let mut saved_at = Instant::now();
+    let (writer, results) = save_writer(open_db());
     loop {
         let mut dirty = false;
+        for saved in results.try_iter() {
+            if let Err(e) = &saved {
+                if !blocked {
+                    eprintln!("Simulação pausada ao salvar: {e}");
+                }
+                retry = Instant::now() + Duration::from_secs(3);
+            }
+            blocked = saved.is_err();
+        }
         if !blocked && Instant::now() >= next {
             next = Instant::now() + Duration::from_millis(400);
             for room in rooms.values_mut() {
@@ -1230,19 +1263,12 @@ fn main() {
                     .collect(),
                 demo: demo_world.0.resource::<Land>(),
             };
-            let saved = db.execute(
-                "INSERT OR REPLACE INTO saves VALUES(1,?1)",
-                [serde_json::to_string(&data).expect("serialize world")],
-            );
-            if let Err(e) = saved {
-                if !blocked {
-                    eprintln!("Simulação pausada ao salvar: {e}");
-                }
-                blocked = true;
+            if blocked {
                 retry = Instant::now() + Duration::from_secs(3);
-            } else {
-                blocked = false;
             }
+            let body = serde_json::to_string(&data).expect("serialize world");
+            // A thread só morre se algo muito errado aconteceu: parar é melhor que perder o mundo.
+            blocked |= writer.send(body).is_err();
         }
         for (out, mut packet, was_blocked) in pending {
             if blocked || was_blocked {
@@ -1257,6 +1283,28 @@ fn main() {
     }
 }
 
+#[cfg(test)]
+#[test]
+fn the_writer_saves_and_reports_failures() {
+    let file = std::env::temp_dir().join(format!("nexoria-writer-{}.sqlite", std::process::id()));
+    let _ = fs::remove_file(&file);
+    Save::load(&Connection::open(&file).unwrap());
+    let (send, results) = save_writer(Connection::open(&file).unwrap());
+    send.send("um".into()).unwrap();
+    results.recv().unwrap().unwrap();
+    let body: String = Connection::open(&file)
+        .unwrap()
+        .query_row("SELECT body FROM saves WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(body, "um");
+    // No Windows o arquivo só sai depois que a thread fecha o banco.
+    drop(send);
+    assert!(results.recv().is_err());
+    let (send, results) = save_writer(Connection::open_in_memory().unwrap());
+    send.send("sem tabela".into()).unwrap();
+    assert!(results.recv().unwrap().is_err());
+    fs::remove_file(&file).unwrap();
+}
 #[cfg(test)]
 mod skin_tests;
 #[cfg(test)]

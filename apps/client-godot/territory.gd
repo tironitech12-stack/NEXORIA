@@ -3,6 +3,7 @@ extends Control
 # É só um jeito de olhar o vale (nada no mundo muda): as terras em regiões com nome e
 # contorno, na cor de quem manda, cinza quando livres, e quanta gente há em cada uma.
 
+const Touch=preload("res://touch.gd")
 const Extremes=preload("res://extremes.gd")
 const COLS:=576
 const ROWS:=640
@@ -266,8 +267,15 @@ func _draw():
 	draw_rect(Rect2(Vector2.ZERO,view),Color("06182f"))
 	for j in 8:
 		draw_circle(view*Vector2(0.4,0.5),view.x*(0.55-j*0.055),Color(0.05,0.27,0.45,0.09))
-	var scale_:=minf((view.y-66)/H,view.x*0.62/W)
-	frame=Rect2(Vector2(24,58),Vector2(W,H)*scale_)
+	# No celular a unidade do desenho é bem menor que um ponto: letras e cartões crescem junto.
+	var touch:bool=Touch.on()
+	var k_:float=clampf(Touch.unit(self)*0.85,1.0,2.8) if touch else 1.0
+	var tall:=view.y>view.x
+	var top:=58.0*k_
+	var scale_:float=minf((view.x-32)/W,(view.y*0.62-top)/H) if tall else minf((view.y-top-8)/H,view.x*(0.55 if touch else 0.62)/W)
+	frame=Rect2(Vector2((view.x-W*scale_)/2 if tall else 24.0,top),Vector2(W,H)*scale_)
+	# Os nomes das regiões não podem passar do tamanho da própria região.
+	var lk:float=minf(k_,maxf(1.0,frame.size.x/520.0))
 	# Sombra e volume: as terras saltam do mar.
 	draw_texture_rect(picture,Rect2(frame.position+Vector2(6,8),frame.size),false,Color(0,0,0,0.55))
 	draw_texture_rect(picture,frame,false)
@@ -278,14 +286,14 @@ func _draw():
 		var dims:=tex.get_size()*(high/maxf(tex.get_height(),tex.get_width()*0.9))
 		draw_texture_rect(tex,Rect2((at-Vector2(dims.x/2,dims.y)).round(),dims),false)
 	var font:=ThemeDB.fallback_font
-	centered(font,Vector2(view.x/2,40),"Quem domina o vale",32,Color.WHITE)
+	centered(font,Vector2(view.x/2,40*k_),"Quem domina o vale",roundi(32*k_),Color.WHITE)
 	for k in REGIONS.size():
 		var at:Vector2=frame.position+anchors[k]*scale_
 		var held:int=owners[k]
-		centered(font,at+Vector2(0,-10),REGIONS[k][0],13 if held<0 else 14,Color("e8e8e8") if held<0 else Color.WHITE)
-		centered(font,at+Vector2(0,4),str(heads[k]),13,Color.WHITE)
-		soldier(at+Vector2(0,17),domains[held].color if held>=0 else Color("8f9aa0"))
-		if held>=0:centered(font,at+Vector2(0,38),domains[held].label,12,Color("ffe9a8"))
+		centered(font,at+Vector2(0,-10)*lk,REGIONS[k][0],roundi((13 if held<0 else 14)*lk),Color("e8e8e8") if held<0 else Color.WHITE)
+		centered(font,at+Vector2(0,4)*lk,str(heads[k]),roundi(13*lk),Color.WHITE)
+		soldier(at+Vector2(0,17)*lk,domains[held].color if held>=0 else Color("8f9aa0"))
+		if held>=0:centered(font,at+Vector2(0,38)*lk,domains[held].label,roundi(12*lk),Color("ffe9a8"))
 	var me=game.data.get("id")
 	if me!=null and int(me)<game.data.people.size():
 		var i:int=int(game.data.people[int(me)][0])
@@ -293,25 +301,29 @@ func _draw():
 		draw_circle(here,6,Color.WHITE)
 		draw_circle(here,3.5,Color("ffb000"))
 	# Um cartão por domínio, com a borda na cor dele.
-	var x:=frame.end.x+24
-	var wide:=(view.x-x-24-10)/2
+	var x:=16.0 if tall else frame.end.x+24
+	var columns:=1 if not tall and view.x-x<520*k_ else 2
+	var wide:=(view.x-x-16-10*(columns-1))/columns
+	var first:=frame.end.y+24 if tall else top+14
+	var high:=78.0*k_
 	for k in domains.size():
-		var card:=Rect2(x+(k%2)*(wide+10),72+(k/2)*86,wide,78)
-		if card.end.y>view.y-56:break
+		var card:=Rect2(x+(k%columns)*(wide+10),first+(k/columns)*(high+8),wide,high)
+		if card.end.y>view.y-56*k_:break
 		var d:Dictionary=domains[k]
 		draw_rect(card,Color(d.color.darkened(0.65),0.92))
 		draw_rect(card,d.color.lightened(0.1),false,3)
-		draw_string(font,card.position+Vector2(10,22),d.label,HORIZONTAL_ALIGNMENT_LEFT,wide-16,15,Color.WHITE)
-		draw_string(font,card.position+Vector2(10,42),d.detail,HORIZONTAL_ALIGNMENT_LEFT,wide-16,13,Color("d7dde2"))
+		draw_string(font,card.position+Vector2(10,22*k_),d.label,HORIZONTAL_ALIGNMENT_LEFT,wide-16,roundi(15*k_),Color.WHITE)
+		draw_string(font,card.position+Vector2(10,42*k_),d.detail,HORIZONTAL_ALIGNMENT_LEFT,wide-16,roundi(13*k_),Color("d7dde2"))
 		var lands:int=owners.count(k)+raiders.count(k)
-		draw_string(font,card.position+Vector2(10,66),"%d %s · %d %s"%[lands,"região" if lands==1 else "regiões",d.people,"pessoa" if d.people==1 else "pessoas"],HORIZONTAL_ALIGNMENT_LEFT,wide-16,13,Color("ffe9a8"))
+		draw_string(font,card.position+Vector2(10,66*k_),"%d %s · %d %s"%[lands,"região" if lands==1 else "regiões",d.people,"pessoa" if d.people==1 else "pessoas"],HORIZONTAL_ALIGNMENT_LEFT,wide-16,roundi(13*k_),Color("ffe9a8"))
 	if domains.is_empty():
-		draw_string(font,Vector2(x,100),"Todas as terras estão livres.",HORIZONTAL_ALIGNMENT_LEFT,view.x-x-16,18,Color.WHITE)
-		draw_string(font,Vector2(x,126),"Ninguém fundou província nem bando.",HORIZONTAL_ALIGNMENT_LEFT,view.x-x-16,14,Color("a9bccb"))
+		draw_string(font,Vector2(x,first+28*k_),"Todas as terras estão livres.",HORIZONTAL_ALIGNMENT_LEFT,view.x-x-16,roundi(18*k_),Color.WHITE)
+		draw_string(font,Vector2(x,first+54*k_),"Ninguém fundou província nem bando.",HORIZONTAL_ALIGNMENT_LEFT,view.x-x-16,roundi(14*k_),Color("a9bccb"))
 	if hover>=0:
 		var who:String="Terra livre" if owners[hover]<0 else domains[owners[hover]].label+" · "+domains[owners[hover]].detail
-		draw_string(font,Vector2(x,view.y-46),REGIONS[hover][0]+" — "+who,HORIZONTAL_ALIGNMENT_LEFT,view.x-x-16,16,Color.WHITE)
-	draw_string(font,Vector2(x,view.y-22),"Toque numa região para ir até lá · aproxime ou Esc para fechar",HORIZONTAL_ALIGNMENT_LEFT,view.x-x-16,13,Color("a9bccb"))
+		draw_string(font,Vector2(x,view.y-46*k_),REGIONS[hover][0]+" — "+who,HORIZONTAL_ALIGNMENT_LEFT,view.x-x-16,roundi(16*k_),Color.WHITE)
+	var hint:="Toque numa região para ir lá · toque fora para fechar" if touch else "Toque numa região para ir até lá · aproxime ou Esc para fechar"
+	draw_string(font,Vector2(x,view.y-22*k_),hint,HORIZONTAL_ALIGNMENT_LEFT,view.x-x-16,roundi(13*k_),Color("a9bccb"))
 
 func under(at:Vector2)->Vector2i:
 	if not frame.has_point(at):return Vector2i(-1,-1)

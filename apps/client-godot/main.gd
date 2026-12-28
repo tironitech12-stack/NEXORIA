@@ -431,6 +431,9 @@ func animal_name(i,packet=null):
 	return SPECIES[clampi(kind,0,SPECIES.size()-1)]
 
 const STRIP_SIZE = 64*640
+# Até onde a câmera livre vai: as nove faixas inteiras, da neve ao deserto.
+const CAM_MIN := Vector2(-6144,0)
+const CAM_MAX := Vector2(7680,15360)
 # Faixas do mapa na ordem em que nasceram: 5 e 7 são neve (oeste), 6 e 8 deserto (leste).
 const COLUMN=[4,5,6,2,3,1,7,0,8]
 const AT_COLUMN=[7,5,3,4,0,1,2,6,8]
@@ -1546,12 +1549,12 @@ func _unhandled_input(e):
 		if panning:
 			pointer.grab(e)
 			follow=false
-			cam=(cam-e.relative/zoom).clamp(Vector2(-6144,0),Vector2(7680,15360))
+			cam=(cam-e.relative/zoom).clamp(CAM_MIN,CAM_MAX)
 	if e is InputEventScreenDrag:
 		if e.position.distance_to(press_at)>10:panning=true
 		if panning:
 			follow=false
-			cam=(cam-e.relative/zoom).clamp(Vector2(-6144,0),Vector2(7680,15360))
+			cam=(cam-e.relative/zoom).clamp(CAM_MIN,CAM_MAX)
 	if e is InputEventMouseButton and e.pressed and e.button_index in [4,5]:
 		zoom_by(1.16 if e.button_index==4 else 0.86)
 	if e is InputEventMagnifyGesture:
