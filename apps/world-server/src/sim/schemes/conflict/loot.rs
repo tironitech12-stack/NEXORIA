@@ -1,5 +1,6 @@
 //! Posse que troca de mão. Tudo passa por `shift`: o que sai de um entra no outro, unidade por unidade.
 use super::*;
+use crate::sim::arms;
 
 const FOOD: [&str; 7] = ["Carne", "Peixe", "Pão", "Pão fermentado", "Lámen", "Mel", "Fruta"];
 /// Embarcação não se leva no bolso: quem está na água ficaria preso sem ela.
@@ -43,7 +44,7 @@ fn kind(loot: &Loot) -> String {
         Loot::Axe => "um machado".into(),
     }
 }
-fn one(tool: &str) -> String {
+pub(super) fn one(tool: &str) -> String {
     let low = tool.to_lowercase();
     let first = low.split(' ').next().unwrap_or("");
     let article = if first.ends_with('a') || first == "foice" { "uma" } else { "um" };
@@ -215,5 +216,12 @@ pub(super) fn strip(w: &mut Land, body: usize, to: usize) -> Vec<String> {
             taken.push(label(&loot, n));
         }
     }
+    // Armas e proteções construídas também mudam de dono; o resto da obra fica onde está.
+    let (arms, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut w.people[body].business.creations)
+        .into_iter()
+        .partition(|c| arms::carried(&c.design));
+    w.people[body].business.creations = rest;
+    taken.extend(arms.iter().map(|c| one(&c.design.name)));
+    w.people[to].business.creations.extend(arms);
     taken
 }

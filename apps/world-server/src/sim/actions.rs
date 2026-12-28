@@ -87,7 +87,9 @@ impl Person {
                 }
             }
             "Caçando com lança" | "Caçando com arco" => {
-                let range = if self.action == "Caçando com arco" && self.has("Arco") {
+                let made = self.hunting_reach();
+                let bow = self.has("Arco") || made == Some(5);
+                let range = if self.action == "Caçando com arco" && bow {
                     5
                 } else {
                     1
@@ -97,7 +99,7 @@ impl Person {
                     && i < animals.len()
                     && animals[i] < crate::sim::AREA
                     && distance(p, animals[i]) <= range
-                    && self.has("Lança")
+                    && (self.has("Lança") || made.is_some())
                 {
                     animals[i] = crate::sim::AREA;
                     // Grandão: o que o yeti dá vale por três caças.

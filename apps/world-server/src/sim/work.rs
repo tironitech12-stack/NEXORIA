@@ -2,7 +2,8 @@ use super::*;
 impl Person {
     pub(super) fn hunt(&mut self, t: usize, m: &[u8], animals: &[usize]) {
         let p = self.pos;
-        let range = if self.has("Arco") { 5 } else { 1 };
+        let made = self.hunting_reach().unwrap_or(1);
+        let range = if self.has("Arco") { 5 } else { made };
         let visible: Vec<_> = animals
             .iter()
             .skip(1)
@@ -120,7 +121,7 @@ impl Person {
         if self.axe {
             let recipe = match self.manual.as_str() {
                 "minerar" if !self.has("Picareta") => "Picareta",
-                "caçar" if !self.has("Lança") => "Lança",
+                "caçar" if !self.has("Lança") && self.hunting_reach().is_none() => "Lança",
                 other => other,
             };
             if let Some(&(name, w, f, k)) = RECIPES.iter().find(|item| item.0 == recipe) {
@@ -201,7 +202,9 @@ impl Person {
             "pescar" => self.fish(t, m),
             "descansar" | "ficar" => self.stay_put(t, m),
             "caverna" => self.follow_cave_hint(t, m),
-            "caçar" if self.has("Lança") => self.hunt(t, m, animals),
+            "caçar" if self.has("Lança") || self.hunting_reach().is_some() => {
+                self.hunt(t, m, animals)
+            }
             "minerar" if self.has("Picareta") => {
                 self.seek(t, m, 4, "Buscando minério", "Extraindo minério", 10)
             }

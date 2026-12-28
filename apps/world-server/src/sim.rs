@@ -27,6 +27,7 @@ mod civilization;
 mod economy;
 use economy::{settle_purse, trade};
 mod actions;
+mod arms;
 mod cognition;
 mod conversation;
 mod creations;
