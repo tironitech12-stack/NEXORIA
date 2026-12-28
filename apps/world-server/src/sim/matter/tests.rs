@@ -245,9 +245,148 @@ fn projects_spare_daily_needs_and_belong_to_residents() {
 }
 
 #[test]
-fn the_queue_of_projects_has_no_end() {
+fn the_queue_holds_many_projects() {
     let mut a = maker();
     let made = (0..90).filter(|i| a.propose_made(&format!("Robô modelo {i}x"), "", &json!({"Aço": 1}))).count();
     assert_eq!((made, a.business.waiting.len()), (90, 90));
     assert_eq!(a.business.pending().len(), 8);
+}
+
+/// Protege a regra pedida pelo dono do jogo contra regressão: toda coisa que existe no mundo
+/// real é aceita, mesmo sem modelo no catálogo e com o nome que for, e pode ser concluída
+/// quando há os meios. Só fantasia, magia e o fisicamente impossível são refutados.
+/// Na dúvida, aceita. Se este teste falhar, a mudança criou um limite ou um beco sem saída.
+#[test]
+fn any_real_thing_can_be_imagined_and_finished() {
+    let real = [
+        "Cadeira de balanço da vovó Zuleica",
+        "Zorgonço de pendurar chapéu",
+        "Engenhoca de coçar as costas às terças-feiras",
+        "Açude dos três irmãos com pedrinhas",
+        "Pérgula ornamental para observar as estrelas cadentes depois do jantar de domingo com toda a família reunida e o cachorro",
+        "Ñandutí gigante",
+        "Catapulta",
+        "Lança de arremesso",
+        "Portal de Flores",
+        "Dragão de madeira",
+        "Estátua de um unicórnio",
+        "Gnomo de jardim",
+        "Casa da imortalidade",
+        "Biblioteca dos feitiços",
+        "Relógio de sol",
+        "Bicicleta de bambu",
+        "Submarino amarelo",
+        "Foguete",
+        "um Trambolho Elétrico",
+        "Muralha de pedra de 40 metros",
+        "Torre de metal 4x4",
+        "Ponte",
+    ];
+    let mut a = maker();
+    a.knife = true;
+    a.tools.push("Picareta".into());
+    let mut m = vec![0; AREA];
+    for y in 0..640 {
+        m[y * 64 + 40] = 1;
+    }
+    for name in real {
+        assert!(a.propose_creation(name, "Coisa que quero ter"), "{name} recusada");
+    }
+    for d in a.business.idea.iter().chain(&a.business.waiting) {
+        assert!(d.law().is_empty(), "{}: {}", d.name, d.law());
+        assert!(d.parts.keys().all(|k| village_makes(k)), "{}: {:?}", d.name, d.parts);
+    }
+    for t in 0..200_000 {
+        if a.business.idea.is_none() {
+            let Some(mut d) = a.business.waiting.pop() else { break };
+            d.held = d.parts.clone();
+            a.business.idea = Some(d);
+        }
+        for k in ["Tábua", "Cabo", "Metal"] {
+            a.goods.insert(k.into(), 1000);
+        }
+        (a.bag, a.stone) = ([3, 200, 200], 12);
+        if a.wait > 0 {
+            a.progress(t, &mut m, &mut []);
+        } else {
+            let name = a.business.idea.as_ref().unwrap().name.clone();
+            assert!(a.creation_work(t, &m), "{name} presa");
+        }
+    }
+    assert!(a.business.idea.is_none() && a.business.waiting.is_empty(), "sobrou obra");
+    assert_eq!(a.business.creations.len(), real.len());
+    assert!(a.business.refuted.is_empty(), "{:?}", a.business.refuted);
+}
+
+#[test]
+fn fantasy_and_the_impossible_are_refuted() {
+    for name in [
+        "Dragão",
+        "um dragão vermelho",
+        "Dragão de fogo",
+        "Unicórnio",
+        "Varinha mágica",
+        "Portal dimensional",
+        "Tapete voador",
+        "Poção de invisibilidade",
+        "Máquina do tempo",
+        "Moto perpétuo",
+        "Torre de teletransporte",
+    ] {
+        assert!(!judge(name, "", false).law.is_empty(), "{name}");
+    }
+    let mut a = maker();
+    assert!(a.propose_made("Escudo", "", &json!({"Escama de dragão": 3})));
+    let d = a.business.idea.as_ref().unwrap();
+    assert!(!d.law().is_empty() && d.parts.is_empty());
+}
+
+/// Pedra, cabo e metal saem do mundo, partindo só de machado e moradia.
+#[test]
+fn materials_are_made_from_scratch() {
+    let mut a = maker();
+    a.pos = 64 * 10 + 10;
+    a.home = Some(a.pos);
+    let mut m = vec![0; AREA];
+    for i in 0..300 {
+        let (x, kind) = (i % 30, [3, 4, 5][i % 3]);
+        let q = 64 * (14 + i / 30) + x;
+        m[q] = kind;
+        a.life.observed.insert(q, kind);
+    }
+    assert!(a.propose_made("Sino de bronze", "", &json!({"Metal": 2, "Pedra": 5, "Cabo": 1})));
+    for t in 0..5_000 {
+        if a.business.idea.is_none() {
+            break;
+        }
+        if a.wait > 0 {
+            a.progress(t, &mut m, &mut []);
+        } else {
+            a.creation_work(t, &m);
+        }
+    }
+    assert_eq!(a.business.creations.len(), 1, "{} {:?} {}", a.action, a.goods, a.stone);
+}
+
+#[test]
+fn a_part_without_source_does_not_block_the_others() {
+    let mut w = village();
+    w.people[0].propose_creation("Andaime metálico", "");
+    w.people[1].propose_made("Sofá", "", &json!({"Látex": 2}));
+    let mut asked = std::collections::BTreeSet::new();
+    for turn in 0..8 {
+        w.village.turn = turn;
+        asked.insert(w.commission().unwrap().0);
+    }
+    assert_eq!(asked.len(), 2, "{asked:?}");
+}
+
+#[test]
+fn the_queue_only_stops_abuse() {
+    let mut a = maker();
+    let made = (0..600).filter(|i| a.propose_creation(&format!("Banco {i}"), "")).count();
+    // Um em mãos e a fila cheia.
+    assert_eq!(a.business.waiting.len(), crate::sim::creations::WAITING);
+    assert!(made <= crate::sim::creations::WAITING + 1);
+    assert!(a.creation_request("construa um banco novo").unwrap().contains("na fila"));
 }

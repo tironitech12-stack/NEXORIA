@@ -770,6 +770,61 @@ const LAWS: &[(&str, &str)] = &[
     ),
 ];
 
+/// Só existe nas histórias. Na dúvida a ideia passa: a lista traz apenas o que é claramente magia.
+const MAGIC: &str = "varinha magica|varinha de condao|feitico*|magia|portal magico|portal dimensional|portal interdimensional|portal para outro mundo|portal para outra dimensao|tapete voador|tapete magico|vassoura voadora|pocao magica|pocao do amor|pocao de invisibilidade|capa de invisibilidade|capa da invisibilidade|anel magico|cajado magico|espada magica|espelho magico|lampada do genio|cristal magico|po de fada|escama de dragao|chifre de unicornio|pena de fenix|mana";
+
+/// Criaturas que ninguém constrói quando são a própria coisa pedida ("um dragão").
+const CREATURES: &[&str] = &[
+    "dragao", "dragoes", "unicornio", "fenix", "fada", "duende", "elfo", "ogro", "troll", "zumbi",
+    "vampiro", "lobisomem", "sereia", "centauro", "minotauro", "pegaso", "quimera", "basilisco",
+    "gnomo", "demonio",
+];
+
+/// Lugares de verdade que podem homenagear qualquer coisa: "Casa da imortalidade".
+const PLACED: &[&str] = &[
+    "casa", "torre", "castelo", "templo", "salao", "biblioteca", "muro", "muralha", "altar",
+    "santuario", "fonte", "arco", "portao", "observatorio", "cabana",
+];
+
+const TALE: &str = "Nada ganhou vida. Isso só existe nas histórias: dá para fazer a figura ou o enfeite, não a magia.";
+
+fn fantasy(name: &str) -> bool {
+    let tokens: Vec<&str> = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .skip_while(|w| matches!(*w, "um" | "uma" | "o" | "a" | "meu" | "minha" | "criar" | "invocar"))
+        .collect();
+    if tokens.iter().any(|w| matches!(*w, "brinquedo" | "enfeite" | "decoracao")) {
+        return false;
+    }
+    if cites(name, MAGIC) {
+        return true;
+    }
+    // "Dragão de madeira" e "dragão de Komodo" existem; "dragão" e "dragão de fogo", não.
+    tokens.first().is_some_and(|w| CREATURES.contains(w))
+        && !tokens.windows(2).any(|p| {
+            matches!(p[0], "de" | "do" | "da" | "em") && !matches!(p[1], "fogo" | "verdade" | "carne")
+        })
+}
+
+/// Por que a ideia não funciona. Vazio quando é coisa do mundo real.
+fn refutation(name: &str, detail: &str) -> &'static str {
+    let mut words = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty());
+    let placed = words.next().is_some_and(|w| PLACED.contains(&w));
+    if placed && matches!(words.next(), Some("da" | "do" | "das" | "dos")) {
+        return "";
+    }
+    // O que um lugar guarda ou celebra não o torna impossível.
+    let all = if placed { name.to_string() } else { format!("{name} {detail}") };
+    if let Some((_, why)) = LAWS.iter().find(|(words, _)| cites(&all, words)) {
+        why
+    } else if fantasy(name) {
+        TALE
+    } else {
+        ""
+    }
+}
+
 fn cites(text: &str, words: &str) -> bool {
     let clean: String = text
         .chars()
@@ -834,9 +889,8 @@ pub(super) fn judge(name: &str, detail: &str, catalogued: bool) -> Verdict {
     } else if catalogued || ABOUT.contains(&first) {
         return out;
     } else {
-        let all = format!("{key} {}", fold(detail));
-        if let Some((_, why)) = LAWS.iter().find(|(words, _)| cites(&all, words)) {
-            out.law = why;
+        out.law = refutation(&key, &fold(detail));
+        if !out.law.is_empty() {
             return out;
         }
         IDEAS.iter().filter(|n| cites(&key, n.words)).collect()
@@ -888,7 +942,7 @@ pub(crate) fn names() -> Vec<&'static str> {
 /// A peça em si desafia a física.
 pub(super) fn impossible(item: &str) -> bool {
     let said = fold(item);
-    LAWS.iter().any(|(words, _)| cites(&said, words))
+    LAWS.iter().any(|(words, _)| cites(&said, words)) || fantasy(&said)
 }
 
 pub(super) fn village_makes(item: &str) -> bool {
@@ -995,8 +1049,10 @@ impl Land {
         }
     }
     /// Próxima peça que a oficina deve fazer para um projeto pessoal, com o nome do projeto.
+    /// Reveza entre as peças pedidas: uma sem fonte no mapa não trava os outros projetos.
     pub(super) fn commission(&self) -> Option<(String, String)> {
-        self.people
+        let mut asked: Vec<(usize, String, String)> = self
+            .people
             .iter()
             .filter(|a| a.hp > 0 && a.home.is_some())
             .flat_map(|a| &a.business.waiting)
@@ -1006,8 +1062,14 @@ impl Land {
                 })?;
                 Some((d.since, item.0.clone(), d.name.clone()))
             })
-            .min_by_key(|(since, ..)| *since)
-            .map(|(_, item, name)| (item, name))
+            .collect();
+        asked.sort_by_key(|(since, ..)| *since);
+        let mut seen = std::collections::BTreeSet::new();
+        asked.retain(|(_, item, _)| seen.insert(item.clone()));
+        let turn = self.village.turn.wrapping_add(1) / 2;
+        let k = turn.checked_rem(asked.len())?;
+        let (_, item, name) = asked.swap_remove(k);
+        Some((item, name))
     }
 }
 

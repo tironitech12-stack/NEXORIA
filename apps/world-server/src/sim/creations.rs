@@ -93,9 +93,13 @@ impl Design {
         }
     }
     /// Por que vai falhar, se a física não permite. Só se descobre testando.
-    fn law(&self) -> &'static str {
+    pub(super) fn law(&self) -> &'static str {
         let known = !catalog::infer(&self.name, "").effect.is_empty();
-        matter::judge(&self.name, &self.description, known).law
+        let law = matter::judge(&self.name, &self.description, known).law;
+        if law.is_empty() && self.unknown.iter().any(|k| matter::impossible(k)) {
+            return "Falta uma peça que não existe no mundo real, e sem ela nada funciona.";
+        }
+        law
     }
     pub(super) fn supplied(&self) -> bool {
         self.parts
@@ -148,21 +152,21 @@ impl Design {
             .filter(|k| !matter::village_makes(k))
             .cloned()
             .collect();
+        // A bolsa leva no máximo 12 pedras.
+        self.stone = self.stone.min(STONES);
         self.improvise();
     }
     /// Peça que ninguém sabe fazer não segura a ideia: quem constrói improvisa, pagando
-    /// em metal, pedra e tempo. O que desafia a física continua sem sair.
+    /// em metal, pedra e tempo. A peça que desafia a física não se improvisa: o protótipo
+    /// é montado sem ela e falha.
     pub(super) fn improvise(&mut self) {
-        let doable: Vec<String> = self
-            .unknown
-            .iter()
-            .filter(|k| !matter::impossible(k))
-            .cloned()
-            .collect();
-        for k in doable {
+        for k in self.unknown.clone() {
             let Some(n) = self.parts.remove(&k) else {
                 continue;
             };
+            if matter::impossible(&k) {
+                continue;
+            }
             let n = n.min(4);
             self.metal = (self.metal + n).min(12);
             self.stone = (u32::from(self.stone) + n).min(12) as u8;
@@ -171,14 +175,18 @@ impl Design {
     }
 }
 
-/// Ideias já refutadas que uma pessoa lembra. Projetos novos não têm limite.
+/// Ideias já refutadas que uma pessoa lembra.
 const REFUTED: usize = 40;
+/// Pedras que cabem na bolsa de quem tem picareta.
+pub(super) const STONES: u8 = 12;
+/// Teto contra abuso, não contra a criatividade: projetos à espera ao mesmo tempo, por pessoa.
+pub(super) const WAITING: usize = 500;
 
 impl Person {
     pub fn propose_creation(&mut self, name: &str, description: &str) -> bool {
         self.propose_made(name, description, &serde_json::Value::Null)
     }
-    /// Toda ideia é aceita. O que muda é o que a realidade cobra por ela.
+    /// Toda ideia de coisa real é aceita. O que muda é o que a realidade cobra por ela.
     pub fn propose_made(
         &mut self,
         name: &str,
@@ -205,6 +213,7 @@ impl Person {
         let name = clean(name, 80);
         let key = conversation::fold(&name);
         if !name.chars().any(char::is_alphabetic)
+            || self.business.waiting.len() >= WAITING
             || self.refuted(&name)
             || self.awaits(&name).is_some()
             || self
@@ -344,6 +353,8 @@ impl Person {
         if name.is_empty() {
             return None;
         }
+        // O mesmo corte que o projeto recebe, para frases longas serem reencontradas.
+        let name: String = name.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
         let status = if self.propose_creation(&name, &detail) {
             if let Some(d) = self.business.idea.as_ref().filter(|d| !d.pieces.is_empty() && d.name == name) {
                 return Some(format!(
@@ -365,10 +376,10 @@ impl Person {
                 if !d.bill.is_empty() {
                     text.push_str(&format!(" {}.", d.bill.replace('\n', ". ")));
                 }
-                text.push_str(if d.unknown.is_empty() {
-                    " O vale vai produzir cada peça. Enquanto isso, sigo minha vida."
-                } else {
+                text.push_str(if d.unknown.iter().any(|k| matter::impossible(k)) {
                     " Parte disso contraria a natureza, e não há como obter."
+                } else {
+                    " O vale vai produzir cada peça. Enquanto isso, sigo minha vida."
                 });
                 return Some(text);
             }
@@ -381,7 +392,7 @@ impl Person {
             }
             if idea.effect.is_empty() {
                 return Some(format!(
-                    "Projeto livre · Vou construir {} com {} toras. Por enquanto será apenas visual.",
+                    "Vou construir {} com o material e o trabalho que pedir: {} toras.",
                     idea.name, idea.logs
                 ));
             }
@@ -401,6 +412,8 @@ impl Person {
                 .filter(|(_, n)| *n > 0)
                 .collect();
             format!("{} ainda espera {}.", d.name, matter::list(&left))
+        } else if self.business.waiting.len() >= WAITING {
+            format!("Já tenho {WAITING} projetos na fila. Termino alguns antes de anotar {name}.")
         } else if let Some(idea) = &self.business.idea {
             format!("já tenho {} em andamento.", idea.name)
         } else {
@@ -419,6 +432,7 @@ impl Person {
             || self.goods.get("Metal").copied().unwrap_or(0) < idea.metal
     }
 
+    /// Perto de casa se der; sem lugar por ali, mais longe.
     fn site_for(&self, m: &[u8], place: &str) -> Option<usize> {
         let home = self.home.unwrap_or(self.pos);
         let occupied = projects::spots(m, &self.claims);
@@ -431,14 +445,13 @@ impl Person {
                     _ => m[q] == 0,
                 };
                 tile_ok
-                    && (steps[q] != u16::MAX || place == "rio")
-                    && distance(home, q) <= 18
+                    && steps[q] != u16::MAX
                     && self.business.creations.iter().all(|c| distance(c.pos, q) > 2)
                     && occupied
                         .iter()
                         .all(|&(p, k)| !projects::sprites_overlap(q, 21, p, k))
             })
-            .min_by_key(|&q| (distance(self.pos, q), q))
+            .min_by_key(|&q| (distance(home, q) > 18, distance(self.pos, q), q))
     }
 
     pub(super) fn creation_work(&mut self, t: usize, m: &[u8]) -> bool {
@@ -455,6 +468,10 @@ impl Person {
         }
         if !self.axe || self.home.is_none() {
             return false;
+        }
+        // Obra salva antes do teto da bolsa: pediria pedra que nunca caberia.
+        if let Some(d) = self.business.idea.as_mut() {
+            d.stone = d.stone.min(STONES);
         }
         let Some(idea) = self.business.idea.clone() else {
             return false;
@@ -474,26 +491,107 @@ impl Person {
             return true;
         }
         if self.stone < idea.stone {
-            self.seek(t, m, 4, "Buscando pedras", "Coletando", 8);
-            return true;
+            return self.gather_stone(t, m, idea.stone);
         }
-        if self.goods.get("Cabo").copied().unwrap_or(0) < idea.handles && self.boards() > 0 {
-            self.start("Talhando cabos", 8);
-            return true;
+        if self.goods.get("Cabo").copied().unwrap_or(0) < idea.handles {
+            return self.make_handle(t, m);
         }
         if self.goods.get("Metal").copied().unwrap_or(0) < idea.metal {
-            self.seek(t, m, 4, "Buscando minério", "Extraindo minério", 10);
-            return true;
+            return self.forge(t, m);
         }
         let Some(q) = self.site_for(m, &idea.place) else {
+            // Sem água ao alcance: esta espera a vez e não prende as outras.
+            if self.business.waiting.iter().any(Design::supplied) {
+                self.business.waiting.push(idea);
+                self.business.idea = None;
+            }
             return false;
         };
-        if self.pos == q || (idea.place == "rio" && distance(self.pos, q) <= 1) {
+        if self.pos == q {
             self.start(&format!("Construindo · {}", idea.name), idea.time);
             true
         } else {
             self.go_to(m, q, &format!("Levando materiais · {}", idea.name))
         }
+    }
+
+    /// Pedra para a obra. Sem picareta só cabem duas, então ela vem primeiro.
+    pub(super) fn gather_stone(&mut self, t: usize, m: &[u8], need: u8) -> bool {
+        if need > 2 && !self.has("Picareta") {
+            return self.make_pick(t, m);
+        }
+        self.seek(t, m, 4, "Buscando pedras", "Coletando", 8);
+        true
+    }
+
+    fn make_pick(&mut self, t: usize, m: &[u8]) -> bool {
+        if self.stone < 2 {
+            self.seek(t, m, 4, "Buscando pedras", "Coletando", 8);
+        } else if self.bag[2] < 1 {
+            self.seek(t, m, 5, "Buscando fibras", "Coletando", 3);
+        } else if self.goods.get("Cabo").copied().unwrap_or(0) == 0 {
+            return self.make_handle(t, m);
+        } else {
+            self.start("Fabricando Picareta", 16);
+        }
+        true
+    }
+
+    fn make_handle(&mut self, t: usize, m: &[u8]) -> bool {
+        if !self.knife {
+            if self.stone < 2 {
+                self.seek(t, m, 4, "Buscando pedras", "Coletando", 8);
+            } else {
+                self.start("Lascando pedras", 18);
+            }
+        } else if self.boards() == 0 {
+            return self.load_wood(t, m, 1, 0);
+        } else {
+            self.start("Talhando cabos", 8);
+        }
+        true
+    }
+
+    /// Metal não se acha no chão: minério, lenha e fornalha.
+    pub(super) fn forge(&mut self, t: usize, m: &[u8]) -> bool {
+        let stock = |k: &str| self.goods.get(k).copied().unwrap_or(0);
+        let (ore, wood) = (stock("Minério"), stock("Lenha"));
+        if !self.has("Picareta") {
+            return self.make_pick(t, m);
+        }
+        if ore < 2 {
+            self.seek(t, m, 4, "Buscando minério", "Extraindo minério", 10);
+        } else if wood < 2 {
+            if self.bag[1] == 0 {
+                self.seek(t, m, 3, "Buscando madeira", "Coletando", 4);
+            } else {
+                self.start("Rachando lenha", 8);
+            }
+        } else if let Some(plot) = self.furnace {
+            if !self.go_to(m, plot, "Levando minério à fornalha") {
+                return false;
+            }
+            if self.pos == plot {
+                if self.furnace_fuel == 0 {
+                    self.start("Acendendo fornalha", 10);
+                } else {
+                    self.start("Fundindo minério", 16);
+                }
+            }
+        } else if self.stone < 6 {
+            return self.gather_stone(t, m, 6);
+        } else {
+            let Some(plot) = self.furnace_plot(m) else {
+                return false;
+            };
+            if !self.go_to(m, plot, "Levando pedras à fornalha") {
+                return false;
+            }
+            if self.pos == plot {
+                self.start("Construindo · Fornalha", 20);
+            }
+        }
+        true
     }
 
     pub(super) fn finish_creation(&mut self, t: usize, m: &mut [u8]) {
@@ -541,14 +639,8 @@ impl Person {
         if effect.is_some() {
             self.settle_landmark(m, &idea);
         }
-        self.note(
-            t,
-            &format!(
-                "Construí {}. Efeito · {}.",
-                idea.name,
-                effect.as_deref().unwrap_or("apenas visual")
-            ),
-        );
+        let used = effect.as_ref().map_or(String::new(), |e| format!(" Efeito · {e}."));
+        self.note(t, &format!("Construí {}.{used}", idea.name));
         if matches!(
             conversation::fold(&idea.name).as_str(),
             "fazenda" | "horta" | "pomar"
@@ -760,7 +852,7 @@ fn custom_model_does_not_open_river() {
     let answer = a
         .creation_request("construa Maquete de barco e ponte | Imaginar como atravessar o rio")
         .unwrap();
-    assert!(answer.contains("apenas visual"));
+    assert!(answer.contains("Vou construir"));
     a.finish_creation(3, &mut map);
     assert_eq!(map[65], 1);
     assert!(!a.sails());

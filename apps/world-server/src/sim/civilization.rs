@@ -35,6 +35,8 @@ macro_rules! recipe {
 const BOOK: &[Recipe] = &[
     recipe!("Tábua",3,"",1,12,"Tora":1),
     recipe!("Metal",1,"Fornalha",2,40,"Minério":2,"Carvão":1),
+    // Sem a fornalha de um morador, o vale ergue a própria: nenhum projeto espera para sempre.
+    recipe!("Fornalha",1,"",2,40,"Pedra":6,"Lenha":2),
     recipe!("Celeiro",1,"",1,90,"Tábua":6,"Fibra":2),
     recipe!("Semente",3,"Celeiro",0,30,"Fruta":1),
     recipe!("Trigo",6,"Celeiro",0,260,"Semente":1,"Água":1),
@@ -149,7 +151,7 @@ pub(super) fn reserve(item: &str) -> u32 {
 #[serde(default)]
 pub struct Village {
     /// Alterna a oficina entre os planos do vale e os projetos das pessoas.
-    turn: usize,
+    pub(super) turn: usize,
     pub(super) settled: bool,
     pub(super) era: usize,
     pub(super) stock: BTreeMap<String, u32>,
