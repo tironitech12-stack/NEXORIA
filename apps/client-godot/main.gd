@@ -123,7 +123,7 @@ func update_valley(packet):
 	if packet.id!=letter.owner or who>=packet.people.size() or not packet.people[who][2] or packet.me==null or packet.me.hp<=0 or packet.people[who][3]!=letter.person:
 		letter={}
 		if is_instance_valid(hud):hud.toast("Mensagem cancelada. Destinatário indisponível.")
-	elif packet.get("paused",false) or packet.get("chat_pending",false):
+	elif packet.get("paused",false):
 		return
 	elif letter.get("direct",false):
 		send({"op":"SelfTalk","text":letter.text})
@@ -131,10 +131,6 @@ func update_valley(packet):
 	elif packet.has("queued_for") or within_earshot(packet,who) or not packet.has("audible"):
 		send({"op":"Talk","who":who,"text":letter.text})
 		letter={}
-	elif letter.get("waiting_reply",false):
-		letter.waiting_reply=false
-		letter.tick=packet.tick
-		send({"op":"Hail","who":who})
 	elif packet.me.get("hail_who")==who:
 		letter.confirmed=true
 	elif (letter.get("confirmed",false) or packet.error!="" or packet.tick>letter.tick+12) and not within_earshot(packet,who):
@@ -777,15 +773,12 @@ func talk(s):
 	if who<0 or who>=data.people.size() or not data.people[who][2]:
 		hud.toast("Selecione um habitante vivo para conversar.")
 		return
-	var busy=bool(data.get("chat_pending",false))
+	# IA ocupada não segura a mensagem: a resposta local sai já e o servidor enfileira a da IA.
 	var far=not direct_chat and data.has("audible") and not within_earshot(data,who)
-	if busy or (far and not data.has("queued_for")):
-		letter={"who":who,"text":text,"person":data.people[who][3],"owner":data.id,"tick":data.tick,"direct":direct_chat,"waiting_reply":busy}
-		if busy:
-			hud.toast("Mensagem na fila. Aguardando a resposta anterior.")
-		else:
-			send({"op":"Hail","who":who})
-			hud.toast("Indo até "+partner_name()+" para entregar a mensagem.")
+	if far and not data.has("queued_for"):
+		letter={"who":who,"text":text,"person":data.people[who][3],"owner":data.id,"tick":data.tick,"direct":direct_chat}
+		send({"op":"Hail","who":who})
+		hud.toast("Indo até "+partner_name()+" para entregar a mensagem.")
 	elif direct_chat:
 		send({"op":"SelfTalk","text":text})
 	else:
@@ -811,8 +804,10 @@ func refresh():
 				for k in mini(messages.size(),peers.size()):
 					if peers[k]!=null and peers[k]==chat_who:thread.append(messages[k])
 				messages=thread
-			if data.get("chat_pending",false) and not messages.is_empty():
-				messages[0]=messages[0].get_slice("\n",0)+"\nAguardando resposta de "+a.model+"…"
+			# A resposta local fica à vista; embaixo, se a IA ainda pensa ou por que não veio.
+			if not messages.is_empty():
+				if data.get("chat_pending",false):messages[0]+="\n"+a.model+" está pensando…"
+				elif data.get("chat_notice","")!="":messages[0]+="\n"+data.chat_notice
 			if demo:
 				text="A demo é apenas para observação."
 			elif messages.is_empty():
@@ -827,8 +822,7 @@ func refresh():
 			else:
 				text="\n\n".join(messages)
 			if not letter.is_empty() and letter.get("direct",false)==direct_chat and (direct_chat or letter.who==chat_who):
-				var label="Na fila" if letter.get("waiting_reply",false) else "Aguardando o encontro"
-				text=label+" · "+str(letter.text)+"\n\n"+text
+				text="Aguardando o encontro · "+str(letter.text)+"\n\n"+text
 			elif not direct_chat and data.get("queued_for")==chat_who:
 				text="A caminho de "+partner+". A mensagem será entregue no encontro.\n\n"+text
 		"Memórias":text=Life.memories(a)

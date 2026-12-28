@@ -178,7 +178,7 @@ func run():
 	game.data.chat_pending=true
 	game.entry.text="Quais os seus planos?"
 	game.hud.sidebar.send_letter()
-	assert(game.entry.text.is_empty() and game.letter.waiting_reply)
+	assert(game.entry.text.is_empty() and not game.letter.has("waiting_reply"))
 	game.data.chat_pending=false
 	for i in 28:
 		await create_timer(0.25).timeout

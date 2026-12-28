@@ -118,6 +118,7 @@ impl Collective {
     }
 }
 use std::{
+    collections::VecDeque,
     io::Write,
     process::{Command, Stdio},
 };
@@ -132,7 +133,12 @@ pub struct Advisor {
     next_council: Instant,
     cursor: usize,
     chat_pending: Option<(String, usize)>,
+    /// Conversas que chegaram com outra em andamento: a IA responde uma de cada vez, na ordem.
+    chat_queue: VecDeque<(Value, String, usize)>,
+    /// Por que a última conversa ficou sem a resposta da IA; o jogador vê isto.
+    pub notice: String,
 }
+const CHAT_QUEUE: usize = 4;
 impl Advisor {
     pub fn new() -> Self {
         let owner = std::env::var("NEXORIA_OWNER")
@@ -194,6 +200,8 @@ impl Advisor {
             next: Instant::now(),
             cursor: 0,
             chat_pending: None,
+            chat_queue: VecDeque::new(),
+            notice: String::new(),
             status,
         }
     }
@@ -205,6 +213,31 @@ impl Advisor {
     }
     pub fn pending(&self) -> bool {
         self.chat_pending.is_some()
+    }
+    fn missed(&mut self, why: impl std::fmt::Display) {
+        self.notice = format!("A IA não respondeu ({why}). Ficou a resposta local.");
+    }
+    fn ask(&mut self, task: Value, entry: String, born: usize) {
+        if self.chat_queue.len() >= CHAT_QUEUE {
+            self.missed("muitas mensagens na fila");
+            return;
+        }
+        self.chat_queue.push_back((task, entry, born));
+        self.send_next();
+    }
+    fn send_next(&mut self) {
+        if self.chat_pending.is_some() {
+            return;
+        }
+        let Some((task, entry, born)) = self.chat_queue.front() else {
+            return;
+        };
+        // Canal cheio: a conversa continua na fila e sai na próxima volta.
+        if self.tx.try_send(task.clone()).is_ok() {
+            self.status = format!("{} respondendo…", task["model"].as_str().unwrap_or("IA"));
+            self.chat_pending = Some((entry.clone(), *born));
+            self.chat_queue.pop_front();
+        }
     }
     #[cfg(test)]
     fn chat(&mut self, w: &Land, owner: usize, text: &str) {
@@ -221,17 +254,19 @@ impl Advisor {
             owner
         };
         let a = &w.people[i];
-        if user.model.is_empty() || !self.models.contains(&user.model) {
+        self.notice.clear();
+        if user.model.is_empty() {
+            return;
+        }
+        if !self.models.contains(&user.model) {
+            let why = self.status.clone();
+            self.missed(why);
             return;
         }
         // O Jev escolhe, não escreve: não há o que dizer no lugar de outro jogador.
         let jev = user.model.starts_with("jev-");
         if jev && i != owner && a.player {
             self.status = "Mensagem entregue ao jogador".into();
-            return;
-        }
-        if self.chat_pending.is_some() {
-            self.status = "Consulta em andamento · resposta local".into();
             return;
         }
         if i != owner && a.player {
@@ -245,12 +280,7 @@ impl Advisor {
             let task = json!({"guide":true,"actor":owner,"interlocutor":user.name,
                 "nome":user.name,"model":user.model,"chat":text,
                 "destinatario":a.name,"atividade_visivel":a.action});
-            if self.tx.try_send(task).is_ok() {
-                self.chat_pending = Some((entry.clone(), user.born));
-                self.status = format!("{} respondendo…", user.model);
-            } else {
-                self.status = "Fila ocupada · mensagem entregue ao jogador".into();
-            }
+            self.ask(task, entry.clone(), user.born);
             return;
         }
         let history = if direct { &a.life.player_chat } else { &a.chat };
@@ -327,12 +357,7 @@ impl Advisor {
             }
             task["contexto"] = contexto;
         }
-        if self.tx.try_send(task).is_ok() {
-            self.chat_pending = Some((entry.clone(), a.born));
-            self.status = format!("{} respondendo…", user.model);
-        } else {
-            self.status = "Fila ocupada · resposta local".into()
-        }
+        self.ask(task, entry.clone(), a.born);
     }
     pub fn update(&mut self, w: &mut Land, accounts: &BTreeMap<String, usize>) {
         let id = self
@@ -431,13 +456,16 @@ impl Advisor {
                 else {
                     continue;
                 };
-                if task["model"] != w.people[owner].model
-                    || (if task["jogador"] == true {
-                        i != owner
-                    } else {
-                        task["interlocutor"] != w.people[owner].name
-                    })
-                {
+                if task["model"] != w.people[owner].model {
+                    self.missed("o modelo foi trocado");
+                    continue;
+                }
+                let other = if task["jogador"] == true {
+                    i != owner
+                } else {
+                    task["interlocutor"] != w.people[owner].name
+                };
+                if other {
                     continue;
                 }
                 let a = &mut w.people[i];
@@ -447,6 +475,7 @@ impl Advisor {
                     || (task["guide"] != true && task["personalidade"] != a.prompt)
                 {
                     self.status = "Resposta descartada · perfil alterado".into();
+                    self.missed("o perfil mudou");
                     continue;
                 }
                 if task["guide"] == true {
@@ -460,6 +489,7 @@ impl Advisor {
                         }
                         self.status = "Assistente respondeu".into();
                     } else {
+                        self.missed(failure(&result));
                         self.status =
                             format!("{} · mensagem entregue ao jogador", failure(&result));
                     }
@@ -467,6 +497,7 @@ impl Advisor {
                 }
                 if a.dismantle.is_some() {
                     self.status = "Desmonte em andamento · resposta local".into();
+                    self.missed("desmonte em andamento");
                     continue;
                 }
                 let said = result
@@ -494,6 +525,8 @@ impl Advisor {
                         {
                             *player_line = copy;
                         }
+                    } else {
+                        self.missed("a conversa já saiu do histórico");
                     }
                     // Topou na conversa: é isso que a pessoa vai fazer agora.
                     if result["atitude"] == "topar"
@@ -526,6 +559,7 @@ impl Advisor {
                     }
                 } else {
                     self.status = format!("{} · resposta local", failure(&result));
+                    self.missed(failure(&result));
                 }
                 continue;
             }
@@ -673,6 +707,7 @@ impl Advisor {
                 }
             }
         }
+        self.send_next();
         let hosted_world = std::env::var_os("NEXORIA_WORLD_MODEL").is_some();
         let Some(owner) = id else { return };
         let model = w.people[owner].model.clone();
@@ -902,7 +937,22 @@ fn call(task: &Value, token: Option<&str>) -> Option<Value> {
         .take()?
         .write_all(task.to_string().as_bytes())
         .ok()?;
-    serde_json::from_slice(&child.wait_with_output().ok()?.stdout).ok()
+    // Prazo do processo inteiro: os prazos da rede no Python valem por leitura, e uma
+    // resposta a conta-gotas prenderia a fila de conversa para sempre.
+    let limit = Duration::from_secs(if task.get("grupo").is_some() { 90 } else { 50 });
+    let mut out = child.stdout.take()?;
+    let (done, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut body = vec![];
+        let _ = std::io::Read::read_to_end(&mut out, &mut body);
+        let _ = done.send(body);
+    });
+    let body = rx.recv_timeout(limit);
+    if body.is_err() {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+    serde_json::from_slice(&body.ok()?).ok()
 }
 
 fn failure(v: &Value) -> &'static str {
@@ -937,6 +987,8 @@ mod tests {
             next: Instant::now() + Duration::from_secs(90),
             cursor: 0,
             chat_pending: None,
+            chat_queue: VecDeque::new(),
+            notice: String::new(),
         };
         for (result, source) in [
             (json!("Resposta de teste"), "gpt-4.1"),
@@ -954,6 +1006,47 @@ mod tests {
             assert!(!advisor.pending());
         }
         assert!(advisor.status.contains("429"));
+    }
+
+    #[test]
+    fn busy_chat_waits_and_failure_is_told() {
+        let mut world = Land::new(518, false);
+        world.add("Ana", 0, 0);
+        world.people[0].model = "gpt-4.1".into();
+        let accounts = BTreeMap::from([("owner".into(), 0)]);
+        let (tx, jobs) = mpsc::sync_channel(1);
+        let (out, rx) = mpsc::channel();
+        let mut advisor = Advisor {
+            models: vec!["gpt-4.1".into()],
+            status: String::new(),
+            owner: Some("owner".into()),
+            tx,
+            rx,
+            next_owner: None,
+            next_council: Instant::now(),
+            next: Instant::now() + Duration::from_secs(90),
+            cursor: 0,
+            chat_pending: None,
+            chat_queue: VecDeque::new(),
+            notice: String::new(),
+        };
+        world.people[0].talk("Como está?", 1);
+        advisor.chat(&world, 0, "Como está?");
+        world.people[0].talk("E a fome?", 2);
+        advisor.chat(&world, 0, "E a fome?");
+        let first = jobs.try_recv().unwrap();
+        assert!(jobs.try_recv().is_err());
+        out.send((first, json!("Primeira resposta"))).unwrap();
+        advisor.update(&mut world, &accounts);
+        let second = jobs.try_recv().unwrap();
+        assert_eq!(second["chat"], "E a fome?");
+        assert!(advisor.pending() && advisor.notice.is_empty());
+        out.send((second, json!({"http":429}))).unwrap();
+        advisor.update(&mut world, &accounts);
+        assert!(!advisor.pending());
+        assert!(advisor.notice.contains("429"));
+        assert!(world.people[0].chat[1].contains("Primeira resposta"));
+        assert!(world.people[0].chat[0].contains("IA local"));
     }
 
     #[test]
@@ -979,6 +1072,8 @@ mod tests {
             next: Instant::now(),
             cursor: 0,
             chat_pending: None,
+            chat_queue: VecDeque::new(),
+            notice: String::new(),
         };
         advisor.update(&mut w, &accounts);
         let task = jobs.try_recv().unwrap();
@@ -1027,8 +1122,13 @@ mod tests {
             next: Instant::now() + Duration::from_secs(90),
             cursor: 0,
             chat_pending: None,
+            chat_queue: VecDeque::new(),
+            notice: String::new(),
         };
-        w.people[0].life.player_chat.push_front("Você  ·  vai pescar\nAna  ·  talvez".into());
+        w.people[0]
+            .life
+            .player_chat
+            .push_front("Você  ·  vai pescar\nAna  ·  talvez".into());
         advisor.chat_to(&w, 0, "vai pescar", true);
         let task = jobs.try_recv().expect("a conversa chega ao Jev");
         assert!(task.get("personalidade").is_some() && task["jogador"] == true);
@@ -1059,6 +1159,8 @@ mod tests {
             next_council: Instant::now(),
             cursor: 0,
             chat_pending: None,
+            chat_queue: VecDeque::new(),
+            notice: String::new(),
         };
         let session = Session {
             key: "owner".into(),
@@ -1150,6 +1252,8 @@ mod tests {
             next_council: Instant::now(),
             cursor: 0,
             chat_pending: None,
+            chat_queue: VecDeque::new(),
+            notice: String::new(),
         };
         w.tick = 30;
         w.player_advice(0, "não roube a Bia");
@@ -1207,6 +1311,8 @@ mod tests {
             next_council: Instant::now(),
             cursor: 0,
             chat_pending: None,
+            chat_queue: VecDeque::new(),
+            notice: String::new(),
         };
         advisor.update(&mut w, &accounts);
         assert!(w.people[0].manual.is_empty());
@@ -1250,6 +1356,8 @@ mod tests {
             next: Instant::now(),
             cursor: 0,
             chat_pending: None,
+            chat_queue: VecDeque::new(),
+            notice: String::new(),
         };
         advisor.update(&mut world, &accounts);
         let task = jobs.try_recv().unwrap();
