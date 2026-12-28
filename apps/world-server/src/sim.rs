@@ -760,7 +760,17 @@ impl Land {
         std::mem::swap(&mut a.life.visitor_name, &mut a.life.player_name);
         let archive = std::mem::take(&mut a.life.archive);
         let peers = std::mem::take(&mut a.chat_peers);
-        if !self.converse(i, text) {
+        // Só o dono manda desmontar: esta é a conversa dele com o próprio personagem.
+        let t = self.tick;
+        if let Some(reply) = self.people[i].dismantle_request(text) {
+            let a = &mut self.people[i];
+            a.hear(format!(
+                "{:02}:{:02}  Você  ·  {text}\n{}  ·  IA local  ·  {reply}",
+                t / 60 % 24,
+                t % 60,
+                a.name
+            ));
+        } else if !self.converse(i, text) {
             self.advise_seek(i, text);
             self.advise_dismantle(i, text);
         }
