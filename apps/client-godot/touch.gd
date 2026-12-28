@@ -768,7 +768,7 @@ func pinch(from,to,factor):
 	if not game.follow:look_at_point(held-(to-center)/game.zoom)
 
 func look_at_point(at):
-	game.cam=at.clamp(Vector2(-3072,0),Vector2(4608,15360))
+	game.cam=at.clamp(game.CAM_MIN,game.CAM_MAX)
 
 func lift_finger(e):
 	fingers.erase(e.index)
