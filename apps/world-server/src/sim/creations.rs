@@ -37,6 +37,16 @@ pub struct Design {
     pub unknown: Vec<String>,
     #[serde(default)]
     pub since: usize,
+    /// Planta por peças; vazia nas obras de modelo pronto.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pieces: Vec<building::Piece>,
+    #[serde(default)]
+    pub material: String,
+    /// Casas da planta já assentadas.
+    #[serde(default)]
+    pub built: u32,
+    #[serde(default)]
+    pub origin: Option<usize>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -48,6 +58,12 @@ pub struct Creation {
     logs: u8,
     #[serde(default)]
     pub effect: Option<String>,
+}
+
+impl Creation {
+    pub(super) fn new(pos: usize, builder: String, design: Design, tick: usize, effect: Option<String>) -> Self {
+        Self { pos, builder, design, tick, logs: 0, effect }
+    }
 }
 
 impl Design {
@@ -70,6 +86,10 @@ impl Design {
             bill: String::new(),
             unknown: vec![],
             since: 0,
+            pieces: vec![],
+            material: String::new(),
+            built: 0,
+            origin: None,
         }
     }
     /// Por que vai falhar, se a física não permite. Só se descobre testando.
@@ -165,6 +185,15 @@ impl Person {
         description: &str,
         materials: &serde_json::Value,
     ) -> bool {
+        self.propose_built(name, description, materials, &serde_json::Value::Null)
+    }
+    pub fn propose_built(
+        &mut self,
+        name: &str,
+        description: &str,
+        materials: &serde_json::Value,
+        pieces: &serde_json::Value,
+    ) -> bool {
         let clean = |s: &str, n| {
             s.split_whitespace()
                 .collect::<Vec<_>>()
@@ -176,11 +205,6 @@ impl Person {
         let name = clean(name, 80);
         let key = conversation::fold(&name);
         if !name.chars().any(char::is_alphabetic)
-            || self
-                .business
-                .creations
-                .iter()
-                .any(|c| conversation::fold(&c.design.name) == key)
             || self.refuted(&name)
             || self.awaits(&name).is_some()
             || self
@@ -194,6 +218,19 @@ impl Person {
         let work = catalog::infer(&name, description);
         let mut design = Design::from_work(&name, &clean(description, 400), work);
         design.realize(!work.effect.is_empty(), matter::proposed(materials));
+        // Peças: as que a IA desenhou ou as que as medidas do pedido formam.
+        if design.law().is_empty() {
+            design.pieces = building::drawn(pieces);
+            if design.pieces.is_empty() {
+                design.pieces = building::plan(&name);
+            }
+        }
+        if !design.pieces.is_empty() {
+            design.material = building::material(&format!("{name} {description}")).into();
+            design.parts.clear();
+            design.unknown.clear();
+            design.bill.clear();
+        }
         design.since = self.business.waiting.last().map_or(0, |d| d.since + 1);
         if design.parts.is_empty() && self.business.idea.is_none() {
             self.business.wish = Some(name);
@@ -295,6 +332,14 @@ impl Person {
             return None;
         }
         let status = if self.propose_creation(&name, &detail) {
+            if let Some(d) = self.business.idea.as_ref().filter(|d| !d.pieces.is_empty() && d.name == name) {
+                return Some(format!(
+                    "Vou montar {} peça por peça: {} casas de {}.",
+                    d.name,
+                    building::cells(&d.pieces),
+                    d.material
+                ));
+            }
             if let Some(d) = self.awaits(&name) {
                 if d.parts.is_empty() {
                     return Some(format!("Anotei {}. Faço assim que terminar a obra atual.", d.name));
@@ -346,7 +391,7 @@ impl Person {
         } else if let Some(idea) = &self.business.idea {
             format!("já tenho {} em andamento.", idea.name)
         } else {
-            format!("já construí {name}. Posso fazer outra obra com outro nome.")
+            format!("Não consegui começar {name} agora.")
         };
         Some(status)
     }
@@ -375,6 +420,7 @@ impl Person {
                 tile_ok
                     && (steps[q] != u16::MAX || place == "rio")
                     && distance(home, q) <= 18
+                    && self.business.creations.iter().all(|c| distance(c.pos, q) > 2)
                     && occupied
                         .iter()
                         .all(|&(p, k)| !projects::sprites_overlap(q, 21, p, k))
@@ -400,6 +446,9 @@ impl Person {
         let Some(idea) = self.business.idea.clone() else {
             return false;
         };
+        if !idea.pieces.is_empty() {
+            return self.piece_work(t, m, &idea);
+        }
         if self.boards() < idea.boards {
             return self.load_wood(t, m, idea.boards, idea.logs);
         }
@@ -438,6 +487,10 @@ impl Person {
         let Some(idea) = self.business.idea.clone() else {
             return;
         };
+        if !idea.pieces.is_empty() {
+            self.lay_pieces(t);
+            return;
+        }
         if self.missing_build(&idea)
             || !matches!(m.get(self.pos), Some(0 | 1 | 6 | 22))
             || self.business.creations.iter().any(|c| c.pos == self.pos)

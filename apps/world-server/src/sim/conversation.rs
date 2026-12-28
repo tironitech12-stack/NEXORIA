@@ -19,6 +19,7 @@ impl Person {
         let previous = self.last_user_text();
         let reply = self
             .housing_chat(&folded, t)
+            .or_else(|| self.dismantle_request(msg))
             .or_else(|| self.creation_request(msg))
             .or_else(|| self.recognize(msg))
             .unwrap_or_else(|| self.answer(&folded, previous.as_deref(), t));

@@ -20,6 +20,7 @@ fn index(x: usize, y: usize) -> usize {
     AT_COLUMN[x / 64 % 9] * STRIP + y * 64 + x % 64
 }
 pub(crate) mod atlas;
+mod building;
 mod catalog;
 mod cave;
 mod civilization;
