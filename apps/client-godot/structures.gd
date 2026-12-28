@@ -24,6 +24,14 @@ func gather(game,near:Rect2):
 		var at:=Vector2i(game.tile_x(int(s.pos)),int(s.pos)%game.STRIP_SIZE/64)
 		var left:=int(s.built)
 		var tone:String=s.material if TONES.has(s.material) else "madeira"
+		# Vãos derrubados por quem ficou sem saída e casas de passagem não levam parede.
+		var holes:={}
+		for h in s.get("holes",[]):
+			holes[at+Vector2i(int(h[0]),int(h[1]))]=true
+		var doors:=[]
+		for p in s.pieces:
+			if str(p.kind) in ["porta","portao"]:
+				doors.append(Rect2i(at+Vector2i(int(p.x),int(p.y)),Vector2i(int(p.w),int(p.h))))
 		for p in s.pieces:
 			if left<=0:break
 			var w:=int(p.w)
@@ -37,7 +45,10 @@ func gather(game,near:Rect2):
 					match str(p.kind):
 						"chao":floors.append([cell,tone])
 						"teto":roofs.append([cell,tone])
-						_:walls[cell]=[str(p.kind),tone]
+						"parede":
+							if not holes.has(cell) and not doors.any(func(d):return d.has_point(cell)):
+								walls[cell]=["parede",tone]
+						_:walls[cell]=[str(p.kind),tone,cell.x-rect.position.x,w]
 			left-=w*int(p.h)
 
 func hides(foot:Vector2)->bool:
@@ -64,6 +75,14 @@ func draw_wall(c:CanvasItem,o:Array):
 	c.draw_rect(Rect2(at+Vector2(0,24-HIGH),Vector2(24,HIGH)),tones[0])
 	c.draw_rect(Rect2(at+Vector2(0,24-HIGH-6),Vector2(24,6)),tones[2])
 	c.draw_rect(Rect2(at+Vector2(0,23),Vector2(24,2)),tones[1])
+	if o[2][0]=="portao":
+		# Passagem larga: verga em cima, folhas abertas só nas pontas.
+		var k:int=o[2][2]
+		c.draw_rect(Rect2(at+Vector2(0,24-HIGH+4),Vector2(24,HIGH-4)),Color("241708"))
+		c.draw_rect(Rect2(at+Vector2(0,24-HIGH+4),Vector2(24,2)),tones[1])
+		if k==0:c.draw_rect(Rect2(at+Vector2(0,24-HIGH+4),Vector2(6,HIGH-4)),Color("6b4423"))
+		if k==int(o[2][3])-1:c.draw_rect(Rect2(at+Vector2(18,24-HIGH+4),Vector2(6,HIGH-4)),Color("6b4423"))
+		return
 	if o[2][0]=="porta":
 		c.draw_rect(Rect2(at+Vector2(5,9),Vector2(14,15)),Color("3b2413"))
 		c.draw_rect(Rect2(at+Vector2(15,16),Vector2(2,2)),Color("e8c76a"))

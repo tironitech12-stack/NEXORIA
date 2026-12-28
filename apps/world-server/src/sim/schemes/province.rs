@@ -338,7 +338,11 @@ pub(super) fn view(w: &Land) -> Value {
         Some(json!({
             "name": name, "title": shown(&p.title, w.people[i].sex == 1),
             "leader": {"id": i, "name": p.leader}, "members": p.members.len(),
-            "spots": spots(w, p.members.iter().chain([&p.leader])),
+            // Terra murada de um membro conta como terra da província.
+            "spots": spots(w, p.members.iter().chain([&p.leader]))
+                .into_iter()
+                .chain(w.walls.walled.iter().filter(|a| p.members.contains(&a.owner)).flat_map(|a| a.spots.clone()))
+                .collect::<Vec<_>>(),
         }))
     }).collect::<Vec<_>>())
 }

@@ -47,6 +47,12 @@ pub struct Design {
     pub built: u32,
     #[serde(default)]
     pub origin: Option<usize>,
+    /// Em volta de onde a obra por peças deve nascer.
+    #[serde(default)]
+    pub anchor: Option<usize>,
+    /// Casas derrubadas, relativas à origem.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub holes: Vec<(u16, u16)>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -90,6 +96,8 @@ impl Design {
             material: String::new(),
             built: 0,
             origin: None,
+            anchor: None,
+            holes: vec![],
         }
     }
     /// Por que vai falhar, se a física não permite. Só se descobre testando.
@@ -240,6 +248,7 @@ impl Person {
             if building::spent(&design.pieces, building::cells(&design.pieces)) < model {
                 design.effect.clear();
             }
+            design.anchor = Some(self.pos);
             design.material = building::material(&format!("{name} {description}")).into();
             design.unknown.clear();
             design.bill.clear();
@@ -345,6 +354,7 @@ impl Person {
             return None;
         }
         let status = if self.propose_creation(&name, &detail) {
+            self.place_plan(msg, &name);
             if let Some(d) = self.business.idea.as_ref().filter(|d| !d.pieces.is_empty() && d.name == name) {
                 return Some(format!(
                     "Vou montar {} peça por peça: {} casas de {}.",
@@ -554,7 +564,7 @@ impl Person {
             "fazenda" | "horta" | "pomar"
         ) && self.life.plot.is_none()
             && let Some(q) =
-                adjacent(self.pos).find(|&q| m[q] == 0 && !projects::tile_taken(m, &self.claims, q))
+                adjacent(self.pos).find(|&q| m[q] == 0 && !navigation::solid(q) && !projects::tile_taken(m, &self.claims, q))
         {
             self.life.plot = Some(q);
             self.life.garden = Some(t + 260);

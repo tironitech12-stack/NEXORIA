@@ -195,6 +195,15 @@ static func read_domains(data:Dictionary,at:Callable)->Array:
 		out.append({"label":"%s %s"%[title.substr(0,1).to_upper()+title.substr(1),p.leader.name],
 			"detail":"Província %s"%p.name,"people":int(p.members),"color":color_of(str(p.name)),
 			"spots":p.get("spots",[]).map(at),"band":false})
+	# Terra murada de quem não está em província também tem dono.
+	var lone:={}
+	for w in data.get("walled",[]):
+		if w.get("province")!=null:continue
+		var who:String=str(w.owner)
+		if not lone.has(who):
+			lone[who]={"label":who,"detail":"Terra murada","people":1,"color":color_of(who),"spots":[],"band":false}
+		lone[who].spots.append_array(w.spots.map(at))
+	out.append_array(lone.values())
 	for g in plots.get("gangs",[]):
 		out.append({"label":"Bando %s"%g.name,"detail":"Chefe %s"%g.boss,"people":g.members.size(),
 			"color":color_of("bando "+str(g.name)),"spots":g.get("spots",[]).map(at),"band":true})

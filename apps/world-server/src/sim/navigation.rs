@@ -1,12 +1,57 @@
 use super::*;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::sync::Arc;
 
 thread_local! {
     static WATER: Cell<bool> = const { Cell::new(false) };
+    static SOLID: RefCell<Arc<Bits>> = RefCell::default();
+}
+
+/// Uma casa por bit; vazio enquanto não há parede no mundo.
+#[derive(Default)]
+pub(super) struct Bits(Vec<u64>);
+
+impl Bits {
+    pub(super) fn set(&mut self, p: usize, on: bool) {
+        if self.0.is_empty() {
+            self.0 = vec![0; crate::sim::AREA.div_ceil(64)];
+        }
+        if on {
+            self.0[p / 64] |= 1 << (p % 64);
+        } else {
+            self.0[p / 64] &= !(1 << (p % 64));
+        }
+    }
+    pub(super) fn has(&self, p: usize) -> bool {
+        self.0.get(p / 64).is_some_and(|w| w & (1 << (p % 64)) != 0)
+    }
+}
+
+pub(super) struct WallGuard(Arc<Bits>);
+
+impl Drop for WallGuard {
+    fn drop(&mut self) {
+        SOLID.set(std::mem::take(&mut self.0));
+    }
+}
+
+/// Enquanto o guarda vive, os caminhos respeitam estas paredes.
+pub(super) fn walled(walls: &super::walls::Walls) -> WallGuard {
+    WallGuard(SOLID.replace(walls.solid.clone()))
+}
+
+/// Há parede assentada nesta casa.
+pub(super) fn solid(p: usize) -> bool {
+    SOLID.with_borrow(|s| s.has(p))
 }
 
 pub(super) fn allow_water(open: bool) {
     WATER.set(open);
+}
+
+/// Chão que se pisa a pé, sem contar barco nem parede.
+pub(super) fn walkable(tile: u8) -> bool {
+    tile == 22 || !super::cave::blocked(tile)
 }
 
 pub(super) fn passable(tile: u8) -> bool {
@@ -59,7 +104,7 @@ pub(super) fn route_destination(
             return Some((step, p));
         }
         for q in adjacent(p) {
-            if !seen[q] && passable(map[q]) {
+            if !seen[q] && passable(map[q]) && !solid(q) {
                 seen[q] = true;
                 queue.push_back((q, if p == start { q } else { step }));
             }
@@ -73,7 +118,7 @@ pub(super) fn walk_steps(start: usize, map: &[u8]) -> Vec<u16> {
     dist[start] = 0;
     while let Some(p) = queue.pop_front() {
         for q in adjacent(p) {
-            if dist[q] == u16::MAX && passable(map[q]) {
+            if dist[q] == u16::MAX && passable(map[q]) && !solid(q) {
                 dist[q] = dist[p] + 1;
                 queue.push_back(q);
             }
