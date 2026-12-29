@@ -287,7 +287,7 @@ const COVER: i32 = 24;
 pub(super) fn battle(w: &mut Land, i: usize, j: usize, covered: bool) -> i32 {
     let (sharp, arm) = weapon(&w.people[i]);
     let (a, b) = (name(w, i), name(w, j));
-    let edge = body(&w.people[i]) + sharp + luck(w, i, 91) * 2 / 5
+    let edge = body(&w.people[i]) + sharp + luck(w, i, j as u32) * 2 / 5
         - body(&w.people[j])
         - weapon(&w.people[j]).0 / 3
         - w.people[j].guard()
