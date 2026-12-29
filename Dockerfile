@@ -2,6 +2,8 @@ FROM rust:1-bookworm AS build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY apps/world-server apps/world-server
+# As regras do jogo entram no binário e saem em /regras.
+COPY docs/REGRAS.md docs/REGRAS.md
 RUN cargo build --locked --release
 
 # O servidor entrega estas cópias comprimidas a quem aceita: o jogo abre com cerca de 1/3 do download.

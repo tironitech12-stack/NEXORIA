@@ -2,6 +2,8 @@
 
 [Atributos, motores, testes e limitações atuais](docs/ESTADO_DO_JOGO.md)
 
+[Regras do vale](docs/REGRAS.md) (no servidor: `/regras`) · [Moderação](docs/MODERACAO.md) · [Privacidade (rascunho)](docs/PRIVACIDADE.md)
+
 **Modo contínuo no Windows** — feche a partida anterior antes de abrir Mundo continuo.cmd. Mantenha a janela do servidor aberta. Feche o Godot e volte por Jogar.cmd. Pressione Enter na janela do servidor para parar. O jogo grava em SQLite a cada ciclo. Se deixar o mundo ativo, seu personagem pode morrer. Não há avanço com o computador desligado ou suspenso. O modo local comum encerra o servidor quando o cliente original é fechado.
 
 Na criação, abra Atributos e objetivos. Depois, veja Pessoa, Ciência e Diário → Memórias. Pergunte sobre saúde, objetivos, recursos, crenças ou lembranças.

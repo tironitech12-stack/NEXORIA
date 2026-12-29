@@ -2,16 +2,20 @@
 mod advisor;
 mod delta;
 mod guard;
+#[cfg(test)]
+mod heap;
+mod moderation;
 mod sim;
 mod skin;
+mod store;
 use bevy_ecs::prelude::*;
 use guard::{Guard, Limit};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sim::*;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     io::{Read, Write},
     net::{IpAddr, TcpListener, TcpStream},
@@ -23,6 +27,11 @@ use std::{
 };
 const LOCAL_ROOM: &str = "LOCAL";
 const MAX_PEOPLE: usize = 96;
+/// Vidas vivas que um mesmo endereço pode ter criado; casas e escolas dividem o endereço.
+const MAX_LIVES_PER_IP: usize = 6;
+/// Sem pedidos por esse tempo, o vale conta como sem visitantes.
+const VISITED: Duration = Duration::from_secs(300);
+const TOO_MANY_LIVING: &str = "Este endereço já tem muitas vidas no vale.";
 #[derive(Deserialize)]
 #[serde(tag = "op", deny_unknown_fields)]
 enum Request {
@@ -99,21 +108,61 @@ struct Session {
     demo: bool,
     room: String,
 }
-type Job = (
-    Session,
-    IpAddr,
-    Request,
-    mpsc::SyncSender<serde_json::Value>,
-);
+/// Estado sem o mapa, e o mapa à parte: convertido em JSON ele pesaria megabytes por pedido.
+type Answer = (serde_json::Value, delta::Tiles);
+type Job = (Session, IpAddr, Request, mpsc::SyncSender<Answer>);
 #[derive(Serialize, Deserialize)]
 struct Room {
     land: Land,
     accounts: BTreeMap<String, usize>,
+    #[serde(default)]
+    seen: BTreeMap<String, sim::roster::Presence>,
 }
 struct LiveRoom {
     world: World,
     schedule: Schedule,
     accounts: BTreeMap<String, usize>,
+    seen: BTreeMap<String, sim::roster::Presence>,
+}
+/// Um erro na simulação não derruba o servidor: a rodada se perde e o relógio segue.
+fn guarded(what: &str, run: impl FnOnce()) -> bool {
+    let ok = panic::catch_unwind(AssertUnwindSafe(run)).is_ok();
+    if !ok {
+        eprintln!("Erro em {what}: rodada descartada, o vale continua");
+    }
+    ok
+}
+fn schedule() -> Schedule {
+    let mut schedule = Schedule::default();
+    schedule.add_systems(advance);
+    schedule
+}
+impl LiveRoom {
+    fn tick(&mut self) -> bool {
+        let ok = guarded("tick", || self.schedule.run(&mut self.world));
+        if !ok {
+            // O agendador pode ter parado no meio; um novo começa limpo.
+            self.schedule = schedule();
+        }
+        ok
+    }
+}
+/// Identifica a conta nos registros sem guardar a chave inteira, que é o segredo dela.
+fn account_id(key: &str) -> &str {
+    key.get(..16).unwrap_or(key)
+}
+/// Peneira o que outras pessoas vão ler. Devolve o campo recusado.
+fn screen(req: &mut Request) -> Option<String> {
+    let line = |text: &mut String| {
+        *text = moderation::clean(text);
+        (!moderation::acceptable(text)).then(|| text.clone())
+    };
+    match req {
+        Request::Create { name, .. } => line(name),
+        Request::Talk { text, .. } | Request::SelfTalk { text } => line(text),
+        Request::Work { project, .. } => line(project),
+        _ => None,
+    }
 }
 /// Silêncio máximo de quem já entrou; o cliente consulta ao menos uma vez por segundo.
 const IDLE: Duration = Duration::from_secs(45);
@@ -212,14 +261,16 @@ fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>, guard: &Guard, ip: IpAddr
         if tx.send((id, ip, req, out)).is_err() {
             break;
         }
-        let Ok(mut answer) = rx.recv() else { break };
+        let Ok((mut answer, tiles)) = rx.recv() else {
+            break;
+        };
         if creating && answer["error"] != "" {
             guard.refund(ip, Limit::Create);
         }
         if let Some(why) = refused {
             answer["error"] = json!(why);
         }
-        let text = link.pack(have, keep, answer);
+        let text = link.pack(have, keep, answer, Some(tiles));
         // Estado completo custa banda: quem pede sem parar passa a receber mais devagar.
         if text.len() > 200_000 {
             thread::sleep(guard.delay(ip, Limit::Heavy));
@@ -260,13 +311,14 @@ fn save_writer(db: Connection) -> (mpsc::Sender<String>, Saved) {
     let (send, bodies) = mpsc::channel::<String>();
     let (done, results) = mpsc::channel();
     thread::spawn(move || {
+        let mut copied = None;
         while let Ok(mut body) = bodies.recv() {
             // Disco atrasado: só a versão mais nova interessa.
             while let Ok(newer) = bodies.try_recv() {
                 body = newer;
             }
-            let saved = db.execute("INSERT OR REPLACE INTO saves VALUES(1,?1)", [body]);
-            if done.send(saved.map(|_| ())).is_err() {
+            let saved = store::write(&db, &body, &mut copied);
+            if done.send(saved).is_err() {
                 break;
             }
         }
@@ -275,16 +327,21 @@ fn save_writer(db: Connection) -> (mpsc::Sender<String>, Saved) {
 }
 impl Save {
     fn load(db: &Connection) -> Self {
-        db.execute_batch("CREATE TABLE IF NOT EXISTS saves(id INTEGER PRIMARY KEY, body TEXT NOT NULL); PRAGMA user_version=1;").unwrap();
-        let row: Option<String> = db
-            .query_row("SELECT body FROM saves WHERE id=1", [], |r| r.get(0))
-            .optional()
-            .unwrap();
-        let mut save: Save = row
-            .map(|s| serde_json::from_str(&s).expect("Save inválido"))
-            .unwrap_or_default();
-        save.migrate();
-        save
+        // Um JSON que abre mas quebra a reconstrução do mundo também conta como inválido.
+        let parse = |body: &str| {
+            panic::catch_unwind(|| {
+                let mut save: Save = serde_json::from_str(body).ok()?;
+                save.migrate();
+                Some(save)
+            })
+            .ok()
+            .flatten()
+        };
+        store::read(db, parse).unwrap_or_else(|| {
+            let mut save = Save::default();
+            save.migrate();
+            save
+        })
     }
     fn migrate(&mut self) {
         if self.rooms.is_empty() {
@@ -306,6 +363,7 @@ impl Save {
                 Room {
                     land,
                     accounts: std::mem::take(&mut self.accounts),
+                    seen: BTreeMap::new(),
                 },
             );
         }
@@ -315,6 +373,7 @@ impl Save {
         self.rooms.entry(LOCAL_ROOM.into()).or_insert_with(|| Room {
             land: Land::new(518, false),
             accounts: BTreeMap::new(),
+            seen: BTreeMap::new(),
         });
         self.merge_rooms();
         self.worlds.clear();
@@ -360,17 +419,23 @@ impl Save {
         }
     }
 }
+fn unix_now() -> u64 {
+    std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_secs())
+}
 fn live_room(room: Room) -> LiveRoom {
     let mut world = World::new();
     world.insert_resource(room.land);
-    let mut schedule = Schedule::default();
-    schedule.add_systems(advance);
+    let mut seen = room.seen;
+    sim::roster::adopt(&mut seen, &room.accounts, unix_now());
     LiveRoom {
         world,
-        schedule,
+        schedule: schedule(),
         accounts: room.accounts,
+        seen,
     }
 }
+/// Como o cliente recebe, com o mapa dentro.
+#[cfg(test)]
 fn reply(
     w: &mut Land,
     accounts: &mut BTreeMap<String, usize>,
@@ -378,6 +443,18 @@ fn reply(
     req: Request,
     room: &str,
 ) -> String {
+    let mut view = reply_view(w, accounts, session, req, room);
+    view["tiles"] = json!(w.tiles);
+    view.to_string()
+}
+/// Aplica o pedido e monta o estado visto por quem pediu, sem o mapa.
+fn reply_view(
+    w: &mut Land,
+    accounts: &mut BTreeMap<String, usize>,
+    session: Session,
+    req: Request,
+    room: &str,
+) -> serde_json::Value {
     let Session { key, demo, .. } = session;
     if !demo {
         w.prepare_play(accounts);
@@ -423,10 +500,10 @@ fn reply(
             } else if w.people.iter().any(|a| a.name.eq_ignore_ascii_case(name)) {
                 error = "Escolha outro nome."
             } else {
-                me = Some(w.people.len());
-                accounts.insert(key, w.people.len());
-                w.add(name, profile, look);
-                let a = w.people.last_mut().unwrap();
+                let born = w.add(name, profile, look);
+                me = Some(born);
+                accounts.insert(key, born);
+                let a = &mut w.people[born];
                 a.traits = traits;
                 a.life.identity = identity;
                 a.model = model;
@@ -565,10 +642,21 @@ fn reply(
     for (i, (entry, a)) in folk.iter_mut().zip(&w.people).enumerate() {
         let mine = me == Some(i);
         // Uma lista só: o que é privado no dono também é no parceiro dele.
-        let shared = a.life.pact.as_ref().is_some_and(|p| hidden.contains(&p.with.as_str()));
+        let shared = a
+            .life
+            .pact
+            .as_ref()
+            .is_some_and(|p| hidden.contains(&p.with.as_str()));
         if !mine && (a.player || shared) {
             for private in [
-                "strategy", "short_plan", "ambition", "cause", "focus", "pact", "ally", "dialogue",
+                "strategy",
+                "short_plan",
+                "ambition",
+                "cause",
+                "focus",
+                "pact",
+                "ally",
+                "dialogue",
             ] {
                 entry[private] = serde_json::json!("");
             }
@@ -605,7 +693,7 @@ fn reply(
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
-    let mut view = json!({"audible":audible,"civilization":w.civilization(),"creations":creations,"structures":structures,"v":1,"weather":life::weather(w.tick),"subjects":demo.then_some(&w.people),"error":error,"tick":w.tick,"depth":me.and_then(|i|w.depth.get(&w.people[i].pos)).copied().unwrap_or(0),"tiles":w.tiles,"animals":w.animals,"animal_kinds":w.animal_kinds,"people":public,"buildings":w.buildings,"plots":w.plots_view(me),"folk":folk,"me":me.map(|i|&w.people[i]),"id":me,"demo":demo,"seed":w.seed,"room":room,"sector":me.map(|i| atlas::pos_name(w.people[i].pos))});
+    let mut view = json!({"audible":audible,"civilization":w.civilization(),"creations":creations,"structures":structures,"v":1,"weather":life::weather(w.tick),"subjects":demo.then_some(&w.people),"error":error,"tick":w.tick,"depth":me.and_then(|i|w.depth.get(&w.people[i].pos)).copied().unwrap_or(0),"animals":w.animals,"animal_kinds":w.animal_kinds,"people":public,"buildings":w.buildings,"plots":w.plots_view(me),"folk":folk,"me":me.map(|i|&w.people[i]),"id":me,"demo":demo,"seed":w.seed,"room":room,"sector":me.map(|i| atlas::pos_name(w.people[i].pos))});
     if let Some(l) = view
         .get_mut("me")
         .and_then(|a| a.get_mut("life"))
@@ -640,7 +728,7 @@ fn reply(
     if let Some(sprites) = sprites {
         view["sprites"] = sprites;
     }
-    view.to_string()
+    view
 }
 fn env_flag(name: &str) -> bool {
     std::env::var(name)
@@ -760,6 +848,16 @@ fn serve_http(stream: TcpStream, web: Option<&Path>, public: bool) {
     }
     // Um download lento tem prazo; depois disso a vaga volta.
     stream.deadline = Instant::now() + Duration::from_secs(600);
+    if path == "/regras" {
+        let text = include_str!("../../../docs/REGRAS.md");
+        write_http(
+            &mut stream,
+            "200 OK",
+            "text/plain; charset=utf-8",
+            text.as_bytes(),
+        );
+        return;
+    }
     if path == "/health" {
         write_http(&mut stream, "200 OK", "text/plain", b"ok");
         return;
@@ -885,7 +983,7 @@ fn handle(
             guard.strike(ip);
             return refuse(stream, "403 Forbidden");
         }
-        let Some(_player) = guard.player() else {
+        let Some(_player) = guard.player(ip) else {
             return refuse(stream, "503 Service Unavailable");
         };
         serve(stream, tx, guard, ip);
@@ -911,6 +1009,11 @@ fn main() {
         );
         return;
     }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a.starts_with("--")) && store::owner_command(&open_db(), &args)
+    {
+        return;
+    }
     let (host, port) = bind_addr();
     let listener = TcpListener::bind((host.as_str(), port)).expect("Porta ocupada");
     let db = open_db();
@@ -924,6 +1027,7 @@ fn main() {
         let room = save.rooms.get_mut(LOCAL_ROOM).unwrap();
         room.land = stage();
         room.accounts.clear();
+        room.seen.clear();
     }
     let Save { rooms, demo, .. } = save;
     let mut rooms: BTreeMap<String, LiveRoom> = rooms
@@ -940,16 +1044,17 @@ fn main() {
     let mut demo_world = {
         let mut world = World::new();
         world.insert_resource(demo.unwrap_or_else(|| Land::new(519, true)));
-        let mut schedule = Schedule::default();
-        schedule.add_systems(advance);
-        (world, schedule)
+        (world, schedule())
     };
     let web = web_root();
     let web_accept = web.clone();
     let (tx, rx) = mpsc::sync_channel::<Job>(64);
     let guard = Guard::new(guard::Config::from_env(env_flag("NEXORIA_PUBLIC")));
+    let door = guard.clone();
     if guard.config.public && guard.config.hosts.is_empty() {
-        eprintln!("Servidor público sem nome: o navegador só entra pela rede local. Defina NEXORIA_ORIGINS=https://seu-dominio");
+        eprintln!(
+            "Servidor público sem nome: o navegador só entra pela rede local. Defina NEXORIA_ORIGINS=https://seu-dominio"
+        );
     }
     thread::spawn(move || {
         for conn in listener.incoming().flatten() {
@@ -984,6 +1089,14 @@ fn main() {
     }
     let mut next = Instant::now();
     let mut demo_on = false;
+    let mut visited: Option<Instant> = None;
+    // Quem criou cada vida viva: (número, nascimento). Fica só na memória.
+    let mut lives = HashMap::<IpAddr, Vec<(usize, usize)>>::new();
+    let mut greeted = HashSet::<String>::new();
+    let mut banned_accounts = HashSet::<String>::new();
+    let mut moderated = Instant::now() - Duration::from_secs(10);
+    let mut map = delta::Tiles::default();
+    let mut demo_map = delta::Tiles::default();
     // Desktop and browser have separate identities and independent billing sessions.
     let public_ai = env_flag("NEXORIA_PUBLIC")
         && (advisor::has_key("OPENAI_API_KEY") || advisor::has_key("TYPESAFE_API_KEY"));
@@ -1024,48 +1137,89 @@ fn main() {
         if !blocked && Instant::now() >= next {
             next = Instant::now() + Duration::from_millis(400);
             for room in rooms.values_mut() {
-                room.schedule.run(&mut room.world);
+                room.tick();
             }
-            if demo_on {
-                demo_world.1.run(&mut demo_world.0);
-                demo_world.1.run(&mut demo_world.0);
+            if demo_on
+                && !guarded("demonstração", || {
+                    demo_world.1.run(&mut demo_world.0);
+                    demo_world.1.run(&mut demo_world.0);
+                })
+            {
+                demo_world.1 = schedule();
             }
             dirty = true;
+        }
+        if moderated.elapsed() >= Duration::from_secs(10) {
+            moderated = Instant::now();
+            let bans = store::bans(&db);
+            banned_accounts = bans
+                .iter()
+                .filter_map(|t| t.strip_prefix("conta:").map(str::to_owned))
+                .collect();
+            door.set_blocked(
+                bans.iter()
+                    .filter_map(|t| t.strip_prefix("ip:")?.parse::<IpAddr>().ok()),
+            );
+        }
+        for ip in door.take_events() {
+            store::log(&db, "", &ip.to_string(), "", "bloqueio automático", "");
         }
         if !blocked && let Some(local) = rooms.get_mut(LOCAL_ROOM) {
             if !approaching.is_empty() {
                 let mut land = local.world.resource_mut::<Land>();
-                approaching.retain(|&i, (who, text)| {
-                    if land.people[i].hail_who == Some(*who) && land.people[i].hp > 0 {
-                        return true;
-                    }
-                    if land.can_hear(i, *who)
-                        && land.people[i].hail == land.people[*who].name
-                        && land.speak_to(i, text, Some(*who)).is_ok()
-                    {
-                        dirty = true;
-                        if let Some((key, _)) = local.accounts.iter().find(|(_, id)| **id == i)
-                            && let Some((advisor, _)) =
-                                advisors.iter_mut().find(|(a, _)| a.allowed(key))
-                        {
-                            advisor.chat_to(&land, i, text, false);
+                let ok = guarded("conversa em espera", || {
+                    approaching.retain(|&i, (who, text)| {
+                        if land.people[i].hail_who == Some(*who) && land.people[i].hp > 0 {
+                            return true;
                         }
-                    }
-                    false
+                        if land.can_hear(i, *who)
+                            && land.people[i].hail == land.people[*who].name
+                            && land.speak_to(i, text, Some(*who)).is_ok()
+                        {
+                            dirty = true;
+                            if let Some((key, _)) = local.accounts.iter().find(|(_, id)| **id == i)
+                                && let Some((advisor, _)) =
+                                    advisors.iter_mut().find(|(a, _)| a.allowed(key))
+                            {
+                                advisor.chat_to(&land, i, text, false);
+                            }
+                        }
+                        false
+                    })
                 });
+                if !ok {
+                    approaching.clear();
+                }
             }
-            dirty |= collective.update(&mut local.world.resource_mut::<Land>(), &db);
+            let watched = !door.config.public || visited.is_some_and(|t| t.elapsed() < VISITED);
+            guarded("IA do vale", || {
+                dirty |= collective.update(&mut local.world.resource_mut::<Land>(), &db, watched);
+            });
             for (advisor, seen) in advisors.iter_mut() {
                 if advisor.discovering_local()
                     || seen.is_some_and(|time| time.elapsed() < Duration::from_secs(2))
                 {
-                    advisor.update(&mut local.world.resource_mut::<Land>(), &local.accounts);
+                    guarded("IA do morador", || {
+                        advisor.update(&mut local.world.resource_mut::<Land>(), &local.accounts);
+                    });
                 }
             }
         }
         let mut pending = vec![];
-        for (session, ip, req, out) in rx.try_iter().take(32) {
+        for (session, ip, mut req, out) in rx.try_iter().take(32) {
+            let id = account_id(&session.key).to_owned();
+            // Sem resposta a conexão cai.
+            if banned_accounts.contains(&id) || door.banned(ip) {
+                continue;
+            }
+            visited = Some(Instant::now());
             demo_on |= session.demo;
+            let mut refusal = None;
+            if let Some(text) = screen(&mut req) {
+                store::log(&db, &id, &ip.to_string(), "", "texto recusado", &text);
+                req = Request::Poll { have: None };
+                refusal = Some(moderation::REFUSED);
+            }
             changed |= matches!(
                 req,
                 Request::SelfTalk { .. }
@@ -1088,13 +1242,16 @@ fn main() {
                     req
                 };
                 // Sem resposta a conexão cai; o mundo segue para os outros.
-                let Ok(raw) = panic::catch_unwind(AssertUnwindSafe(|| {
-                    reply(&mut land, &mut accounts, session, req, "DEMO")
+                let Ok(mut packet) = panic::catch_unwind(AssertUnwindSafe(|| {
+                    reply_view(&mut land, &mut accounts, session, req, "DEMO")
                 })) else {
                     continue;
                 };
-                let packet: serde_json::Value = serde_json::from_str(&raw).unwrap();
-                pending.push((out, packet, blocked));
+                if let Some(why) = refusal {
+                    packet["error"] = json!(why);
+                }
+                let tiles = delta::share(&mut demo_map, &land.tiles);
+                pending.push((out, (packet, tiles), blocked));
                 continue;
             }
             let room_code = LOCAL_ROOM.to_string();
@@ -1206,12 +1363,44 @@ fn main() {
             }
             let mut land = live.world.resource_mut::<Land>();
             let accounts = &mut live.accounts;
-            let Ok(raw) = panic::catch_unwind(AssertUnwindSafe(|| {
-                reply(&mut land, accounts, session, req, &room_code)
+            let key = session.key.clone();
+            let mut newborn = None;
+            if let Request::Create { name, .. } = &req {
+                newborn = Some(name.trim().to_owned());
+                let mine = lives.entry(ip).or_default();
+                mine.retain(|&(i, born)| {
+                    land.people
+                        .get(i)
+                        .is_some_and(|p| p.born == born && p.hp > 0)
+                });
+                if mine.len() >= MAX_LIVES_PER_IP && !door.trusted(ip) {
+                    store::log(&db, &id, &ip.to_string(), name, "limite de vidas", "");
+                    req = Request::Poll { have: None };
+                    newborn = None;
+                    refusal = Some(TOO_MANY_LIVING);
+                } else {
+                    land.make_room(accounts, &mut live.seen, unix_now());
+                }
+            }
+            let Ok(mut packet) = panic::catch_unwind(AssertUnwindSafe(|| {
+                reply_view(&mut land, accounts, session, req, &room_code)
             })) else {
                 continue;
             };
-            let mut packet: serde_json::Value = serde_json::from_str(&raw).unwrap();
+            if let Some(why) = refusal {
+                packet["error"] = json!(why);
+            }
+            if let Some(&i) = accounts.get(&key) {
+                sim::roster::touch(&mut live.seen, &key, unix_now());
+                let person = &land.people[i];
+                if newborn.is_some() && packet["error"] == "" {
+                    lives.entry(ip).or_default().push((i, person.born));
+                    store::log(&db, &id, &ip.to_string(), &person.name, "criou", "");
+                    greeted.insert(id.clone());
+                } else if greeted.insert(id.clone()) {
+                    store::log(&db, &id, &ip.to_string(), &person.name, "entrou", "");
+                }
+            }
             if packet["error"] == ""
                 && let Some(text) = chat
                 && let Some(i) = owner_index
@@ -1242,7 +1431,8 @@ fn main() {
                 packet["models"] = json!(advisor.models);
                 packet["ai_status"] = json!(advisor.status);
             }
-            pending.push((out, packet, blocked));
+            let tiles = delta::share(&mut map, &land.tiles);
+            pending.push((out, (packet, tiles), blocked));
         }
         // Pedidos não forçam mais que cinco gravações por segundo; o tick grava de qualquer forma.
         if dirty
@@ -1256,6 +1446,7 @@ fn main() {
             struct RoomRef<'a> {
                 land: &'a Land,
                 accounts: &'a BTreeMap<String, usize>,
+                seen: &'a BTreeMap<String, sim::roster::Presence>,
             }
             #[derive(Serialize)]
             struct SaveRef<'a> {
@@ -1271,6 +1462,7 @@ fn main() {
                             RoomRef {
                                 land: room.world.resource::<Land>(),
                                 accounts: &room.accounts,
+                                seen: &room.seen,
                             },
                         )
                     })
@@ -1284,14 +1476,14 @@ fn main() {
             // A thread só morre se algo muito errado aconteceu: parar é melhor que perder o mundo.
             blocked |= writer.send(body).is_err();
         }
-        for (out, mut packet, was_blocked) in pending {
+        for (out, (mut packet, tiles), was_blocked) in pending {
             if blocked || was_blocked {
                 packet["error"] = json!(
                     "Simulação pausada · verifique espaço e acesso ao disco. Tentando salvar novamente."
                 );
             }
             packet["paused"] = json!(blocked || was_blocked);
-            let _ = out.send(packet);
+            let _ = out.send((packet, tiles));
         }
         thread::sleep(Duration::from_millis(12))
     }
@@ -1318,6 +1510,57 @@ fn the_writer_saves_and_reports_failures() {
     send.send("sem tabela".into()).unwrap();
     assert!(results.recv().unwrap().is_err());
     fs::remove_file(&file).unwrap();
+}
+#[cfg(test)]
+mod blindage_tests {
+    use super::*;
+
+    #[test]
+    fn a_tick_that_panics_does_not_stop_the_next_ones() {
+        fn broken(land: ResMut<Land>) {
+            assert!(land.tick > 0, "falha de propósito");
+        }
+        let mut room = live_room(Room {
+            land: Land::new(518, false),
+            accounts: BTreeMap::new(),
+            seen: BTreeMap::new(),
+        });
+        room.schedule = Schedule::default();
+        room.schedule.add_systems(broken);
+        assert!(!room.tick());
+        assert!(room.tick());
+        assert_eq!(room.world.resource::<Land>().tick, 1);
+    }
+
+    #[test]
+    fn public_text_is_screened_and_building_is_not() {
+        let mut bad = Request::Talk {
+            text: "vai se foder".into(),
+            who: None,
+        };
+        assert!(screen(&mut bad).is_some());
+        let mut good = Request::Work {
+            action: "obra".into(),
+            project: "Castelo enorme\nde pedra com 4 torres".into(),
+        };
+        assert!(screen(&mut good).is_none());
+        assert!(
+            matches!(good, Request::Work { project, .. } if project == "Castelo enorme de pedra com 4 torres")
+        );
+    }
+
+    #[test]
+    fn a_save_that_opens_but_is_wrong_falls_back_to_the_copy() {
+        let db = Connection::open_in_memory().unwrap();
+        let mut save = Save::load(&db);
+        let land = &mut save.rooms.get_mut(LOCAL_ROOM).unwrap().land;
+        land.add("Ana", 0, 0);
+        let body = json!({"rooms":{"LOCAL":{"land":land,"accounts":{}}}}).to_string();
+        store::write(&db, &body, &mut None).unwrap();
+        db.execute("UPDATE saves SET body='{\"rooms\":7}'", [])
+            .unwrap();
+        assert_eq!(Save::load(&db).rooms[LOCAL_ROOM].land.people[0].name, "Ana");
+    }
 }
 #[cfg(test)]
 mod skin_tests;

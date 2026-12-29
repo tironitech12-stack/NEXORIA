@@ -39,6 +39,7 @@ mod memory;
 mod navigation;
 mod player;
 mod projects;
+pub mod roster;
 pub mod schemes;
 mod work;
 use bevy_ecs::prelude::*;
@@ -191,6 +192,9 @@ pub struct Person {
     pub romance: BTreeMap<String, u16>,
     #[serde(default)]
     pub lodge: housing::Lodge,
+    /// Vida abandonada sem uso: o número dela pode receber quem chegar.
+    #[serde(default)]
+    pub vacated: bool,
 }
 fn grown() -> bool {
     true
@@ -268,8 +272,10 @@ impl Land {
         }
         w
     }
-    pub fn add(&mut self, name: &str, profile: usize, look: usize) {
-        let i = self.people.len();
+    /// Devolve o número de quem chegou: o de uma vaga abandonada ou um novo.
+    pub fn add(&mut self, name: &str, profile: usize, look: usize) -> usize {
+        let spare = self.people.iter().position(|p| p.vacated);
+        let i = spare.unwrap_or(self.people.len());
         let mut a = Person {
             name: name.into(),
             profile,
@@ -289,7 +295,13 @@ impl Land {
         a.sex = player::sex_from_name(name);
         economy::settle_purse(&mut a);
         a.note(self.tick, "Cheguei ao vale.");
-        self.people.push(a)
+        if spare.is_some() {
+            self.forget(i);
+            self.people[i] = a;
+        } else {
+            self.people.push(a);
+        }
+        i
     }
     pub fn living(&self) -> usize {
         self.people.iter().filter(|p| p.hp > 0).count()
@@ -297,7 +309,9 @@ impl Land {
     /// O vale comporta `MAX_PEOPLE` vivos. Mortos continuam na lista (os índices são identidades),
     /// mas não ocupam vaga; o segundo teto só protege a memória.
     pub fn full(&self) -> bool {
-        self.living() >= crate::MAX_PEOPLE || self.people.len() >= crate::MAX_PEOPLE * 20
+        self.living() >= crate::MAX_PEOPLE
+            || (self.people.len() >= crate::MAX_PEOPLE * 20
+                && !self.people.iter().any(|p| p.vacated))
     }
     pub fn step(&mut self) {
         self.tick += 1;
