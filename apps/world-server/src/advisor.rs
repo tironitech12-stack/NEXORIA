@@ -1044,6 +1044,8 @@ mod tests {
             next: Instant::now() + Duration::from_secs(90),
             cursor: 0,
             chat_pending: None,
+            chat_queue: VecDeque::new(),
+            notice: String::new(),
         };
         (advisor, jobs, out)
     }

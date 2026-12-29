@@ -369,7 +369,7 @@ static func read_domains(data:Dictionary,at:Callable)->Array:
 		if w.get("province")!=null:continue
 		var who:String=str(w.owner)
 		if not lone.has(who):
-			lone[who]={"label":who,"detail":"Terra murada","people":1,"color":color_of(who),"spots":[],"band":false}
+			lone[who]={"key":"m:"+who,"label":who,"chief":who,"detail":"Terra murada de %s"%who,"name":who,"people":1,"color":Color.GRAY,"spots":[],"band":false}
 		lone[who].spots.append_array(w.spots.map(at))
 	out.append_array(lone.values())
 	for g in plots.get("gangs",[]):
