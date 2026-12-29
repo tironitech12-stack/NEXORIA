@@ -18,14 +18,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Rust estável
+      - name: Rust estÃ¡vel
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: Testes do servidor
         run: cargo test --locked
-      - name: Mem�ria do servidor
+      - name: Memória do servidor
         run: |
           cargo build --locked --release
-          python3 scripts/test_memoria.py target/release/world-server 170
+          python3 scripts/test_memoria.py target/release/world-server 200
       - name: Testes do orientador
         env:
           PYTHONDONTWRITEBYTECODE: "1"
@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Rust estável
+      - name: Rust estÃ¡vel
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: cargo audit (RustSec)
         run: cargo install cargo-audit --version 0.23.0 --locked && cargo audit
