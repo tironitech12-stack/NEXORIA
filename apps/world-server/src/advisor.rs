@@ -15,11 +15,11 @@ impl Collective {
         db.execute_batch("CREATE TABLE IF NOT EXISTS world_round(id INTEGER PRIMARY KEY, sent INTEGER, cursor INTEGER)").unwrap();
         let cursor = db
             .query_row("SELECT cursor FROM world_round WHERE id=1", [], |r| {
-                r.get(0)
+                r.get::<_, i64>(0)
             })
             .optional()
             .unwrap()
-            .unwrap_or(0);
+            .unwrap_or(0) as usize;
         Self {
             model,
             cursor,
@@ -109,7 +109,7 @@ impl Collective {
         if group.is_empty() {
             return false;
         }
-        if !matches!(db.execute("INSERT INTO world_round VALUES(1,unixepoch(),?1) ON CONFLICT(id) DO UPDATE SET sent=excluded.sent,cursor=excluded.cursor WHERE excluded.sent>=world_round.sent+60",[cursor]),Ok(1)){return false}
+        if !matches!(db.execute("INSERT INTO world_round VALUES(1,unixepoch(),?1) ON CONFLICT(id) DO UPDATE SET sent=excluded.sent,cursor=excluded.cursor WHERE excluded.sent>=world_round.sent+60",[cursor as i64]),Ok(1)){return false}
         self.cursor = cursor;
         self.next = Instant::now() + Duration::from_secs(60);
         if !crate::store::spend_ai(db, daily_calls()) {
