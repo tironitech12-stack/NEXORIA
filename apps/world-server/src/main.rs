@@ -307,6 +307,14 @@ fn open_db() -> Connection {
     }
     .expect("Não foi possível abrir a partida configurada")
 }
+fn diag(what: &str) {
+    let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let mb: Vec<_> = status
+        .lines()
+        .filter(|l| l.starts_with("RssAnon") || l.starts_with("VmHWM"))
+        .collect();
+    eprintln!("DIAG {what} {mb:?}");
+}
 type Saved = mpsc::Receiver<rusqlite::Result<()>>;
 /// Grava em outra thread: escrever o mundo no disco leva de dezenas a centenas de
 /// milissegundos, e nesse tempo o laço do jogo não respondia ninguém.
@@ -320,7 +328,9 @@ fn save_writer(db: Connection) -> (mpsc::Sender<String>, Saved) {
             while let Ok(newer) = bodies.try_recv() {
                 body = newer;
             }
+            let (size, start) = (body.len(), Instant::now());
             let saved = store::write(&db, &body, &mut copied);
+            diag(&format!("gravou {size} bytes em {:?}", start.elapsed()));
             if done.send(saved).is_err() {
                 break;
             }
@@ -1019,8 +1029,10 @@ fn main() {
     }
     let (host, port) = bind_addr();
     let listener = TcpListener::bind((host.as_str(), port)).expect("Porta ocupada");
+    diag("antes de abrir");
     let db = open_db();
     let mut save = Save::load(&db);
+    diag("partida carregada");
     // Cenário pronto só para teste e gravação: NEXORIA_TEST=1 NEXORIA_VALE=torre (ou torre+obra).
     if std::env::var_os("NEXORIA_TEST").is_some()
         && let Ok(phase) = std::env::var("NEXORIA_VALE")
@@ -1477,6 +1489,7 @@ fn main() {
                 retry = Instant::now() + Duration::from_secs(3);
             }
             let body = serde_json::to_string(&data).expect("serialize world");
+            diag(&format!("enviou para gravar {} bytes", body.len()));
             // A thread só morre se algo muito errado aconteceu: parar é melhor que perder o mundo.
             blocked |= writer.send(body).is_err();
         }
