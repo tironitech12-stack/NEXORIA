@@ -307,15 +307,7 @@ fn open_db() -> Connection {
     }
     .expect("Não foi possível abrir a partida configurada")
 }
-fn diag(what: &str) {
-    let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
-    let mb: Vec<_> = status
-        .lines()
-        .filter(|l| l.starts_with("RssAnon") || l.starts_with("VmHWM"))
-        .collect();
-    eprintln!("DIAG {what} {mb:?}");
-}
-type Saved = mpsc::Receiver<rusqlite::Result<()>>;
+type Saved = mpsc::Receiver<(rusqlite::Result<()>, String)>;
 /// Grava em outra thread: escrever o mundo no disco leva de dezenas a centenas de
 /// milissegundos, e nesse tempo o laço do jogo não respondia ninguém.
 fn save_writer(db: Connection) -> (mpsc::Sender<String>, Saved) {
@@ -323,20 +315,65 @@ fn save_writer(db: Connection) -> (mpsc::Sender<String>, Saved) {
     let (done, results) = mpsc::channel();
     thread::spawn(move || {
         let mut copied = None;
-        while let Ok(mut body) = bodies.recv() {
-            // Disco atrasado: só a versão mais nova interessa.
-            while let Ok(newer) = bodies.try_recv() {
-                body = newer;
-            }
-            let (size, start) = (body.len(), Instant::now());
+        while let Ok(body) = bodies.recv() {
             let saved = store::write(&db, &body, &mut copied);
-            diag(&format!("gravou {size} bytes em {:?}", start.elapsed()));
-            if done.send(saved).is_err() {
+            if done.send((saved, body)).is_err() {
                 break;
             }
         }
     });
     (send, results)
+}
+/// Só existe um texto da partida, que vai à gravação e volta. Com o disco ou o
+/// processador lentos, uma fila de cópias de megabytes estourava a memória.
+struct Saver {
+    send: mpsc::Sender<String>,
+    results: Saved,
+    /// `None` enquanto a gravação está em andamento.
+    spare: Option<String>,
+}
+impl Saver {
+    fn new((send, results): (mpsc::Sender<String>, Saved)) -> Self {
+        Self {
+            send,
+            results,
+            spare: Some(String::new()),
+        }
+    }
+    /// A resposta da gravação que terminou desde a última olhada.
+    fn finished(&mut self) -> Option<rusqlite::Result<()>> {
+        let (saved, body) = self.results.try_recv().ok()?;
+        self.spare = Some(body);
+        Some(saved)
+    }
+    fn free(&self) -> bool {
+        self.spare.is_some()
+    }
+    /// Chamar só com `free()`. `false` quando a thread de gravação morreu.
+    fn save(&mut self, data: &impl Serialize) -> bool {
+        let mut body = self.spare.take().unwrap_or_default().into_bytes();
+        body.clear();
+        serde_json::to_writer(&mut body, data).expect("serialize world");
+        let body = String::from_utf8(body).expect("JSON é UTF-8");
+        self.send.send(body).is_ok()
+    }
+}
+/// A glibc guarda para si o que as threads liberam, e cada conexão é uma thread:
+/// na máquina de 256 MB o servidor crescia até ser morto.
+fn lean_heap() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        unsafe extern "C" {
+            fn mallopt(param: i32, value: i32) -> i32;
+        }
+        // M_ARENA_MAX, M_MMAP_THRESHOLD e M_TRIM_THRESHOLD: poucos depósitos, e bloco
+        // grande volta ao sistema assim que é liberado.
+        unsafe {
+            mallopt(-8, 2);
+            mallopt(-3, 128 * 1024);
+            mallopt(-1, 128 * 1024);
+        }
+    }
 }
 impl Save {
     fn load(db: &Connection) -> Self {
@@ -840,7 +877,13 @@ fn file_tag(path: &Path, meta: &fs::Metadata) -> String {
         return tag.clone();
     }
     let mut hash = std::hash::DefaultHasher::new();
-    std::hash::Hasher::write(&mut hash, &fs::read(path).unwrap_or_default());
+    // Em pedaços: o wasm tem dezenas de megabytes e vários visitantes pedem juntos.
+    if let Ok(mut file) = fs::File::open(path) {
+        let mut part = [0; 16384];
+        while let Ok(n @ 1..) = file.read(&mut part) {
+            std::hash::Hasher::write(&mut hash, &part[..n]);
+        }
+    }
     let tag = format!("{:016x}", std::hash::Hasher::finish(&hash));
     TAGS.lock()
         .unwrap()
@@ -1009,6 +1052,7 @@ fn handle(
     }
 }
 fn main() {
+    lean_heap();
     if std::env::args().any(|a| a == "--bench") {
         let mut land = Land::new(519, true);
         let now = Instant::now();
@@ -1029,10 +1073,8 @@ fn main() {
     }
     let (host, port) = bind_addr();
     let listener = TcpListener::bind((host.as_str(), port)).expect("Porta ocupada");
-    diag("antes de abrir");
     let db = open_db();
     let mut save = Save::load(&db);
-    diag("partida carregada");
     // Cenário pronto só para teste e gravação: NEXORIA_TEST=1 NEXORIA_VALE=torre (ou torre+obra).
     if std::env::var_os("NEXORIA_TEST").is_some()
         && let Ok(phase) = std::env::var("NEXORIA_VALE")
@@ -1137,10 +1179,11 @@ fn main() {
     let mut retry = Instant::now();
     let mut changed = false;
     let mut saved_at = Instant::now();
-    let (writer, results) = save_writer(open_db());
+    let mut saver = Saver::new(save_writer(open_db()));
+    let mut unsaved = false;
     loop {
         let mut dirty = false;
-        for saved in results.try_iter() {
+        if let Some(saved) = saver.finished() {
             if let Err(e) = &saved {
                 if !blocked {
                     eprintln!("Simulação pausada ao salvar: {e}");
@@ -1451,10 +1494,13 @@ fn main() {
             pending.push((out, (packet, tiles), blocked));
         }
         // Pedidos não forçam mais que cinco gravações por segundo; o tick grava de qualquer forma.
-        if dirty
-            || (changed && saved_at.elapsed() >= Duration::from_millis(200))
-            || (blocked && Instant::now() >= retry)
+        unsaved |= dirty;
+        if saver.free()
+            && (unsaved
+                || (changed && saved_at.elapsed() >= Duration::from_millis(200))
+                || (blocked && Instant::now() >= retry))
         {
+            unsaved = false;
             changed = false;
             saved_at = Instant::now();
             // Serialize borrowed state directly, avoiding a JSON tree per tile.
@@ -1488,10 +1534,8 @@ fn main() {
             if blocked {
                 retry = Instant::now() + Duration::from_secs(3);
             }
-            let body = serde_json::to_string(&data).expect("serialize world");
-            diag(&format!("enviou para gravar {} bytes", body.len()));
             // A thread só morre se algo muito errado aconteceu: parar é melhor que perder o mundo.
-            blocked |= writer.send(body).is_err();
+            blocked |= !saver.save(&data);
         }
         for (out, (mut packet, tiles), was_blocked) in pending {
             if blocked || was_blocked {
@@ -1514,7 +1558,7 @@ fn the_writer_saves_and_reports_failures() {
     Save::load(&Connection::open(&file).unwrap());
     let (send, results) = save_writer(Connection::open(&file).unwrap());
     send.send("um".into()).unwrap();
-    results.recv().unwrap().unwrap();
+    results.recv().unwrap().0.unwrap();
     let body: String = Connection::open(&file)
         .unwrap()
         .query_row("SELECT body FROM saves WHERE id=1", [], |r| r.get(0))
@@ -1525,8 +1569,26 @@ fn the_writer_saves_and_reports_failures() {
     assert!(results.recv().is_err());
     let (send, results) = save_writer(Connection::open_in_memory().unwrap());
     send.send("sem tabela".into()).unwrap();
-    assert!(results.recv().unwrap().is_err());
+    assert!(results.recv().unwrap().0.is_err());
     fs::remove_file(&file).unwrap();
+}
+#[cfg(test)]
+#[test]
+fn a_slow_disk_never_piles_up_copies_of_the_world() {
+    let (send, bodies) = mpsc::channel();
+    let (done, results) = mpsc::channel();
+    let mut saver = Saver::new((send, results));
+    assert!(saver.free() && saver.save(&"um"));
+    // A gravação não voltou: nada de montar outra cópia.
+    assert!(saver.finished().is_none() && !saver.free());
+    let body: String = bodies.recv().unwrap();
+    assert_eq!(body, "\"um\"");
+    let memory = body.as_ptr();
+    done.send((Ok(()), body)).unwrap();
+    assert!(saver.finished().unwrap().is_ok() && saver.free());
+    // A mesma memória serve para a gravação seguinte.
+    assert!(saver.save(&"de"));
+    assert_eq!(bodies.recv().unwrap().as_ptr(), memory);
 }
 #[cfg(test)]
 mod blindage_tests {
