@@ -84,6 +84,9 @@ func open(c,in_world):
 		secret.text_submitted.connect(func(_s):connect_key())
 		secret.grab_focus.call_deferred()
 		install_web_paste()
+		if load("res://touch.gd").on() and OS.has_feature("web"):
+			# No celular quem abre o teclado é keyboard.gd; sobra só o "Colar".
+			JavaScriptBridge.eval("var i=document.getElementById('nexoria-code');if(i)i.remove();",true)
 	add(note,24,93,691,27)
 	search.placeholder_text="Buscar modelo GPT" if hosted else "Buscar por nome, por exemplo llama ou GPT"
 	search.text_changed.connect(func(_s):fill())
