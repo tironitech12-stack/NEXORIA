@@ -20,6 +20,7 @@ var game
 var fingers={} # dedos que começaram no mapa: índice -> posição
 var press_at=Vector2.ZERO
 var moved=false # este gesto já virou arraste ou pinça: soltar não é clique
+var past=1.0 # quanto a pinça já insistiu em afastar além do máximo
 var pan={} # dedo que rola uma lista ou uma tela maior que a área visível
 var stages={}
 var shape=[]
@@ -735,6 +736,7 @@ func _unhandled_input(e):
 		if e.pressed:
 			if fingers.is_empty():
 				moved=false
+				past=1.0
 				press_at=e.position
 			else:moved=true
 			fingers[e.index]=e.position
@@ -761,6 +763,15 @@ func drag_map(e):
 	pinch((before[0]+before[1])/2,(after[0]+after[1])/2,after[0].distance_to(after[1])/maxf(1,before[0].distance_to(before[1])))
 
 func pinch(from,to,factor):
+	# Já no máximo afastamento e ainda juntando os dedos: abre o mapa total, como a roda no computador.
+	if factor<1 and game.zoom<=ZOOM_MIN+.001:
+		past*=factor
+		if past<.85:
+			past=1.0
+			game.territory.open()
+			forget()
+			return
+	else:past=1.0
 	var center=get_viewport().get_visible_rect().size/2
 	var held=game.cam+(from-center)/game.zoom
 	game.zoom=clampf(game.zoom*factor,ZOOM_MIN,ZOOM_MAX*closer(self))
@@ -814,6 +825,9 @@ func go_back():
 		if not open[i].visible or open[i].is_queued_for_deletion():continue
 		if open[i] is Popup:open[i].hide()
 		else:open[i].close_requested.emit()
+		return
+	if game.territory.visible:
+		game.territory.close()
 		return
 	match game.screen:
 		"create":game.back()

@@ -282,7 +282,7 @@ func update_page(text,a):
 			if not item.has_meta("person"):continue
 			game.plots.dress_row(item,item.get_meta("person"))
 	if tab=="Conversa":
-		signature.text="IA local" if a.model=="" else a.model
+		signature.text=a.model if a.model in game.data.get("models",[]) else "IA local"
 		signature.tooltip_text=game.data.get("ai_status","IA local")
 		if is_instance_valid(recipient):
 			var partner=game.partner_name()

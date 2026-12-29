@@ -103,6 +103,8 @@ struct Client {
     strikes: u32,
     first_strike: Option<Instant>,
     bans: u32,
+    /// Partidas abertas (WebSocket), que ocupam vaga no vale.
+    playing: usize,
     until: Option<Instant>,
     seen: Option<Instant>,
 }
@@ -111,12 +113,17 @@ struct State {
     clients: HashMap<IpAddr, Client>,
     connections: usize,
     players: usize,
+    /// Bloqueios do dono.
+    blocked: std::collections::HashSet<IpAddr>,
+    /// Bloqueios automáticos ainda não anotados.
+    events: Vec<IpAddr>,
 }
 
 pub struct Config {
     pub max_connections: usize,
     pub max_players: usize,
     pub max_per_ip: usize,
+    pub max_players_per_ip: usize,
     /// Cabeçalho do proxy com o IP real. Vazio: vale o endereço da própria conexão.
     pub ip_header: Option<String>,
     /// Origens extras aceitas além do próprio endereço do servidor.
@@ -142,6 +149,8 @@ impl Config {
             max_connections: number("NEXORIA_MAX_CONNECTIONS", 256),
             max_players: number("NEXORIA_MAX_PLAYERS", 64),
             max_per_ip: number("NEXORIA_MAX_PER_IP", 24),
+            // Casa, escola ou operadora dividem o endereço; um só não lota o vale.
+            max_players_per_ip: number("NEXORIA_MAX_PLAYERS_PER_IP", 6),
             ip_header: var("NEXORIA_CLIENT_IP_HEADER")
                 .or_else(|| fly.then(|| "Fly-Client-IP".into())),
             origins: var("NEXORIA_ORIGINS")
@@ -153,7 +162,9 @@ impl Config {
                 .into_iter()
                 .chain(var("NEXORIA_ORIGINS").iter().flat_map(|v| {
                     v.split(',')
-                        .filter_map(|o| Some(normal_origin(o.trim()).split_once("://")?.1.to_string()))
+                        .filter_map(|o| {
+                            Some(normal_origin(o.trim()).split_once("://")?.1.to_string())
+                        })
                         .collect::<Vec<_>>()
                 }))
                 .collect(),
@@ -239,7 +250,12 @@ impl Drop for Permit {
         let mut state = self.guard.lock();
         match self.kind {
             Kind::Connection => state.connections -= 1,
-            Kind::Player => state.players -= 1,
+            Kind::Player => {
+                state.players -= 1;
+                if let Some(c) = state.clients.get_mut(&self.ip) {
+                    c.playing = c.playing.saturating_sub(1);
+                }
+            }
             Kind::Address => {
                 if let Some(c) = state.clients.get_mut(&self.ip) {
                     c.open = c.open.saturating_sub(1);
@@ -321,19 +337,34 @@ impl Guard {
         c.open += 1;
         Some(self.permit(ip, Kind::Address))
     }
-    pub fn player(self: &Arc<Self>) -> Option<Permit> {
+    pub fn player(self: &Arc<Self>, ip: IpAddr) -> Option<Permit> {
+        let trusted = self.trusted(ip);
         let mut state = self.lock();
         if state.players >= self.config.max_players {
             return None;
         }
+        let c = Self::client(&mut state, ip, Instant::now());
+        if !trusted && c.playing >= self.config.max_players_per_ip {
+            return None;
+        }
+        c.playing += 1;
         state.players += 1;
-        Some(self.permit(IpAddr::from([0, 0, 0, 0]), Kind::Player))
+        Some(self.permit(ip, Kind::Player))
+    }
+    /// Lista de endereços bloqueados pelo dono, relida do banco.
+    pub fn set_blocked(&self, ips: impl IntoIterator<Item = IpAddr>) {
+        self.lock().blocked = ips.into_iter().map(ip_key).collect();
+    }
+    pub fn take_events(&self) -> Vec<IpAddr> {
+        std::mem::take(&mut self.lock().events)
     }
     pub fn banned_at(&self, ip: IpAddr, now: Instant) -> bool {
-        self.lock()
-            .clients
-            .get(&ip)
-            .is_some_and(|c| c.until.is_some_and(|t| t > now))
+        let state = self.lock();
+        state.blocked.contains(&ip)
+            || state
+                .clients
+                .get(&ip)
+                .is_some_and(|c| c.until.is_some_and(|t| t > now))
     }
     pub fn banned(&self, ip: IpAddr) -> bool {
         self.banned_at(ip, Instant::now())
@@ -358,6 +389,9 @@ impl Guard {
             c.bans += 1;
             c.strikes = 0;
             eprintln!("Blindagem: endereço bloqueado por {}s", time.as_secs());
+            if state.events.len() < 100 {
+                state.events.push(ip);
+            }
         }
     }
     pub fn strike(&self, ip: IpAddr) {

@@ -47,8 +47,9 @@ fn say(w: &Land, i: usize, j: usize, x: &str, lines: &[&str]) -> String {
         text
     }
 }
-fn weapon(a: &Person) -> (i32, &'static str) {
-    if a.has("Lança") {
+/// A melhor arma à mão: ferramenta de sempre ou o que a própria pessoa construiu.
+fn weapon(a: &Person) -> (i32, String) {
+    let (power, tool) = if a.has("Lança") {
         (14, "uma lança")
     } else if a.axe {
         (11, "um machado")
@@ -58,6 +59,10 @@ fn weapon(a: &Person) -> (i32, &'static str) {
         (8, "uma faca")
     } else {
         (0, "as próprias mãos")
+    };
+    match a.weapon_made() {
+        Some((made, name)) if made > power => (made, loot::one(name)),
+        _ => (power, tool.into()),
     }
 }
 /// Força do corpo: atributos, saúde e fôlego. Gente comum fica perto de 57.
@@ -422,6 +427,7 @@ pub(super) fn threaten(w: &mut Land, i: usize, j: usize) {
         + weapon(&w.people[j]).0
         + his.courage as i32 / 2
         + his.honor as i32 / 8
+        + w.people[j].guard()
         + seen.len() as i32 * 5
         + luck(w, j, 12) / 3;
     disturb(w, i, j, 55);
@@ -510,6 +516,9 @@ fn clash(w: &mut Land, i: usize, j: usize, heat: i32) -> Option<bool> {
     let (loser, winner) = if won { (j, i) } else { (i, j) };
     let hard = 8 + edge.abs().min(30) / 4 + luck(w, loser, 23) / 14;
     let light = 2 + luck(w, winner, 24) / 16;
+    // Armadura e escudo amortecem, mas todo golpe deixa marca.
+    let soften = |k: usize, damage: i32| (damage - w.people[k].guard() / 2).max(1);
+    let (hard, light) = (soften(loser, hard), soften(winner, light));
     hurt(w, loser, hard, BRAWL_FLOOR);
     hurt(w, winner, light, BRAWL_FLOOR);
     Some(won)
@@ -664,6 +673,7 @@ pub(super) fn kill(w: &mut Land, i: usize, j: usize) {
     let edge = body(&w.people[i]) + sharp + surprise + mine.violence as i32 / 8
         - body(&w.people[j])
         - weapon(&w.people[j]).0 * 2 / 3
+        - w.people[j].guard()
         - w.people[j].life.identity.points[11] as i32 * 2
         - seen.len() as i32 * 6
         + luck(w, i, 32) * 3 / 5
@@ -677,7 +687,7 @@ pub(super) fn kill(w: &mut Land, i: usize, j: usize) {
     let fair = !w.people[j].player || warned || mine.violence >= 70;
     disturb(w, i, j, 100);
     if edge >= 22 && fair {
-        slay(w, i, j, arm, &seen);
+        slay(w, i, j, &arm, &seen);
         return;
     }
     aftermath(w, i, j, "matar", true, &seen);
@@ -686,7 +696,7 @@ pub(super) fn kill(w: &mut Land, i: usize, j: usize) {
         hide(w, i, format!("Tentei matar {b}. Escapou com vida."));
         note(w, j, format!("{a} tentou me matar com {arm}. Escapei por pouco."));
         flee(w, j, i);
-        let text = say(w, i, j, arm, &[
+        let text = say(w, i, j, &arm, &[
             "{a} atacou {b} com {x}. {b} fugiu com ferimentos graves, mas vive.",
             "{b} sobreviveu ao ataque de {a} por um passo de distância.",
             "{a} foi para matar. {b} caiu, levantou e conseguiu escapar.",
@@ -700,7 +710,7 @@ pub(super) fn kill(w: &mut Land, i: usize, j: usize) {
     hide(w, i, format!("Ataquei {b} e fui eu quem quase não voltou."));
     note(w, j, format!("{a} veio me matar com {arm}. Eu me defendi."));
     flee(w, i, j);
-    let text = say(w, i, j, arm, &[
+    let text = say(w, i, j, &arm, &[
         "{a} atacou {b} com {x} e acabou recuando.",
         "{b} percebeu o ataque a tempo e {a} fugiu com ferimentos.",
         "{a} subestimou {b}. Voltou de lá com ferimentos e sem o que queria.",
@@ -756,7 +766,7 @@ fn slay(w: &mut Land, i: usize, j: usize, arm: &str, seen: &[usize]) {
     if !seen.is_empty() {
         flee(w, i, j);
     }
-    let text = say(w, i, j, arm, &[
+    let text = say(w, i, j, &arm, &[
         "{a} matou {b} com {x}.",
         "{b} não vai voltar para casa. Foi {a}, com {x}.",
         "O vale perdeu {b}. Quem fez isso foi {a}.",

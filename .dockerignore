@@ -7,6 +7,8 @@
 !apps/world-server/src/**
 !scripts/
 !scripts/advisor.py
+!docs/
+!docs/REGRAS.md
 !web/
 !web/index.*
 !web/config.js

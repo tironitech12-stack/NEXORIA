@@ -1,0 +1,15 @@
+# heapless 0.8 vem de bevy_tasks e só é compilado em alvos embarcados: não entra no binário
+# do servidor (cargo tree --target x86_64-unknown-linux-gnu -i heapless não encontra nada).
+# Retirar ao atualizar o bevy_ecs.
+[advisories]
+ignore = [
+  "RUSTSEC-2026-0574",
+  "RUSTSEC-2026-0575",
+  "RUSTSEC-2026-0576",
+  "RUSTSEC-2026-0577",
+  "RUSTSEC-2026-0578",
+  "RUSTSEC-2026-0579",
+  "RUSTSEC-2026-0580",
+  "RUSTSEC-2026-0581",
+  "RUSTSEC-2026-0582",
+]

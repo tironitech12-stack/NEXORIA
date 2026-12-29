@@ -27,6 +27,7 @@ mod civilization;
 mod economy;
 use economy::{settle_purse, trade};
 mod actions;
+mod arms;
 mod cognition;
 mod conversation;
 mod creations;
@@ -39,7 +40,9 @@ mod memory;
 mod navigation;
 mod player;
 mod projects;
+pub mod roster;
 pub mod schemes;
+mod walls;
 mod work;
 use bevy_ecs::prelude::*;
 use creations::{Creation, Design};
@@ -153,6 +156,9 @@ pub struct Person {
     tries: u8,
     #[serde(skip, default)]
     pub claims: Vec<(usize, u8)>,
+    /// Onde há gente e bicho agora: parede não se assenta em cima.
+    #[serde(skip, default)]
+    pub bodies: Vec<usize>,
     #[serde(skip, default)]
     pub company: Vec<serde_json::Value>,
     #[serde(default)]
@@ -191,6 +197,9 @@ pub struct Person {
     pub romance: BTreeMap<String, u16>,
     #[serde(default)]
     pub lodge: housing::Lodge,
+    /// Vida abandonada sem uso: o número dela pode receber quem chegar.
+    #[serde(default)]
+    pub vacated: bool,
 }
 fn grown() -> bool {
     true
@@ -214,6 +223,8 @@ pub struct Land {
     pub buildings: Vec<projects::Building>,
     #[serde(default)]
     pub plots: schemes::Chronicle,
+    #[serde(skip)]
+    pub walls: walls::Walls,
 }
 impl Land {
     pub fn new(seed: u32, demo: bool) -> Self {
@@ -253,6 +264,7 @@ impl Land {
             seed,
             buildings: vec![],
             plots: Default::default(),
+            walls: Default::default(),
         };
         w.restore();
         if demo {
@@ -268,8 +280,10 @@ impl Land {
         }
         w
     }
-    pub fn add(&mut self, name: &str, profile: usize, look: usize) {
-        let i = self.people.len();
+    /// Devolve o número de quem chegou: o de uma vaga abandonada ou um novo.
+    pub fn add(&mut self, name: &str, profile: usize, look: usize) -> usize {
+        let spare = self.people.iter().position(|p| p.vacated);
+        let i = spare.unwrap_or(self.people.len());
         let mut a = Person {
             name: name.into(),
             profile,
@@ -289,7 +303,13 @@ impl Land {
         a.sex = player::sex_from_name(name);
         economy::settle_purse(&mut a);
         a.note(self.tick, "Cheguei ao vale.");
-        self.people.push(a)
+        if spare.is_some() {
+            self.forget(i);
+            self.people[i] = a;
+        } else {
+            self.people.push(a);
+        }
+        i
     }
     pub fn living(&self) -> usize {
         self.people.iter().filter(|p| p.hp > 0).count()
@@ -297,7 +317,9 @@ impl Land {
     /// O vale comporta `MAX_PEOPLE` vivos. Mortos continuam na lista (os índices são identidades),
     /// mas não ocupam vaga; o segundo teto só protege a memória.
     pub fn full(&self) -> bool {
-        self.living() >= crate::MAX_PEOPLE || self.people.len() >= crate::MAX_PEOPLE * 20
+        self.living() >= crate::MAX_PEOPLE
+            || (self.people.len() >= crate::MAX_PEOPLE * 20
+                && !self.people.iter().any(|p| p.vacated))
     }
     pub fn step(&mut self) {
         self.tick += 1;
@@ -317,6 +339,8 @@ impl Land {
             self.restore();
         }
         let mut born = vec![];
+        self.refresh_walls();
+        let _walls = navigation::walled(&self.walls);
         for (i, p) in self.animals.iter_mut().enumerate() {
             if *p == crate::sim::AREA {
                 if (t + i).is_multiple_of(43) {
@@ -324,7 +348,7 @@ impl Land {
                     if let Some(strip) = cave::home_strip(i) {
                         q = strip * STRIP + q % STRIP;
                     }
-                    if self.tiles[q] == 0 && self.people.iter().all(|a| distance(q, a.pos) > 6) {
+                    if self.tiles[q] == 0 && !navigation::solid(q) && self.people.iter().all(|a| distance(q, a.pos) > 6) {
                         *p = q;
                         born.push(i);
                     }
@@ -350,6 +374,7 @@ impl Land {
             if due {
                 let choices: Vec<_> = adjacent(*p)
                     .filter(|q| !cave::blocked(self.tiles[*q]) && !cave::is_cave(self.tiles[*q]))
+                    .filter(|q| !navigation::solid(*q))
                     .filter(|q| cave::home_strip(i).is_none_or(|s| q / STRIP == s))
                     .collect();
                 if let Some(from) = near {
@@ -392,6 +417,23 @@ impl Land {
                         .map(|p| p.pos)
                 })
             };
+            let building = self.people[i].business.idea.as_ref().filter(|d| !d.pieces.is_empty()).map(|d| d.built);
+            let bodies = building.map(|_| {
+                self.people
+                    .iter()
+                    .enumerate()
+                    .filter(|(j, p)| *j != i && p.hp > 0)
+                    .map(|(_, p)| p.pos)
+                    .chain(self.animals.iter().copied().filter(|&p| p < crate::sim::AREA))
+                    .collect::<Vec<_>>()
+            });
+            // As paredes podem ter mudado no turno de quem veio antes.
+            self.refresh_walls();
+            let _walls = navigation::walled(&self.walls);
+            let held = self.people[i].hp > 0
+                && self.people[i].stage > 0
+                && !self.plots.civic.jailed.contains_key(&self.people[i].name)
+                && self.break_out(i);
             let (before, rest) = self.people.split_at_mut(i);
             let a = &mut rest[0];
             if a.hp <= 0 {
@@ -416,11 +458,14 @@ impl Land {
             }
             a.burn_fuel(t);
             a.claims = claims;
+            a.bodies = bodies.unwrap_or_default();
             let previous_action = a.action.clone();
             let previous_pos = a.pos;
             let _sail = navigation::sailing(a.sails());
             if self.plots.civic.jailed.contains_key(&a.name) {
                 Land::serve_time(a, t);
+            } else if held {
+                // Este turno foi gasto abrindo caminho.
             } else if !a.adult {
                 a.act_child(t, &mut self.tiles, mother_pos);
             } else if a.player {
@@ -978,7 +1023,7 @@ impl Person {
             self.duration = 0;
             self.action = "Fugindo do lobo".into();
             if let Some(q) = adjacent(p)
-                .filter(|&q| !cave::blocked(m[q]))
+                .filter(|&q| !cave::blocked(m[q]) && !navigation::solid(q))
                 .max_by_key(|&q| distance(q, wolf))
             {
                 self.pos = q
@@ -1480,7 +1525,7 @@ impl Person {
     }
     fn walkable_in_cell(&self, m: &[u8], cell: usize) -> Option<usize> {
         (0..crate::sim::AREA)
-            .filter(|&p| atlas::cell_id(p) == cell && !cave::blocked(m[p]))
+            .filter(|&p| atlas::cell_id(p) == cell && !cave::blocked(m[p]) && !navigation::solid(p))
             .min_by_key(|&p| distance(self.pos, p))
     }
     fn explore(&mut self, m: &[u8], t: usize) {

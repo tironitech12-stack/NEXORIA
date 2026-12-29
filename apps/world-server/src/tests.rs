@@ -258,6 +258,7 @@ fn leftover_rooms_join_the_vale() {
             (
                 "LOCAL".into(),
                 Room {
+                    seen: Default::default(),
                     land: solo(),
                     accounts: BTreeMap::from([("aa".into(), 0)]),
                 },
@@ -265,6 +266,7 @@ fn leftover_rooms_join_the_vale() {
             (
                 "AMIGOS".into(),
                 Room {
+                    seen: Default::default(),
                     land: extra,
                     accounts: BTreeMap::from([("bb".into(), 0)]),
                 },
@@ -589,8 +591,14 @@ fn other_players_do_not_read_private_plans() {
     };
     let other = view("bb");
     for secret in [
-        "segredo da Ana", "plano da Ana", "ambicao da Ana", "causa da Ana",
-        "recado do parceiro", "fala do parceiro", "meta secreta", "tarefa secreta",
+        "segredo da Ana",
+        "plano da Ana",
+        "ambicao da Ana",
+        "causa da Ana",
+        "recado do parceiro",
+        "fala do parceiro",
+        "meta secreta",
+        "tarefa secreta",
     ] {
         assert!(!other.contains(secret), "{secret}");
     }

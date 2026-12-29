@@ -33,8 +33,56 @@ fn piece(kind: &str, x: u32, y: u32, w: u32, h: u32) -> Option<Piece> {
     })
 }
 
+fn passage(kind: &str) -> bool {
+    matches!(kind, "porta" | "portao")
+}
 fn cost(kind: &str) -> u32 {
-    if kind == "porta" { 2 } else { 1 }
+    if passage(kind) { 2 } else { 1 }
+}
+fn spot(origin: usize, x: u16, y: u16) -> Option<usize> {
+    let (ox, oy) = xy(origin);
+    let (x, y) = (ox + usize::from(x), oy + usize::from(y));
+    (x < WIDE as usize && y < TALL as usize).then(|| index(x, y))
+}
+fn cells_of(origin: usize, p: &Piece, n: u32) -> impl Iterator<Item = usize> + '_ {
+    (0..area(p).min(n)).filter_map(move |k| {
+        spot(origin, p.x + (k % u32::from(p.w)) as u16, p.y + (k / u32::from(p.w)) as u16)
+    })
+}
+/// Casas com parede já assentada e casas de passagem. O vão da porta fica livre desde o começo.
+pub(super) fn shape(origin: usize, d: &Design) -> (Vec<usize>, Vec<usize>) {
+    let (mut left, mut walls, mut open) = (d.built, vec![], vec![]);
+    for p in &d.pieces {
+        if p.kind == "parede" {
+            walls.extend(cells_of(origin, p, left));
+        } else if passage(&p.kind) {
+            open.extend(cells_of(origin, p, u32::MAX));
+        }
+        left = left.saturating_sub(area(p));
+    }
+    (walls, open)
+}
+pub(super) fn holes(origin: usize, d: &Design) -> impl Iterator<Item = usize> + '_ {
+    d.holes.iter().filter_map(move |&(x, y)| spot(origin, x, y))
+}
+/// Registra o vão em toda obra de `a` que tem parede nesta casa.
+pub(super) fn open_hole(a: &mut Person, q: usize) {
+    let (x, y) = xy(q);
+    let hole = |origin: usize, d: &mut Design| {
+        let (ox, oy) = xy(origin);
+        let at = (x.wrapping_sub(ox) as u16, y.wrapping_sub(oy) as u16);
+        if !d.holes.contains(&at) && shape(origin, d).0.contains(&q) {
+            d.holes.push(at);
+        }
+    };
+    for c in &mut a.business.creations {
+        hole(c.pos, &mut c.design);
+    }
+    if let Some(d) = a.business.idea.as_mut()
+        && let Some(o) = d.origin
+    {
+        hole(o, d);
+    }
 }
 fn area(p: &Piece) -> u32 {
     u32::from(p.w) * u32::from(p.h)
@@ -51,11 +99,13 @@ fn batch(pieces: &[Piece], built: u32) -> (u32, u32) {
             skip -= here;
             continue;
         }
-        let take = (here - skip).min(BATCH - n);
+        // Um lote nunca pede mais do que a bolsa de pedra leva.
+        let room = (u32::from(super::creations::STONES) - price) / cost(&p.kind);
+        let take = (here - skip).min(BATCH - n).min(room);
         skip = 0;
         n += take;
         price += take * cost(&p.kind);
-        if n == BATCH {
+        if n == BATCH || take < here {
             break;
         }
     }
@@ -115,6 +165,11 @@ fn sizes(text: &str) -> Option<(u32, u32)> {
     None
 }
 
+/// Portão largo no meio do lado de baixo.
+fn gate(w: u32, h: u32) -> Option<Piece> {
+    piece("portao", (w / 2).saturating_sub(1), h - 1, 3, 1)
+}
+
 fn walls(w: u32, h: u32) -> Vec<Option<Piece>> {
     vec![
         piece("parede", 0, 0, w, 1),
@@ -135,7 +190,9 @@ pub(super) fn plan(text: &str) -> Vec<Piece> {
     let line = has(&["parede", "paredes", "muro", "muros", "muralha", "muralhas", "cerca"]);
     let floor = has(&["chao", "piso", "assoalho", "calcada"]);
     let roof = has(&["teto", "telhado", "cobertura"]);
-    let fort = has(&["castelo", "forte", "fortaleza", "palacio"]);
+    let realm = has(&["reino"]);
+    let fort = realm || has(&["castelo", "forte", "fortaleza", "palacio"]);
+    let gated = has(&["portao", "portoes"]);
     let room = has(&[
         "casa", "sala", "comodo", "quarto", "galpao", "torre", "celeiro", "templo", "salao",
     ]);
@@ -144,11 +201,15 @@ pub(super) fn plan(text: &str) -> Vec<Piece> {
         Some((w, h)) => (w.min(WIDE), h.min(TALL)),
         None if has(&["parede", "paredes"]) => (6, 1),
         None if floor || roof => (4, 4),
+        None if realm => (40, 30),
+        None if gated && !line => (3, 1),
         None => return vec![],
     };
     let out = if fort && w >= 7 && h >= 7 {
         let mut out = vec![piece("chao", 1, 1, w - 2, h - 2)];
         out.extend(walls(w, h));
+        out.pop();
+        out.push(gate(w, h));
         for (x, y) in [(0, 0), (w - 3, 0), (0, h - 3), (w - 3, h - 3)] {
             out.push(piece("parede", x, y, 3, 3));
         }
@@ -159,9 +220,20 @@ pub(super) fn plan(text: &str) -> Vec<Piece> {
         out.push(piece("teto", 0, 0, w, h));
         out
     } else if line && w >= 3 && h >= 3 {
-        walls(w, h)
+        let mut out = walls(w, h);
+        if gated {
+            out.pop();
+            out.push(gate(w, h));
+        }
+        out
     } else if line {
-        vec![piece("parede", 0, 0, w, h)]
+        let mut out = vec![piece("parede", 0, 0, w, h)];
+        if gated && w >= 5 {
+            out.push(piece("portao", w / 2 - 1, 0, 3, h));
+        }
+        out
+    } else if gated {
+        vec![piece("portao", 0, 0, w, h)]
     } else if floor {
         vec![piece("chao", 0, 0, w, h)]
     } else if roof {
@@ -184,6 +256,7 @@ pub(super) fn drawn(value: &serde_json::Value) -> Vec<Piece> {
                 "parede" | "muro" => "parede",
                 "chao" | "piso" => "chao",
                 "porta" => "porta",
+                "portao" => "portao",
                 "teto" | "telhado" => "teto",
                 _ => return None,
             };
@@ -200,6 +273,37 @@ pub(super) fn drawn(value: &serde_json::Value) -> Vec<Piece> {
 }
 
 impl Person {
+    /// "Aqui" é o padrão; perto de casa ou num setor, se a frase disser.
+    pub(super) fn place_plan(&mut self, msg: &str, name: &str) {
+        let s = conversation::fold(msg);
+        let cell = s
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.starts_with(|c: char| c.is_alphabetic()) && w.ends_with(|c: char| c.is_ascii_digit()))
+            .find_map(atlas::parse_cell);
+        let anchor = match cell {
+            Some(c) => Some(atlas::cell_spot(c)),
+            None if ["perto de casa", "em casa", "junto de casa", "ao lado de casa"].iter().any(|k| s.contains(k)) => self.home,
+            None => None,
+        };
+        let Some(anchor) = anchor else {
+            return;
+        };
+        let key = conversation::fold(name);
+        for d in self.business.idea.iter_mut().chain(&mut self.business.waiting) {
+            if !d.pieces.is_empty() && conversation::fold(&d.name) == key {
+                d.anchor = Some(anchor);
+            }
+        }
+    }
+
+    /// Casas de parede do próximo lote: ali não pode haver ninguém.
+    fn next_walls(origin: usize, idea: &Design) -> Vec<usize> {
+        let mut next = idea.clone();
+        next.built += batch(&idea.pieces, idea.built).0;
+        let (now, open) = shape(origin, idea);
+        shape(origin, &next).0.into_iter().skip(now.len()).filter(|q| !open.contains(q)).collect()
+    }
+
     fn material_held(&self, material: &str) -> u32 {
         match material {
             "pedra" => u32::from(self.stone),
@@ -209,10 +313,10 @@ impl Person {
     }
 
     /// Onde a obra cabe: perto de casa, no chão mais livre, sem cair em cima de outra obra minha.
-    fn ground_for(&self, m: &[u8], pieces: &[Piece]) -> Option<usize> {
+    fn ground_for(&self, m: &[u8], pieces: &[Piece], anchor: usize) -> Option<usize> {
         let w = pieces.iter().map(|p| usize::from(p.x + p.w)).max()?;
         let h = pieces.iter().map(|p| usize::from(p.y + p.h)).max()?;
-        let (hx, hy) = xy(self.home.unwrap_or(self.pos));
+        let (hx, hy) = xy(anchor);
         let taken: Vec<_> = self
             .business
             .creations
@@ -260,17 +364,16 @@ impl Person {
     pub(super) fn piece_work(&mut self, t: usize, m: &[u8], idea: &Design) -> bool {
         let (_, price) = batch(&idea.pieces, idea.built);
         if self.material_held(&idea.material) < price {
-            match idea.material.as_str() {
-                "pedra" => self.seek(t, m, 4, "Buscando pedras", "Coletando", 8),
-                "metal" => self.seek(t, m, 4, "Buscando minério", "Extraindo minério", 10),
-                _ => return self.load_wood(t, m, price, 0),
-            }
-            return true;
+            return match idea.material.as_str() {
+                "pedra" => self.gather_stone(t, m, price as u8),
+                "metal" => self.forge(t, m),
+                _ => self.load_wood(t, m, price, 0),
+            };
         }
         let origin = match idea.origin {
             Some(o) => o,
             None => {
-                let Some(o) = self.ground_for(m, &idea.pieces) else {
+                let Some(o) = self.ground_for(m, &idea.pieces, idea.anchor.unwrap_or(self.pos)) else {
                     return false;
                 };
                 if let Some(d) = self.business.idea.as_mut() {
@@ -279,6 +382,20 @@ impl Person {
                 o
             }
         };
+        let next = Self::next_walls(origin, idea);
+        if next.iter().any(|q| self.bodies.contains(q)) {
+            return false;
+        }
+        if next.contains(&self.pos) {
+            // Sai de cima antes de erguer a parede.
+            let Some(q) = navigation::route(self.pos, m, |q| !next.contains(&q)) else {
+                return false;
+            };
+            self.pos = q;
+            // Já está na obra: começa daqui. Voltar a caminhar o poria de novo no traçado.
+            self.start(&format!("Construindo · {}", idea.name), BATCH as u8);
+            return true;
+        }
         // Vai até a obra; se não há caminho, trabalha de onde está.
         if distance(self.pos, origin) > 3 && self.go_to(m, origin, &format!("Levando materiais · {}", idea.name)) {
             return true;
@@ -297,6 +414,9 @@ impl Person {
         };
         let (n, price) = batch(&idea.pieces, idea.built);
         if self.material_held(&idea.material) < price {
+            return;
+        }
+        if Self::next_walls(origin, &idea).iter().any(|q| *q == self.pos || self.bodies.contains(q)) {
             return;
         }
         match idea.material.as_str() {
