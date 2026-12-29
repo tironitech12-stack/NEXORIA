@@ -132,6 +132,17 @@ func setup(c):
 	progress.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	hand=T.label(balloon,"",8,56,238,24,T.GOLD,15)
 	hand.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	# No celular o balão é pequeno: só o que o habitante faz e o andamento, sem tapar o mapa.
+	if Touch.on():
+		balloon.size=Vector2(208,48)
+		activity.position=Vector2(6,6)
+		activity.size=Vector2(196,26)
+		activity.clip_text=true
+		activity.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		track.position=Vector2(8,36)
+		track.size=Vector2(192,5)
+		progress.size.y=5
+		hand.hide()
 	c.reason=T.label(self,"",12,12,252,124,T.CREAM,15)
 	c.reason.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var box=T.frame()
@@ -158,7 +169,7 @@ func say_goodbye():
 
 func draw_pointer():
 	for i in 4:
-		balloon.draw_rect(Rect2(117+i*2,86+i*2,20-i*4,2),Color(T.EDGE))
+		balloon.draw_rect(Rect2(balloon.size.x/2-10+i*2,balloon.size.y+i*2,20-i*4,2),Color(T.EDGE))
 
 func new_life():
 	game.watched=-1
@@ -312,7 +323,7 @@ func layout_touch(animate):
 	var side_x=size.x-m-RIGHT
 	var open=is_instance_valid(sidebar) and not folds.side.folded()
 	var free=side_x-GAP-m
-	var bar=Vector2(minf(free,dock.choices.size()*68.0),54)
+	var bar=Vector2(minf(free,dock.choices.size()*68.0),62)
 	folds.dock.corner.hide()
 	folds.dock.tab.hide()
 	dock.position=Vector2(m,low-bar.y)
@@ -333,6 +344,7 @@ func layout_touch(animate):
 		var below=m+(TAB if folds.clock.folded() else chip_size.y)+GAP
 		folds.side.place(Rect2(side_x,m,RIGHT,low-m),Rect2(size.x-m-176,below,176,TAB),animate)
 	else:folds.side.tab.hide()
+	covered=open # com o painel aberto o balão sairia por trás dele
 	locate.position=Vector2(m+bar.x-locate.size.x,low-bar.y-GAP-locate.size.y)
 	toast_at=Vector2(m+LEFT+GAP,locate.position.y-GAP-32)
 	game.reason.position=Vector2(m+LEFT+GAP,m+TAB+GAP)
@@ -345,7 +357,7 @@ func layout_tall(animate,factor):
 	var m=GAP
 	var half=(span-GAP)/2
 	var second=m+TAB+GAP
-	var bar=104.0
+	var bar=124.0 # duas fileiras de 56 pt
 	var dock_top=size.y-m-bar
 	var room=minf(size.y*.52,dock_top-GAP*2-second-TAB)
 	var sheet=func(height):return Rect2(m,dock_top-GAP-height,span,height)
@@ -572,10 +584,10 @@ func refresh_card():
 	if last_action!=plan.doing:
 		last_action=plan.doing
 		deadline=game.elapsed+4
-	activity.text=plan.doing+"\n› "+plan.goal
+	activity.text=plan.doing if Touch.on() else plan.doing+"\n› "+plan.goal
 	hand.text="Na mão: "+game.FX.hand_item(a,game.data.tiles)
 	progress.get_parent().visible=a.duration>0 and a.wait>0
-	progress.size.x=234*clampf(1.0-float(a.wait)/maxf(1,a.duration),0,1)
+	progress.size.x=progress.get_parent().size.x*clampf(1.0-float(a.wait)/maxf(1,a.duration),0,1)
 	return plan
 
 func toast(message):
@@ -583,6 +595,8 @@ func toast(message):
 	label.add_theme_stylebox_override("normal",T.frame())
 	label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	notices.push_front(label)
+	if Touch.on():
+		while notices.size()>2:notices.pop_back().hide() # pilha alta tapa o mapa no celular
 	var tween=label.create_tween()
 	tween.tween_interval(3 if reduced else 2.84)
 	if not reduced:tween.tween_property(label,"modulate:a",0,.16)
@@ -608,7 +622,7 @@ func _process(_delta):
 		var p=game.positions.get(int(game.data.id),game.point(a.pos))
 		if a.wait>0 and (a.action=="Extraindo minério" or (a.action=="Coletando" and int(game.data.tiles[int(a.pos)]) in [3,4,17])):
 			p=game.point(int(a.pos))+Vector2(-23,0)
-		balloon.position=((get_viewport_rect().size/2-position)/scale.x+(p-game.cam)*game.zoom/scale.x-Vector2(127,30*game.zoom/scale.x+96)).round()
+		balloon.position=((get_viewport_rect().size/2-position)/scale.x+(p-game.cam)*game.zoom/scale.x-Vector2(balloon.size.x/2,30*game.zoom/scale.x+balloon.size.y+10)).round()
 		balloon.modulate.a=1 if reduced else clampf((deadline-game.elapsed)/.16,0,1)
 
 func shortcut(event):
