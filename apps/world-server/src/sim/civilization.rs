@@ -183,6 +183,15 @@ struct Family {
     born: usize,
     adult: bool,
 }
+impl Village {
+    /// O número `i` vai receber outra pessoa.
+    pub(super) fn forget(&mut self, i: usize) {
+        self.families.retain(|f| f.adult || !f.parents.contains(&i));
+        if self.job.as_ref().is_some_and(|j| j.worker == i) {
+            self.job = None;
+        }
+    }
+}
 #[derive(Serialize, Deserialize)]
 struct Job {
     item: String,
@@ -717,12 +726,12 @@ impl Land {
                 let names = vec![self.people[x].name.clone(), self.people[y].name.clone()];
                 let profile = self.people[x].profile;
                 let look = self.people[y].look;
-                self.add(
+                let child = self.add(
                     &format!("Descendente {}", self.people.len() + 1),
                     profile,
                     look,
                 );
-                self.people.last_mut().unwrap().citizen.parents = names;
+                self.people[child].citizen.parents = names;
                 return;
             }
         }

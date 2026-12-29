@@ -6,6 +6,7 @@ fn config(public: bool, header: Option<&str>) -> Config {
         max_connections: 4,
         max_players: 2,
         max_per_ip: 3,
+        max_players_per_ip: 2,
         ip_header: header.map(Into::into),
         origins: vec![normal_origin("https://jogo.exemplo.com/")],
         public,
@@ -69,10 +70,10 @@ fn connection_caps_free_on_drop() {
     assert!(g.address(ip("198.51.100.2")).is_some());
     drop(held);
     assert!(g.address(a).is_some());
-    let players = [g.player(), g.player()];
-    assert!(g.player().is_none());
+    let players = [g.player(ip("198.51.100.9")), g.player(ip("198.51.100.9"))];
+    assert!(g.player(ip("198.51.100.9")).is_none());
     drop(players);
-    assert!(g.player().is_some());
+    assert!(g.player(ip("198.51.100.9")).is_some());
     let all: Vec<_> = std::iter::from_fn(|| g.connection()).collect();
     assert_eq!(all.len(), 4 + 32);
     assert!(g.crowded());
@@ -160,8 +161,14 @@ fn full_states_are_delayed_per_address_not_refused() {
 fn a_public_server_with_known_names_refuses_a_rebound_domain() {
     let mut c = config(true, None);
     c.hosts = vec!["nexoria.fly.dev".into()];
-    assert!(c.origin_allowed(&head(&["Host: nexoria.fly.dev", "Origin: https://nexoria.fly.dev"])));
-    assert!(!c.origin_allowed(&head(&["Host: mau.exemplo.com", "Origin: https://mau.exemplo.com"])));
+    assert!(c.origin_allowed(&head(&[
+        "Host: nexoria.fly.dev",
+        "Origin: https://nexoria.fly.dev"
+    ])));
+    assert!(!c.origin_allowed(&head(&[
+        "Host: mau.exemplo.com",
+        "Origin: https://mau.exemplo.com"
+    ])));
 }
 
 #[test]
@@ -178,4 +185,46 @@ fn a_full_table_stays_bounded_and_keeps_recent_bans() {
     Guard::trim(&mut state, now);
     assert_eq!(state.clients.len(), MAX_TRACKED / 4 * 3);
     assert!(state.clients.contains_key(&IpAddr::V4(7.into())));
+}
+
+#[test]
+fn one_address_cannot_fill_the_valley() {
+    let g = Guard::new(Config {
+        max_players: 64,
+        max_players_per_ip: Config::from_env(true).max_players_per_ip,
+        ..config(true, None)
+    });
+    let each = g.config.max_players_per_ip;
+    assert!((4..=8).contains(&each), "redes compartilhadas ainda entram");
+    let held: Vec<_> = (0..20)
+        .filter_map(|_| g.player(ip("203.0.113.7")))
+        .collect();
+    assert_eq!(held.len(), each);
+    let others: Vec<_> = (1..=2)
+        .flat_map(|n| {
+            (0..20)
+                .filter_map(|_| g.player(ip(&format!("203.0.114.{n}"))))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(
+        others.len(),
+        2 * each,
+        "três endereços ocupam menos de um terço"
+    );
+    assert!(held.len() + others.len() < 64 / 3);
+    drop(held);
+    assert!(g.player(ip("203.0.113.7")).is_some(), "a vaga volta");
+}
+
+#[test]
+fn owner_blocks_and_automatic_bans_are_reported() {
+    let g = Guard::new(config(true, None));
+    g.set_blocked([ip("203.0.113.1")]);
+    assert!(g.banned(ip("203.0.113.1")) && !g.banned(ip("203.0.113.2")));
+    for _ in 0..STRIKES {
+        g.strike(ip("203.0.113.3"));
+    }
+    assert_eq!(g.take_events(), [ip("203.0.113.3")]);
+    assert!(g.take_events().is_empty());
 }

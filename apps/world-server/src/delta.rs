@@ -1,7 +1,50 @@
 //! Envio incremental do estado. Remendo: `[v]` troca o valor, `[]` apaga a chave
 //! e `{chave: remendo}` desce em um objeto ou em uma lista (chave = índice).
 use serde_json::{Map, Value, json};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+/// O mapa fica fora da árvore JSON: um byte por bloco, dividido entre as conexões.
+pub type Tiles = Arc<Vec<u8>>;
+
+/// Devolve a cópia já guardada se o mapa não mudou.
+pub fn share(cache: &mut Tiles, tiles: &[u8]) -> Tiles {
+    if cache.as_slice() != tiles {
+        *cache = Arc::new(tiles.to_vec());
+    }
+    cache.clone()
+}
+
+fn diff_tiles(old: &[u8], new: &[u8]) -> Option<Value> {
+    if old == new {
+        return None;
+    }
+    if old.len() > new.len() {
+        return Some(json!([new]));
+    }
+    let changed: Vec<_> = (0..new.len())
+        .filter(|&i| old.get(i) != Some(&new[i]))
+        .collect();
+    // Cada troca ocupa menos de 16 bytes e cada bloco do mapa inteiro pelo menos 2.
+    let few = changed.len() < new.len() / 8;
+    let patch = Value::Object(
+        changed
+            .into_iter()
+            .map(|i| (i.to_string(), json!([new[i]])))
+            .collect(),
+    );
+    if few {
+        return Some(patch);
+    }
+    let whole = json!([new]);
+    Some(if patch.to_string().len() < whole.to_string().len() {
+        patch
+    } else {
+        whole
+    })
+}
 
 fn diff(old: &Value, new: &Value) -> Option<Value> {
     if old == new {
@@ -50,7 +93,7 @@ fn diff(old: &Value, new: &Value) -> Option<Value> {
 /// reiniciar o servidor sempre recomeça com o estado completo.
 pub struct Link {
     rev: u64,
-    sent: Option<Value>,
+    sent: Option<(Value, Option<Tiles>)>,
 }
 impl Link {
     pub fn new() -> Self {
@@ -62,21 +105,46 @@ impl Link {
         }
     }
     /// `have` é a revisão que o cliente diz ter; `keep` guarda este estado para o próximo envio.
-    pub fn pack(&mut self, have: Option<u64>, keep: bool, packet: Value) -> String {
+    /// `tiles` é o mapa, que segue no mesmo lugar do pacote para o cliente.
+    pub fn pack(
+        &mut self,
+        have: Option<u64>,
+        keep: bool,
+        mut packet: Value,
+        tiles: Option<Tiles>,
+    ) -> String {
         let base = self.rev;
         self.rev += 1;
         let text = match &self.sent {
-            Some(sent) if have == Some(base) => {
-                let delta = diff(sent, &packet).unwrap_or_else(|| json!({}));
+            Some((sent, old)) if have == Some(base) => {
+                let mut delta = diff(sent, &packet).unwrap_or_else(|| json!({}));
+                let change = match (old, &tiles) {
+                    (Some(a), Some(b)) => diff_tiles(a, b),
+                    (None, Some(b)) => Some(json!([b.as_slice()])),
+                    (Some(_), None) => Some(json!([])),
+                    (None, None) => None,
+                };
+                if let Some(change) = change {
+                    delta["tiles"] = change;
+                }
                 json!({"rev":self.rev,"base":base,"delta":delta}).to_string()
             }
             _ => {
-                let mut full = packet.clone();
-                full["rev"] = json!(self.rev);
-                full.to_string()
+                packet["rev"] = json!(self.rev);
+                let mut full = packet.to_string();
+                if let Some(o) = packet.as_object_mut() {
+                    o.remove("rev");
+                }
+                if let Some(tiles) = &tiles {
+                    full.pop();
+                    full.push_str(",\"tiles\":");
+                    full.push_str(&serde_json::to_string(tiles.as_slice()).expect("mapa"));
+                    full.push('}');
+                }
+                full
             }
         };
-        self.sent = keep.then_some(packet);
+        self.sent = keep.then_some((packet, tiles));
         text
     }
 }
@@ -113,6 +181,12 @@ mod tests {
         }
         out
     }
+    /// Como o servidor: o mapa viaja separado do resto.
+    fn pack(link: &mut Link, have: Option<u64>, keep: bool, mut packet: Value) -> String {
+        let tiles = packet.as_object_mut().unwrap().remove("tiles").unwrap();
+        let tiles: Vec<u8> = serde_json::from_value(tiles).unwrap();
+        link.pack(have, keep, packet, Some(Arc::new(tiles)))
+    }
     fn view(w: &mut Land) -> Value {
         let session = Session {
             key: "aa".into(),
@@ -139,30 +213,30 @@ mod tests {
     fn map_travels_once_and_then_by_cell() {
         let mut w = world();
         let mut link = Link::new();
-        let first = parse(&link.pack(None, true, view(&mut w)));
+        let first = parse(&pack(&mut link, None, true, view(&mut w)));
         assert_eq!(first["tiles"].as_array().unwrap().len(), crate::sim::AREA);
-        let same = link.pack(rev(&first), true, view(&mut w));
+        let same = pack(&mut link, rev(&first), true, view(&mut w));
         assert!(same.len() < 80, "{same}");
         let same = parse(&same);
         assert_eq!(same["delta"], json!({}));
         assert_eq!(same["base"], first["rev"]);
         w.tiles[70] = 9;
-        let changed = parse(&link.pack(rev(&same), true, view(&mut w)));
+        let changed = parse(&pack(&mut link, rev(&same), true, view(&mut w)));
         assert_eq!(changed["delta"]["tiles"], json!({"70":[9]}));
     }
     #[test]
     fn unknown_revision_gets_everything() {
         let mut w = world();
         let mut link = Link::new();
-        let first = parse(&link.pack(None, true, view(&mut w)));
-        let second = parse(&link.pack(rev(&first), true, view(&mut w)));
+        let first = parse(&pack(&mut link, None, true, view(&mut w)));
+        let second = parse(&pack(&mut link, rev(&first), true, view(&mut w)));
         for have in [rev(&first), Some(0), Some(u64::MAX), None] {
-            let full = parse(&link.pack(have, true, view(&mut w)));
+            let full = parse(&pack(&mut link, have, true, view(&mut w)));
             assert_eq!(full["tiles"].as_array().unwrap().len(), crate::sim::AREA);
             assert!(full.get("delta").is_none());
         }
         // Outra conexão (ou servidor reiniciado) não aceita a revisão antiga.
-        let full = parse(&Link::new().pack(rev(&second), true, view(&mut w)));
+        let full = parse(&pack(&mut Link::new(), rev(&second), true, view(&mut w)));
         assert_eq!(full["tiles"].as_array().unwrap().len(), crate::sim::AREA);
     }
     #[test]
@@ -174,7 +248,7 @@ mod tests {
         let mut w = world();
         let mut link = Link::new();
         for _ in 0..3 {
-            let packet = parse(&link.pack(None, false, view(&mut w)));
+            let packet = parse(&pack(&mut link, None, false, view(&mut w)));
             assert_eq!(packet["tiles"].as_array().unwrap().len(), crate::sim::AREA);
             w.step();
         }
@@ -185,14 +259,14 @@ mod tests {
         let mut w = world();
         let mut link = Link::new();
         let mut state = view(&mut w);
-        let mut last = parse(&link.pack(None, true, state.clone()));
+        let mut last = parse(&pack(&mut link, None, true, state.clone()));
         for tick in 0..400 {
             w.step();
             if tick == 200 {
                 w.add("Noa", 1, 1);
             }
             let now = view(&mut w);
-            last = parse(&link.pack(rev(&last), true, now.clone()));
+            last = parse(&pack(&mut link, rev(&last), true, now.clone()));
             state = apply(&state, &last["delta"]);
             assert_eq!(state, now);
         }
@@ -203,5 +277,28 @@ mod tests {
         let new = json!({"b":[1,2],"c":{"x":[]},"d":[1,2,3,4,5,6,7,8,9,10,11,12],"e":null});
         assert_eq!(apply(&old, &diff(&old, &new).unwrap()), new);
         assert_eq!(apply(&new, &diff(&new, &old).unwrap()), old);
+    }
+    #[test]
+    fn a_connection_keeps_little_memory_and_shares_the_map() {
+        let mut w = world();
+        let state = view(&mut w);
+        let tree = crate::heap::retained(|| state.clone());
+        let mut cache = Tiles::default();
+        let (mut a, mut b) = (Link::new(), Link::new());
+        let kept = crate::heap::retained(|| {
+            let mut light = state.clone();
+            light.as_object_mut().unwrap().remove("tiles");
+            let tiles = share(&mut cache, &w.tiles);
+            a.pack(None, true, light, Some(tiles));
+        });
+        let tiles = share(&mut cache, &w.tiles);
+        let (first, second) = (a.sent.as_ref().unwrap(), state.clone());
+        assert!(Arc::ptr_eq(first.1.as_ref().unwrap(), &tiles));
+        b.pack(None, true, second, Some(tiles));
+        println!("memória por conexão: antes {tree} bytes, agora {kept} bytes (mapa incluído)");
+        assert!(
+            kept < 3_000_000 && tree > 4 * kept,
+            "antes {tree}, agora {kept}"
+        );
     }
 }

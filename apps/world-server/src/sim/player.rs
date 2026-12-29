@@ -67,8 +67,8 @@ impl Land {
             {
                 continue;
             }
-            self.add(name, *profile, *look);
-            let a = self.people.last_mut().unwrap();
+            let born = self.add(name, *profile, *look);
+            let a = &mut self.people[born];
             a.sex = *sex;
             a.player = false;
             a.traits = [
