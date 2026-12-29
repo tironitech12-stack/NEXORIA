@@ -72,12 +72,17 @@ class Socket:
         self.socket.sendall(
             b"\x81" + size + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data))
         )
-        size = self.input.read(2)[1] & 127
-        if size == 126:
-            size = struct.unpack(">H", self.input.read(2))[0]
-        elif size == 127:
-            size = struct.unpack(">Q", self.input.read(8))[0]
-        return json.loads(self.input.read(size))
+        parts = []
+        while True:
+            first, size = self.input.read(2)
+            size &= 127
+            if size == 126:
+                size = struct.unpack(">H", self.input.read(2))[0]
+            elif size == 127:
+                size = struct.unpack(">Q", self.input.read(8))[0]
+            parts.append(self.input.read(size))
+            if first & 0x80:
+                return json.loads(b"".join(parts))
 
     def close(self):
         self.socket.close()
@@ -194,7 +199,7 @@ def main():
         try:
             watch("carregada, sem ninguém", 30)
             errors = []
-            for count in (1, 4, 10, 20):
+            for count in (1, 4, 10, 20, 40):
                 sockets = []
                 threads = [
                     threading.Thread(target=player, args=(sockets, errors, 25))

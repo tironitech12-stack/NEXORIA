@@ -177,6 +177,9 @@ fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>, guard: &Guard, ip: IpAddr
     let mut cfg = tungstenite::protocol::WebSocketConfig::default();
     cfg.max_message_size = Some(16384);
     cfg.max_frame_size = Some(16384);
+    // Cada conexão guarda os seus depósitos de leitura e escrita enquanto viver.
+    cfg.read_buffer_size = 16384;
+    cfg.write_buffer_size = 0;
     let Ok(mut ws) = tungstenite::accept_with_config(stream, Some(cfg)) else {
         return;
     };
@@ -279,8 +282,32 @@ fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>, guard: &Guard, ip: IpAddr
             thread::sleep(guard.delay(ip, Limit::Heavy));
         }
         ws.get_mut().deadline = Instant::now() + IDLE;
-        if ws.send(tungstenite::Message::text(text)).is_err() {
+        if send_in_parts(&mut ws, text).is_err() {
             break;
+        }
+    }
+}
+/// Manda o texto em fatias. Inteiro, o mapa deixava quase um megabyte reservado em
+/// cada conexão; quem recebe junta as fatias na mesma mensagem.
+fn send_in_parts<S: Read + Write>(
+    ws: &mut tungstenite::WebSocket<S>,
+    text: String,
+) -> tungstenite::Result<()> {
+    use tungstenite::protocol::frame::{
+        Frame,
+        coding::{Data, OpCode},
+    };
+    const PART: usize = 32 * 1024;
+    let data = tungstenite::Bytes::from(text);
+    let mut at = 0;
+    loop {
+        let end = data.len().min(at + PART);
+        let kind = if at == 0 { Data::Text } else { Data::Continue };
+        let part = Frame::message(data.slice(at..end), OpCode::Data(kind), end == data.len());
+        ws.write(tungstenite::Message::Frame(part))?;
+        at = end;
+        if at == data.len() {
+            return ws.flush();
         }
     }
 }
@@ -1589,6 +1616,21 @@ fn a_slow_disk_never_piles_up_copies_of_the_world() {
     // A mesma memória serve para a gravação seguinte.
     assert!(saver.save(&"de"));
     assert_eq!(bodies.recv().unwrap().as_ptr(), memory);
+}
+#[cfg(test)]
+#[test]
+fn a_big_answer_arrives_whole_in_small_parts() {
+    use tungstenite::protocol::Role;
+    // Acentos caem no meio das fatias.
+    let text = "ção".repeat(40_000);
+    let pipe = std::io::Cursor::new(Vec::new());
+    let mut server = tungstenite::WebSocket::from_raw_socket(pipe, Role::Server, None);
+    send_in_parts(&mut server, text.clone()).unwrap();
+    let mut wire = std::mem::take(server.get_mut());
+    assert!(wire.get_ref().len() > text.len());
+    wire.set_position(0);
+    let mut client = tungstenite::WebSocket::from_raw_socket(wire, Role::Client, None);
+    assert_eq!(client.read().unwrap().into_text().unwrap().as_str(), text);
 }
 #[cfg(test)]
 mod blindage_tests {
