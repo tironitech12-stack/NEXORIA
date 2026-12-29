@@ -40,6 +40,9 @@ func setup(c):
 		c.hud.folds.side.corner.size.x=43
 		banner.get_child(-1).position.x=204
 		banner.get_child(-1).size.x=43
+		for b in [banner.get_child(-1),c.hud.folds.side.corner]:
+			b.position.y=0
+			b.size.y=40
 		heading.size.x=70 if tab=="Diário" else 140
 		if tab=="Diário":heading.add_theme_font_size_override("font_size",15)
 	if tab=="Diário":

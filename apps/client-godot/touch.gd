@@ -4,6 +4,7 @@ extends Node
 # Para testar no computador: NEXORIA_TOUCH=<pixels por ponto>, NEXORIA_SAFE=<esq,topo,dir,base em pixels>.
 const T=preload("res://theme.gd")
 const Hit=preload("res://touch_button.gd")
+const Keyboard=preload("res://keyboard.gd")
 const TARGET=44.0 # menor alvo de toque, em pontos (dp no Android, pt no iOS)
 const SLOP=10.0 # quanto o dedo pode tremer, em pontos, antes de virar arraste
 const FILE="user://servidor.cfg"
@@ -24,9 +25,7 @@ var pan={} # dedo que rola uma lista ou uma tela maior que a área visível
 var stages={}
 var shape=[]
 var standing=false
-var web_check=0.0
 var web_mode=""
-var web_keyboard=0.0
 var check=0.0
 var keyboard=-1.0 # altura do teclado em pixels; os testes trocam o valor
 var server_button
@@ -208,6 +207,9 @@ func setup(c):
 	cfg.load(Prefs.PATH)
 	for id in ["card","inventory","clock"]:
 		if not cfg.has_section_key("hud",id):Prefs.folds[id]=true
+	var typing_bar=Keyboard.new()
+	typing_bar.setup(self)
+	add_child(typing_bar)
 
 func dress_menu():
 	# Chamado quando o menu já existe: botões grandes em duas colunas e o endereço do servidor.
@@ -295,6 +297,8 @@ func make_thumb(parent):
 	return thumb
 
 func adapt(node):
+	# Na web quem abre o teclado é keyboard.gd; o do Godot disputaria o foco com ele.
+	if (node is LineEdit or node is TextEdit) and OS.has_feature("web"):node.virtual_keyboard_enabled=false
 	if node is BaseButton and node.get_script()==null:
 		node.set_script(Hit)
 		if node is OptionButton:node.action_mode=BaseButton.ACTION_MODE_BUTTON_RELEASE # senão rolar sobre a lista a abriria
@@ -474,7 +478,6 @@ func _process(dt):
 			for key in stages:
 				if key is Window:fit_window(stages[key])
 			if game.screen=="world" and is_instance_valid(game.hud):game.hud.layout()
-	if OS.has_feature("web"):watch_web_keyboard(dt)
 	if game.screen=="menu":place_menu()
 	var menu=stages.menu
 	var create=stages.create
@@ -630,17 +633,6 @@ func raise():
 	var free=get_viewport().get_visible_rect().size.y-height/stretch(self)
 	return clampf(bottom+8-free,0,maxf(0,top-safe(self).position.y-(stages[win].zone.position.y if stages.has(win) else 0.0)))
 
-# O navegador não informa a altura do teclado: é o que a área visível perdeu.
-func watch_web_keyboard(dt):
-	web_check-=dt
-	if web_check>0:return
-	web_check=.15
-	if typing()==null:
-		web_keyboard=0.0
-		return
-	var lost=JavaScriptBridge.eval("(function(){var v=window.visualViewport;return v?Math.max(0,window.innerHeight-v.height-v.offsetTop)*(window.devicePixelRatio||1):0})()")
-	web_keyboard=float(lost) if lost!=null and float(lost)>80*density() else 0.0
-
 func typing():
 	var win=top_window()
 	var field=(win if win!=null else get_tree().root).gui_get_focus_owner()
@@ -782,7 +774,7 @@ func lift_finger(e):
 
 func raise_height():
 	if keyboard>=0:return keyboard
-	if OS.has_feature("web"):return web_keyboard
+	if OS.has_feature("web"):return 0.0 # a barra de digitação fica no alto, acima do teclado
 	return float(DisplayServer.virtual_keyboard_get_height()) if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0.0
 
 # --- Sistema ---
