@@ -29,7 +29,7 @@ func content(a):
 	var s=Plots.shade(a)
 	var minds=[]
 	for t in plots.thoughts.slice(0,4):minds.append([t.id,t.porque,Plots.urge(t.inclinacao)])
-	return [int(game.data.tick)/1440,data.get("events"),data.get("gangs"),civics(data.get("civic")),minds,s.get("scheme"),feelings(s),s.get("gang"),s.get("secrets"),a.name]
+	return [int(game.data.tick)/1440,data.get("events"),data.get("gangs"),data.get("wars"),civics(data.get("civic")),minds,s.get("scheme"),feelings(s),s.get("gang"),s.get("secrets"),a.name]
 
 func pressing(node):
 	for child in node.get_children():
@@ -45,6 +45,10 @@ func write(a):
 	var sub=line("Dia %d  ·  de boca em boca"%(int(game.data.tick)/1440+1),13,FADED)
 	sub.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	rule(true)
+	var wars=listed(data.get("wars"))
+	if not wars.is_empty():
+		section("Guerra")
+		for x in wars:line("%s (%s, %d em armas) contra %s (%s, %d em armas)."%[x.attacker,x.chief,int(x.troops),x.defender,x.foe,int(x.guards)],15)
 	for block in civics(data.get("civic")):
 		section(block[0])
 		for text in block.slice(1):line(text,15)

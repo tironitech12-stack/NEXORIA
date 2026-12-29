@@ -139,6 +139,9 @@ fn schedule() -> Schedule {
 }
 impl LiveRoom {
     fn tick(&mut self) -> bool {
+        // Só jogador veterano e presente entra em guerra; o resto do vale não sabe quem está aqui.
+        let present = sim::roster::at_play(&self.accounts, &self.seen, unix_now());
+        self.world.resource_mut::<Land>().present = present;
         let ok = guarded("tick", || self.schedule.run(&mut self.world));
         if !ok {
             // O agendador pode ter parado no meio; um novo começa limpo.

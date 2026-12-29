@@ -43,6 +43,24 @@ pub fn adopt(seen: &mut BTreeMap<String, Presence>, accounts: &BTreeMap<String, 
     }
 }
 
+/// Vidas que podem entrar em guerra: dono aqui nos últimos dois minutos e com duas horas de jogo.
+/// Jogador novo ou desconectado fica de fora.
+pub fn at_play(
+    accounts: &BTreeMap<String, usize>,
+    seen: &BTreeMap<String, Presence>,
+    now: u64,
+) -> std::collections::BTreeSet<usize> {
+    accounts
+        .iter()
+        .filter(|(key, _)| {
+            seen.get(*key).is_some_and(|p| {
+                now.saturating_sub(p.last) <= 2 * MINUTE && p.played >= 120 * MINUTE
+            })
+        })
+        .map(|(_, &i)| i)
+        .collect()
+}
+
 fn disposable(p: &Presence, person: &Person, now: u64) -> bool {
     let away = now.saturating_sub(p.last);
     person.business.creations.is_empty()
@@ -182,6 +200,19 @@ mod tests {
         assert!(!w.full());
         w.add("Depois", 0, 0);
         assert_eq!(w.people.len(), crate::MAX_PEOPLE * 20);
+    }
+
+    #[test]
+    fn only_present_veterans_may_be_drawn_into_war() {
+        let now = 10 * DAY;
+        let accounts: BTreeMap<String, usize> = [("v".into(), 0), ("novo".into(), 1), ("fora".into(), 2)].into();
+        let seen: BTreeMap<String, Presence> = [
+            ("v".into(), Presence { last: now - 10, played: DAY }),
+            ("novo".into(), Presence { last: now, played: 600 }),
+            ("fora".into(), Presence { last: now - 600, played: DAY }),
+        ]
+        .into();
+        assert_eq!(at_play(&accounts, &seen, now), [0].into());
     }
 
     #[test]

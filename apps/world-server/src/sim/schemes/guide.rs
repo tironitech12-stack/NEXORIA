@@ -390,6 +390,10 @@ fn parse(w: &Land, i: usize, text: &str) -> Vec<Said> {
         } else {
             w.people[i].hail.as_str()
         };
+        // "Invada a província de Aurora": o alvo é quem comanda o lugar.
+        let named = named.or_else(|| {
+            (act == "guerrear").then(|| ruler(w, &list)).flatten()
+        });
         let target = if act == "fundar" {
             String::new() // o nome citado é o da província, não de uma pessoa
         } else if let Some(name) = named {
@@ -431,6 +435,15 @@ fn parse(w: &Land, i: usize, text: &str) -> Vec<Said> {
         }
     }
     out
+}
+/// Quem comanda a província ou o bando citado.
+fn ruler(w: &Land, list: &[&str]) -> Option<String> {
+    let provinces = w.plots.civic.provinces.iter().map(|(n, p)| (n, &p.leader));
+    let gangs = w.plots.gangs.iter().map(|(n, g)| (n, &g.boss));
+    provinces
+        .chain(gangs)
+        .find(|(name, _)| spot(list, name).is_some())
+        .map(|(_, leader)| leader.clone())
 }
 /// Ato, posição e se é para NÃO fazer.
 fn verb(list: &[&str], name: Option<(usize, usize)>) -> Option<(&'static str, usize, bool)> {
@@ -492,6 +505,30 @@ fn verb(list: &[&str], name: Option<(usize, usize)>) -> Option<(&'static str, us
         if nay(b) || has(&["longe"]).is_some() {
             return Some(("recrutar", b, true));
         }
+    }
+    // Guerra entre domínios.
+    let war = has(&["guerra", "guerrear"]);
+    if let Some(k) = war.filter(|_| has(&["paz"]).is_some()).or_else(|| pair(&["a", "propor", "proponha", "negocie", "faca", "aceite"], &["paz"])) {
+        return Some(("pazear", k, nay(k)));
+    }
+    if let Some(k) = war.and(has(&["renda", "rende", "render"]))
+        .or_else(|| pair(&["se"], &["renda", "rende", "render"]))
+        .or_else(|| pair(&["renda", "rende"], &["se"])) {
+        return Some(("render", k, nay(k)));
+    }
+    if let Some(k) = has(&["recue", "recuar"]).or_else(|| war.and(has(&["desista", "desiste", "desistir"]))) {
+        return Some(("recuar", k, nay(k)));
+    }
+    if let Some(k) = has(&["deserte", "desertar"]).or_else(|| war.and(has(&["saia", "sair", "largue", "largar", "abandone"]))) {
+        return Some(("desertar", k, nay(k)));
+    }
+    if let Some(k) = has(&["aliste", "alistar", "alista"])
+        .or_else(|| war.and(has(&["lute", "lutar", "luta", "entre", "junte", "defenda", "participe"])))
+    {
+        return Some(("alistar", k, nay(k)));
+    }
+    if let Some(k) = war.or_else(|| has(&["invada", "invadir", "invade", "conquiste", "conquistar"])) {
+        return Some(("guerrear", k, nay(k)));
     }
     // Províncias: fundar, entrar, sair, derrubar ou mudar de título.
     let place = has(&["provincia", "provincias", "reino", "imperio"]);
@@ -716,6 +753,12 @@ fn will(t: &Temper, act: &str) -> i32 {
         "golpe" => (g + c + b) / 2 - h,
         "romper" => b / 2,
         "desconfiar" => 20,
+        // Guerra custa caro: só quem tem índole para isso topa.
+        "guerrear" => v + b / 2 - h - 40,
+        "alistar" => (v + b) / 2 - 20,
+        "desertar" => 20,
+        "render" | "recuar" => 40 - b / 4,
+        "pazear" => h + 30 - v / 2,
         "candidatar" => b - 10,
         "votar" | "apoiar" | "rejeitar" | "nomear" | "publicar" => 30,
         "julgar" | "prender" => (h + b) / 2,
@@ -731,12 +774,14 @@ fn peaceful(act: &str) -> bool {
     civic::is_civic(act) && !matches!(act, "julgar" | "prender")
         || super::province::is_province(act) && act != "destronar"
         || matches!(act, "proteger" | "reconciliar" | "recrutar" | "monopolizar" | "")
+        || matches!(act, "desertar" | "render" | "recuar" | "pazear")
 }
 fn hostile(act: &str) -> bool {
     !civic::is_civic(act)
         && !matches!(
             act,
             "proteger" | "reconciliar" | "recrutar" | "romper" | "monopolizar" | ""
+                | "desertar" | "render" | "recuar" | "pazear"
         )
 }
 /// O que nem um conselho muda: quem é da paz não fere, quem é íntegro não vira bandido.
@@ -744,6 +789,7 @@ fn never(a: &Person, t: &Temper, act: &str) -> bool {
     match act {
         "matar" => t.violence <= 5 || temper::read(&a.prompt).spare,
         "brigar" | "ameacar" | "vingar" => t.violence <= 5,
+        "guerrear" | "alistar" => t.violence <= 5 || temper::read(&a.prompt).spare,
         "roubar" | "cobrar" | "chantagear" | "boato" => t.honor >= 95,
         _ => false,
     }
@@ -774,7 +820,7 @@ fn mood(a: &Person, t: &Temper, tip: &Tip, act: &str, target: &str) -> Mood {
         // Quem tem pouca coragem se deixa levar, menos quando há risco para a própria pele.
         let risky = matches!(
             act,
-            "matar" | "brigar" | "ameacar" | "golpe" | "denunciar" | "vingar"
+            "matar" | "brigar" | "ameacar" | "golpe" | "denunciar" | "vingar" | "guerrear" | "alistar"
         );
         let weak = (40 - t.courage as i32).max(0) / 2 * if risky { -1 } else { 1 };
         let bond = if hostile(act)
@@ -866,6 +912,8 @@ pub(super) fn sway(w: &Land, i: usize, c: &Chance, temper: &Temper) -> u8 {
             weight -= weight * cut * force / 10_000;
         } else {
             weight += match mood(a, temper, tip, c.act, target) {
+                // Em guerra, hesitar é não ir.
+                Mood::Wavers if c.act == war::DECLARE => 0,
                 Mood::Agrees if peaceful(c.act) => 70,
                 Mood::Wavers if peaceful(c.act) => 30,
                 Mood::Agrees => 55,
@@ -884,7 +932,9 @@ pub(super) fn vowed(w: &Land, i: usize, c: &Chance) -> bool {
     let target = w.people[c.target].name.as_str();
     !never(a, &t, c.act)
         && a.life.shade.tips.iter().any(|tip| {
-            tip.from.is_empty()
+            (tip.from.is_empty() || c.act == war::DECLARE)
+                // Sem dizer contra quem, ninguém vai à guerra.
+                && (c.act != war::DECLARE || !tip.target.is_empty())
                 && !tip.against
                 && !tip.tried
                 && !tip.act.is_empty()
@@ -1008,6 +1058,9 @@ fn deed(act: &str, target: &str) -> String {
     let who = if target.is_empty() { "alguém" } else { target };
     if civic::is_civic(act) {
         return civic::deed(act, who);
+    }
+    if war::is_war(act) {
+        return war::deed(act, who);
     }
     match act {
         "roubar" => format!("roubar {who}"),

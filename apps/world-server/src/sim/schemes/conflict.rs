@@ -317,6 +317,11 @@ fn weigh(w: &Land, i: usize, j: usize, far: usize, m: &Temper, out: &mut Vec<Cha
     }
 }
 
+/// Golpe de guerra, com as armas e proteções de cada um. Devolve a saúde que sobrou em `j`.
+pub(super) fn battle(w: &mut Land, i: usize, j: usize, covered: bool) -> i32 {
+    deeds::battle(w, i, j, covered)
+}
+
 /// Executa `s` com `i` ao lado de `j`. Devolve false se o ato não é deste módulo.
 pub(super) fn act(w: &mut Land, i: usize, j: usize, s: &Scheme) -> bool {
     match s.act.as_str() {

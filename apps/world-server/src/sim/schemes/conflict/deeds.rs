@@ -279,6 +279,47 @@ pub(super) fn warn_players(w: &mut Land) {
     }
 }
 
+// ---------- guerra ----------
+
+/// Quanto um muro do próprio lado protege.
+const COVER: i32 = 24;
+
+pub(super) fn battle(w: &mut Land, i: usize, j: usize, covered: bool) -> i32 {
+    let (sharp, arm) = weapon(&w.people[i]);
+    let (a, b) = (name(w, i), name(w, j));
+    let edge = body(&w.people[i]) + sharp + luck(w, i, 91) * 2 / 5
+        - body(&w.people[j])
+        - weapon(&w.people[j]).0 / 3
+        - w.people[j].guard()
+        - if covered { COVER } else { 0 }
+        - 10;
+    let fresh = w.people[j].life.wound == 0;
+    // Como nas brigas, o personagem de um jogador escapa com vida.
+    let floor = if w.people[j].player { ESCAPE_FLOOR } else { 0 };
+    hurt(w, j, (12 + edge / 2).clamp(4, 40), floor);
+    bump(&mut w.people[j].life.shade.grudge, &a, 10);
+    if fresh {
+        note(w, j, format!("{a} me atacou na guerra com {arm}."));
+    }
+    let hp = w.people[j].hp;
+    if hp <= 0 {
+        let t = w.tick;
+        w.people[i].life.shade.kills += 1;
+        let dead = &mut w.people[j];
+        dead.life.shade.slain_by = a.clone();
+        dead.life.shade.exposed = true;
+        dead.action = "Morte em batalha".into();
+        dead.life.cause = "Morte em batalha".into();
+        dead.note(t, &format!("Fim da vida · Morte em batalha, por {a}."));
+        note(w, i, format!("{b} morreu pela minha mão na guerra."));
+        bury(w, j);
+    } else if hp <= 25 {
+        note(w, j, "Estou ferido demais e saí do combate.".into());
+        flee(w, j, i);
+    }
+    hp
+}
+
 // ---------- roubo ----------
 
 pub(super) fn steal(w: &mut Land, i: usize, j: usize) {

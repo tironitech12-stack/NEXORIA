@@ -18,6 +18,7 @@ mod conflict;
 pub(crate) mod guide;
 mod power;
 mod temper;
+pub(crate) mod war;
 pub(crate) use temper::Temper;
 
 /// Marca de tudo que a pessoa esconde. Linha com isto nunca sai da cabeça dela, seja qual for o texto.
@@ -43,7 +44,7 @@ pub(crate) const ACTS: [(&str, &str); 16] = [
     ("romper", "abandonar o bando e seguir sozinho"),
 ];
 pub(crate) fn meaning(act: &str) -> &'static str {
-    ACTS.iter().find(|(id, _)| *id == act).map_or_else(|| civic::meaning(act), |a| a.1)
+    ACTS.iter().find(|(id, _)| *id == act).map_or_else(|| if war::is_war(act) { war::meaning(act) } else { civic::meaning(act) }, |a| a.1)
 }
 
 /// Uma possibilidade concreta para alguém agora. `weight` 0..=100 já inclui o temperamento.
@@ -156,6 +157,7 @@ pub struct Chronicle {
     pub gangs: BTreeMap<String, Gang>,
     pub events: VecDeque<Event>,
     pub civic: civic::Civic,
+    pub war: war::Wars,
 }
 pub(crate) const EVENTS: usize = 60;
 /// Intervalo médio entre duas considerações da mesma pessoa.
@@ -205,6 +207,12 @@ impl Land {
         }
         public.retain(|c| c.weight > 0);
         all.extend(public);
+        let mut martial = war::chances(self, i, &temper);
+        for c in &mut martial {
+            c.weight = guide::sway(self, i, c, &temper);
+        }
+        martial.retain(|c| c.weight > 0);
+        all.extend(martial);
         all
     }
     /// Formato para Jev e GPT. O id é estável dentro da mesma consulta: "roubar:Davi".
@@ -248,6 +256,9 @@ impl Land {
         let (t, target) = (self.tick, self.people[c.target].name.clone());
         let a = &mut self.people[i];
         a.trace(t, &format!("{SECRET}Tramei {} · {target} · {}", c.act, c.why));
+        if war::is_war(c.act) {
+            return war::act(self, i, c.target, c.act);
+        }
         // Votar, propor, publicar e afins não exigem caminhar.
         if civic::is_civic(c.act) && !civic::walks(c.act) {
             return civic::act(self, i, c.target, c.act);
@@ -268,6 +279,7 @@ impl Land {
         conflict::upkeep(self);
         power::upkeep(self);
         civic::upkeep(self);
+        war::upkeep(self);
         for i in 0..self.people.len() {
             if self.people[i].life.shade.scheme.is_some() {
                 self.pursue(i);
@@ -280,7 +292,8 @@ impl Land {
     /// Quem topou o conselho de quem o criou cumpre assim que houver como, sem sorteio
     /// e sem esperar o modelo externo. O que não dá ainda fica guardado até dar.
     fn keep_word(&mut self, i: usize) -> bool {
-        let pending = |t: &Tip| t.from.is_empty() && !t.against && !t.tried;
+        // Guerra se aconselha a quem lidera, seja quem for o jogador que fala; aceitar é com ele.
+        let pending = |t: &Tip| (t.from.is_empty() || t.act == war::DECLARE) && !t.against && !t.tried;
         if !self.people[i].life.shade.tips.iter().any(pending) {
             return false;
         }
@@ -315,7 +328,8 @@ impl Land {
         }
         // Peso 1 é possível, mas só acontece com conselho ou decisão de um modelo externo.
         let mut all = self.chances(i);
-        all.retain(|c| c.weight > 1);
+        // Declarar guerra nunca sai de sorteio: só de conselho aceito ou de um modelo externo.
+        all.retain(|c| c.weight > 1 && c.act != war::DECLARE);
         // Vida pública primeiro, com "nada" mais fraco: é o que faz o vale andar sozinho.
         let (public, all): (Vec<_>, Vec<_>) = all.into_iter().partition(|c| civic::is_civic(c.act));
         let sum: usize = public.iter().map(|c| c.weight as usize).sum();
@@ -442,7 +456,7 @@ impl Land {
             "vault": (g.members.iter().any(|m| m == mine) || g.boss == mine).then_some(g.vault),
             "stash": (g.members.iter().any(|m| m == mine) || g.boss == mine).then_some(&g.stash),
         })).collect();
-        json!({"events": events, "gangs": gangs, "civic": self.civic_view(),
+        json!({"events": events, "gangs": gangs, "civic": self.civic_view(), "wars": self.wars_view(),
             "mine": me.map(|i| self.chances_view(i))})
     }
 }

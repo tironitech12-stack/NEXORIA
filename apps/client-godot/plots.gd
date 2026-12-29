@@ -11,12 +11,19 @@ const LIFE=1.9       # duração de um efeito, em segundos
 const FLAGS=["d8493f","e08a2c","d9b52e","6faa3c","2f9c84","3f8fd0","6a68d6","b255c4","d65a93","d9cdb8"]
 const KINDS={"roubar":"sack","ameacar":"shout","chantagear":"shout","brigar":"blow","vingar":"blow","matar":"blow","golpe":"blow",
 	"denunciar":"whisper","boato":"whisper","recrutar":"whisper","romper":"whisper","cobrar":"coin","subornar":"coin","monopolizar":"coin",
-	"proteger":"heart","reconciliar":"heart"}
-const GRAVEST=["matar","vingar","golpe","monopolizar"] # aviso mesmo quando é com os outros
+	"proteger":"heart","reconciliar":"heart",
+	"guerrear":"shout","batalha":"blow","conquista":"star","paz":"heart"}
+const GRAVEST=["matar","vingar","golpe","monopolizar","guerrear","conquista","paz"] # aviso mesmo quando é com os outros
 const DEADLY=["matar","vingar","brigar","golpe"]
 const NATURAL=["Doença","Desidratação","Inanição","Velhice"]
 # Cada ato: o que passa pela cabeça, a pergunta e o conselho contrário. %s é a outra pessoa.
 const IDEAS={
+	"guerrear":["Declarar guerra a %s","O que você acha de declarar guerra a %s?","Não declare guerra a %s."],
+	"alistar":["Lutar na guerra ao lado de %s","O que você acha de lutar na guerra ao lado de %s?","Não lute nessa guerra por %s."],
+	"desertar":["Deixar a guerra de %s","O que você acha de sair da guerra de %s?","Não saia da guerra de %s."],
+	"render":["Render-se a %s","O que você acha de se render a %s?","Não se renda a %s."],
+	"recuar":["Desistir do ataque contra %s","O que você acha de desistir da guerra contra %s?","Não desista da guerra contra %s."],
+	"pazear":["Fazer a paz com %s","O que você acha de propor paz a %s?","Não faça a paz com %s."],
 	"roubar":["Pegar algo de %s às escondidas","O que você acha de roubar de %s?","Não roube nada de %s."],
 	"ameacar":["Ameaçar %s","O que você acha de ameaçar %s?","Não ameace %s."],
 	"brigar":["Partir para a briga com %s","O que você acha de brigar com %s?","Não brigue com %s."],
