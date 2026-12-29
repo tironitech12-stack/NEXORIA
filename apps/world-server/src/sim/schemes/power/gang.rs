@@ -474,6 +474,45 @@ pub(super) fn leave(w: &mut Land, i: usize, j: usize) {
     w.tell("romper", i, j, true, known, text);
 }
 
+pub(super) fn absorb(w: &mut Land, lost: &str, won: &str, taken: &std::collections::BTreeSet<String>) {
+    let Some(old) = w.plots.gangs.remove(lost) else {
+        return;
+    };
+    for p in &mut w.people {
+        if p.life.shade.gang == lost {
+            p.life.shade.gang.clear();
+            p.life.shade.hold.clear();
+        }
+    }
+    let Some(g) = w.plots.gangs.get_mut(won) else {
+        return;
+    };
+    g.vault += old.vault;
+    for (item, n) in old.stash {
+        *g.stash.entry(item).or_default() += n;
+    }
+    for who in taken {
+        if !g.members.contains(who) {
+            g.members.push(who.clone());
+        }
+        if let Some(p) = w.people.iter_mut().find(|p| p.name == *who && p.hp > 0) {
+            p.life.shade.gang = won.into();
+        }
+    }
+}
+pub(super) fn dissolve(w: &mut Land, lost: &str, victor: &str) {
+    let Some(old) = w.plots.gangs.remove(lost) else {
+        return;
+    };
+    for p in &mut w.people {
+        if p.life.shade.gang == lost {
+            p.life.shade.gang.clear();
+            p.life.shade.hold.clear();
+        }
+    }
+    let heirs: Vec<usize> = find(w, victor).into_iter().collect();
+    refund(w, old, &heirs);
+}
 pub(super) fn upkeep(w: &mut Land) {
     if w.plots.gangs.is_empty() && w.people.iter().all(|p| p.life.shade.gang.is_empty()) {
         return;

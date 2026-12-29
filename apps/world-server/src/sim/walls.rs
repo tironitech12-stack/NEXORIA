@@ -223,6 +223,37 @@ impl Walls {
         self.walled = walled;
     }
 
+    /// Há parede entre as duas casas pelos dois caminhos retos em L?
+    pub(super) fn between(&self, a: usize, b: usize) -> bool {
+        let ((x, y), (u, v)) = (xy(a), xy(b));
+        let blocked = |across_first: bool| {
+            let (mut p, mut q) = (x, y);
+            while (p, q) != (u, v) {
+                if p != u && (across_first || q == v) {
+                    p = if u > p { p + 1 } else { p - 1 };
+                } else {
+                    q = if v > q { q + 1 } else { q - 1 };
+                }
+                if self.solid.has(index(p, q)) {
+                    return true;
+                }
+            }
+            false
+        };
+        blocked(true) && blocked(false)
+    }
+
+    /// Quem está em `at` se abriga num cercado dos seus contra quem está em `from`, lá fora?
+    pub(super) fn shelters(&self, side: &std::collections::BTreeSet<String>, at: usize, from: usize) -> bool {
+        let inside = |r: [usize; 4], p: usize| {
+            let (x, y) = xy(p);
+            (r[0]..r[0] + r[2]).contains(&x) && (r[1]..r[1] + r[3]).contains(&y)
+        };
+        self.walled
+            .iter()
+            .any(|a| side.contains(&a.owner) && inside(a.rect, at) && !inside(a.rect, from))
+    }
+
     /// Primeiro passo de quem está fechado rumo ao lugar aberto, mesmo que seja uma parede.
     fn way_out(&self, from: usize, tiles: &[u8]) -> Option<usize> {
         let mut first = std::collections::HashMap::from([(from, from)]);

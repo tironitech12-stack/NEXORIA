@@ -83,6 +83,14 @@ pub(super) fn act(w: &mut Land, i: usize, j: usize, s: &Scheme) -> bool {
     }
     true
 }
+/// O bando vencido passa para o vencedor, com o cofre.
+pub(super) fn absorb(w: &mut Land, lost: &str, won: &str, taken: &std::collections::BTreeSet<String>) {
+    gang::absorb(w, lost, won, taken);
+}
+/// O bando vencido acaba e o cofre vai para quem venceu.
+pub(super) fn dissolve(w: &mut Land, lost: &str, victor: &str) {
+    gang::dissolve(w, lost, victor);
+}
 pub(super) fn upkeep(w: &mut Land) {
     if w.tick.is_multiple_of(20) {
         gang::upkeep(w);

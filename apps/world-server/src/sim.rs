@@ -49,7 +49,7 @@ use creations::{Creation, Design};
 pub use housing::staged;
 use navigation::*;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 #[derive(Clone, Serialize, Deserialize, Default, Debug)]
 pub struct Person {
     #[serde(default)]
@@ -225,6 +225,9 @@ pub struct Land {
     pub plots: schemes::Chronicle,
     #[serde(skip)]
     pub walls: walls::Walls,
+    /// Números dos jogadores veteranos que estão aqui agora; os outros ficam fora de guerra.
+    #[serde(skip)]
+    pub present: BTreeSet<usize>,
 }
 impl Land {
     pub fn new(seed: u32, demo: bool) -> Self {
@@ -265,6 +268,7 @@ impl Land {
             buildings: vec![],
             plots: Default::default(),
             walls: Default::default(),
+            present: Default::default(),
         };
         w.restore();
         if demo {
