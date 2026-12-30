@@ -1,13 +1,12 @@
 """Sobe o servidor com um vale cheio de obras e mede CPU e demora das respostas.
 
 Uso (Linux): python3 scripts/test_cpu.py target/release/world-server
-Só biblioteca padrão. TESTE_PERF=1 grava também um perfil com o perf.
+Só biblioteca padrão. Falha se passar do teto de CPU.
 """
 
 import json
 import os
 import sqlite3
-import subprocess
 import sys
 import tempfile
 import threading
@@ -17,6 +16,8 @@ from pathlib import Path
 from test_memoria import PORT, Socket, body, start, stop
 
 WIDTH = 576
+# % de um núcleo por número de conectados. Antes da correção: 7,5 parado e 28 com oito.
+LIMITS = {0: 5.0, 1: 9.0, 8: 21.0}
 
 
 def cpu_seconds(pid):
@@ -106,6 +107,7 @@ def main():
         server = start(binary, folder)
         time.sleep(5)
         assert server.poll() is None
+        over = []
         try:
             for count in (0, 1, 8):
                 times, stopping = [], threading.Event()
@@ -116,19 +118,9 @@ def main():
                     thread.start()
                 time.sleep(3)
                 del times[count:]
-                profile = None
-                if os.environ.get("TESTE_PERF") and count != 1:
-                    profile = subprocess.Popen(
-                        ["perf", "record", "-g", "-F", "499", "-o", f"/tmp/perf-{count}.data",
-                         "-p", str(server.pid)],
-                        stderr=subprocess.DEVNULL,
-                    )
                 before, began = cpu_seconds(server.pid), time.time()
                 time.sleep(30)
                 used = (cpu_seconds(server.pid) - before) / (time.time() - began)
-                if profile:
-                    profile.send_signal(2)
-                    profile.wait()
                 stopping.set()
                 for thread in threads:
                     thread.join(timeout=60)
@@ -140,6 +132,8 @@ def main():
                         f" pior {polls[-1] * 1000:.0f} ms, {len(polls)} respostas"
                     )
                 print(line, flush=True)
+                if used * 100 > LIMITS[count]:
+                    over.append(f"{count} conectados: {used * 100:.1f}% > {LIMITS[count]}%")
             before = json.loads(body(folder))["rooms"]["LOCAL"]["land"]["tick"]
             time.sleep(4)
             server.send_signal(2)
@@ -149,6 +143,8 @@ def main():
             assert code == 0 and after > before, "o aviso de desligamento não gravou"
         finally:
             stop(server)
+        if over:
+            sys.exit("FALHOU: " + "; ".join(over))
 
 
 if __name__ == "__main__":
