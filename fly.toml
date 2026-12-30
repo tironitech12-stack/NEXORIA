@@ -11,7 +11,7 @@ swap_size_mb = 512
   NEXORIA_BIND = "0.0.0.0"
   NEXORIA_PUBLIC = "1"
   NEXORIA_WEB = "/app/web"
-  NEXORIA_DB = "/data/terra.sqlite"
+  NEXORIA_DB = "/data/mundo2.sqlite"
 
 [http_service]
   internal_port = 8080
