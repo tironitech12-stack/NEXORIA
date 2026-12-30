@@ -228,3 +228,106 @@ fn owner_blocks_and_automatic_bans_are_reported() {
     assert_eq!(g.take_events(), [ip("203.0.113.3")]);
     assert!(g.take_events().is_empty());
 }
+
+/// Par de pontas de uma conexão de verdade: (quem chama, quem atende).
+fn pair(door: &std::net::TcpListener) -> (TcpStream, TcpStream) {
+    let out = TcpStream::connect(door.local_addr().unwrap()).unwrap();
+    out.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+    (out, door.accept().unwrap().0)
+}
+fn closed(mut end: &TcpStream) -> bool {
+    matches!(std::io::Read::read(&mut end, &mut [0; 1]), Ok(0))
+}
+
+#[test]
+fn a_silent_connection_without_character_gives_up_its_seat() {
+    let g = Guard::new(config(true, None));
+    let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let start = Instant::now();
+    let seat = |n: u8, now| {
+        let (out, inside) = pair(&door);
+        let permit = g.player_at(ip(&format!("198.51.100.{n}")), now)?;
+        permit.watch(&inside);
+        Some((permit, out, inside))
+    };
+    // Mudas: passada a carência, a mais antiga sai para quem chega.
+    let mute: Vec<_> = (1..=2).map(|n| seat(n, start).unwrap()).collect();
+    assert!(seat(3, Instant::now()).is_none(), "quem acabou de entrar tem carência");
+    let third = seat(3, Instant::now() + GRACE).expect("vaga cedida");
+    assert!(closed(&mute[0].1));
+    assert!(!closed(&mute[1].1));
+    drop(mute);
+    // Quem está criando consulta sempre e não perde a vaga; quem tem personagem, nunca.
+    third.0.heard();
+    third.0.waiting();
+    let fourth = seat(4, start).unwrap();
+    fourth.0.heard();
+    fourth.0.settle();
+    fourth.0.waiting();
+    assert!(seat(5, Instant::now()).is_none());
+    let late = seat(5, Instant::now() + QUIET).expect("calado há muito tempo cede");
+    assert!(closed(&third.1));
+    assert!(!closed(&fourth.1));
+    // A saída de quem cedeu não devolve a vaga duas vezes.
+    drop(third);
+    late.0.heard();
+    assert!(seat(6, Instant::now() + QUIET).is_none());
+}
+
+#[test]
+fn connections_that_ask_nothing_never_shut_out_the_health_check() {
+    let g = Guard::new(config(true, None));
+    let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let held: Vec<_> = (0..4 + 32)
+        .map(|_| {
+            let (out, inside) = pair(&door);
+            let permit = g.connection().unwrap();
+            permit.pending(&inside);
+            (permit, out, inside)
+        })
+        .collect();
+    assert!(!g.crowded(), "quem não pediu nada não lota o servidor");
+    let health = g.connection().expect("sempre há lugar para quem chega");
+    assert!(health.arrived());
+    assert!(closed(&held[0].1));
+    assert!(!closed(&held[1].1));
+    // A despejada sabe que saiu e não volta a valer.
+    assert!(held[0].0.evicted() && !held[0].0.arrived());
+    assert!(!held[1].0.evicted());
+}
+
+#[test]
+fn evicted_connections_still_count_until_their_thread_ends() {
+    let g = Guard::new(config(true, None));
+    let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut held = vec![];
+    while held.len() < 1000 {
+        let (out, inside) = pair(&door);
+        let Some(permit) = g.connection() else { break };
+        permit.pending(&inside);
+        held.push((permit, out, inside));
+    }
+    assert_eq!(held.len(), 4 + 32 + LEAVING, "nunca passa do teto");
+    held.remove(0);
+    assert!(g.connection().is_some());
+}
+
+#[test]
+fn the_address_hoarding_seats_gives_one_up_first() {
+    let mut c = config(true, None);
+    (c.max_players, c.max_players_per_ip) = (3, 3);
+    let g = Guard::new(c);
+    let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let seat = |address: &str| {
+        let (out, inside) = pair(&door);
+        let permit = g.player_at(ip(address), Instant::now() + GRACE)?;
+        permit.watch(&inside);
+        Some((permit, out, inside))
+    };
+    // O mais antigo é de quem tem uma vaga só.
+    let lone = seat("198.51.100.1").unwrap();
+    let many: Vec<_> = (0..2).map(|_| seat("203.0.113.7").unwrap()).collect();
+    let _new = seat("198.51.100.2").unwrap();
+    assert!(!closed(&lone.1));
+    assert!(closed(&many[0].1));
+}

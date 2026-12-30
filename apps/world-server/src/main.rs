@@ -172,7 +172,9 @@ fn screen(req: &mut Request) -> Option<String> {
 const IDLE: Duration = Duration::from_secs(45);
 const TOO_FAST: &str = "Muitos pedidos seguidos. Espere um instante e tente de novo.";
 const TOO_MANY_LIVES: &str = "Muitas vidas criadas deste endereço. Tente de novo mais tarde.";
-fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>, guard: &Guard, ip: IpAddr) {
+/// Silêncio máximo de quem ainda não tem personagem.
+const LOBBY: Duration = Duration::from_secs(15);
+fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>, guard: &Guard, ip: IpAddr, seat: &guard::Permit) {
     // Aperto de mão e Hello têm prazo curto: conexão muda não ocupa vaga.
     let stream = guard::Timed::new(stream, Duration::from_secs(10));
     let mut cfg = tungstenite::protocol::WebSocketConfig::default();
@@ -184,7 +186,10 @@ fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>, guard: &Guard, ip: IpAddr
     let Ok(mut ws) = tungstenite::accept_with_config(stream, Some(cfg)) else {
         return;
     };
+    // A carência para falar conta do aperto de mão feito, não da chegada.
+    seat.waiting();
     let mut session: Option<Session> = None;
+    let mut settled = false;
     let mut link = delta::Link::new();
     let mut pace = guard::Bucket::new(guard::CONNECTION, Instant::now());
     loop {
@@ -236,6 +241,8 @@ fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>, guard: &Guard, ip: IpAddr
             guard.strike(ip);
             break;
         };
+        seat.heard();
+        let demo = id.demo;
         let limit = match &req {
             Request::Hello { .. } | Request::Poll { .. } | Request::Sprites { .. } => None,
             Request::Connect { .. } | Request::Unlock { .. } => Some(Limit::Auth),
@@ -277,6 +284,10 @@ fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>, guard: &Guard, ip: IpAddr
         if let Some(why) = refused {
             answer["error"] = json!(why);
         }
+        if !settled && !demo && !answer["id"].is_null() {
+            settled = true;
+            seat.settle();
+        }
         let text = link.pack(have, keep, answer, Some(tiles), Some(common));
         // Estado completo custa banda: quem pede sem parar passa a receber mais devagar.
         if text.len() > 200_000 {
@@ -286,6 +297,10 @@ fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>, guard: &Guard, ip: IpAddr
         if send_in_parts(&mut ws, text).is_err() {
             break;
         }
+        if !settled {
+            ws.get_mut().deadline = Instant::now() + LOBBY;
+        }
+        seat.waiting();
     }
 }
 /// Manda o texto em fatias. Inteiro, o mapa deixava quase um megabyte reservado em
@@ -1105,12 +1120,22 @@ fn serve_http(stream: TcpStream, web: Option<&Path>, public: bool) {
     }
 }
 /// Espia o cabeçalho sem consumir: quem atende depois lê o pedido inteiro.
-fn read_head(stream: &TcpStream) -> Option<String> {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+fn read_head(stream: &TcpStream, evicted: impl Fn() -> bool) -> Option<String> {
+    // Espera curta por vez, para quem foi despejado sair logo.
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
     let start = Instant::now();
     let mut buf = [0; 16384];
     while start.elapsed() < Duration::from_secs(5) {
-        let n = stream.peek(&mut buf).ok()?;
+        if evicted() {
+            return None;
+        }
+        let n = match stream.peek(&mut buf) {
+            Ok(n) => n,
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                continue;
+            }
+            Err(_) => return None,
+        };
         if n == 0 {
             return None;
         }
@@ -1137,12 +1162,16 @@ fn handle(
     peer: IpAddr,
     guard: &Arc<Guard>,
     slot: Option<guard::Permit>,
+    total: &guard::Permit,
     tx: mpsc::SyncSender<Job>,
     web: Option<&Path>,
 ) {
-    let Some(head) = read_head(&stream) else {
+    let Some(head) = read_head(&stream, || total.evicted()) else {
         return;
     };
+    if !total.arrived() {
+        return;
+    }
     let public = guard.config.public;
     let target = head.split_whitespace().nth(1).unwrap_or("");
     let upgrade = http_header(&head, "upgrade").eq_ignore_ascii_case("websocket");
@@ -1166,10 +1195,14 @@ fn handle(
             guard.strike(ip);
             return refuse(stream, "403 Forbidden");
         }
-        let Some(_player) = guard.player(ip) else {
+        if !guard.allow(ip, Limit::Upgrade) {
+            return refuse(stream, "429 Too Many Requests");
+        }
+        let Some(seat) = guard.player(ip) else {
             return refuse(stream, "503 Service Unavailable");
         };
-        serve(stream, tx, guard, ip);
+        seat.watch(&stream);
+        serve(stream, tx, guard, ip, &seat);
     } else {
         if !guard.allow(ip, Limit::Http) {
             guard.strike(ip);
@@ -1259,12 +1292,12 @@ fn main() {
             } else {
                 None
             };
+            total.pending(&conn);
             let sender = tx.clone();
             let web = web_accept.clone();
             let guard = guard.clone();
             let _ = thread::Builder::new().spawn(move || {
-                let _total = total;
-                handle(conn, peer, &guard, slot, sender, web.as_deref());
+                handle(conn, peer, &guard, slot, &total, sender, web.as_deref());
             });
         }
     });
@@ -1779,6 +1812,37 @@ fn the_world_is_written_now_and_then_and_player_actions_soon() {
 #[cfg(test)]
 mod blindage_tests {
     use super::*;
+
+    /// Máquina fraca: a resposta ao Hello passa dos prazos de vaga e do aperto de mão.
+    #[test]
+    fn a_slow_answer_never_costs_the_seat_of_who_is_waiting() {
+        let mut config = guard::Config::from_env(true);
+        (config.max_players, config.ip_header) = (1, None);
+        let guard = Guard::new(config);
+        let ip: IpAddr = "198.51.100.1".parse().unwrap();
+        let door = TcpListener::bind("127.0.0.1:0").unwrap();
+        let out = TcpStream::connect(door.local_addr().unwrap()).unwrap();
+        let inside = door.accept().unwrap().0;
+        let (tx, rx) = mpsc::sync_channel::<Job>(1);
+        let seat = guard.player(ip).unwrap();
+        seat.watch(&inside);
+        let server = guard.clone();
+        let serving = thread::spawn(move || serve(inside, tx, &server, ip, &seat));
+        let (mut client, _) = tungstenite::client("ws://127.0.0.1/", out).unwrap();
+        let hello = json!({"op":"Hello","key":"a".repeat(64),"demo":false,"room":""});
+        client.send(tungstenite::Message::text(hello.to_string())).unwrap();
+        let (.., reply) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let other: IpAddr = "198.51.100.2".parse().unwrap();
+        let later = Instant::now() + Duration::from_secs(60);
+        assert!(guard.player_at(other, later).is_none(), "quem espera resposta não cede");
+        thread::sleep(Duration::from_secs(11));
+        reply
+            .send((json!({"id":null,"error":""}), Default::default(), Arc::new(json!({"structures":[]}))))
+            .unwrap();
+        assert!(client.read().unwrap().is_text(), "a resposta chega");
+        drop(client);
+        serving.join().unwrap();
+    }
 
     #[test]
     fn a_tick_that_panics_does_not_stop_the_next_ones() {

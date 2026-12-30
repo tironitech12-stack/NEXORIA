@@ -6,12 +6,14 @@ use std::{
 
 struct Counting;
 thread_local!(static LIVE: Cell<isize> = const { Cell::new(0) });
+thread_local!(static ASKED: Cell<usize> = const { Cell::new(0) });
 fn add(n: isize) {
     let _ = LIVE.try_with(|v| v.set(v.get() + n));
 }
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         add(l.size() as isize);
+        let _ = ASKED.try_with(|v| v.set(v.get() + l.size()));
         unsafe { System.alloc(l) }
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
@@ -29,4 +31,11 @@ pub fn retained<T>(run: impl FnOnce() -> T) -> usize {
     let after = LIVE.with(Cell::get);
     drop(kept);
     (after - before).max(0) as usize
+}
+
+/// Bytes pedidos enquanto `run` roda, mesmo os já devolvidos.
+pub fn allocated(run: impl FnOnce()) -> usize {
+    let before = ASKED.with(Cell::get);
+    run();
+    ASKED.with(Cell::get) - before
 }

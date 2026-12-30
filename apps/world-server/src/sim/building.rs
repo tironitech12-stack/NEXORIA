@@ -44,23 +44,48 @@ fn spot(origin: usize, x: u16, y: u16) -> Option<usize> {
     let (x, y) = (ox + usize::from(x), oy + usize::from(y));
     (x < WIDE as usize && y < TALL as usize).then(|| index(x, y))
 }
-fn cells_of(origin: usize, p: &Piece, n: u32) -> impl Iterator<Item = usize> + '_ {
-    (0..area(p).min(n)).filter_map(move |k| {
-        spot(origin, p.x + (k % u32::from(p.w)) as u16, p.y + (k / u32::from(p.w)) as u16)
+/// Retângulo no mundo: x, y, largura e altura. A obra é calculada assim, nunca casa por casa:
+/// o custo não cresce com o tamanho dela e nada por casa fica guardado.
+pub(super) type Rect = [usize; 4];
+
+fn on_ground(origin: usize, x: usize, y: usize, w: usize, h: usize) -> Option<Rect> {
+    let (ox, oy) = xy(origin);
+    let (x, y) = (ox + x, oy + y);
+    let (wide, tall) = (WIDE as usize, TALL as usize);
+    (x < wide && y < tall && w > 0 && h > 0).then(|| [x, y, w.min(wide - x), h.min(tall - y)])
+}
+pub(super) fn within(r: Rect, x: usize, y: usize) -> bool {
+    (r[0]..r[0] + r[2]).contains(&x) && (r[1]..r[1] + r[3]).contains(&y)
+}
+/// Cada peça com quantas das suas casas já foram assentadas.
+fn laid(d: &Design) -> impl Iterator<Item = (&Piece, u32)> {
+    d.pieces.iter().scan(d.built, |left, p| {
+        let n = area(p).min(*left);
+        *left -= n;
+        Some((p, n))
     })
 }
-/// Casas com parede já assentada e casas de passagem. O vão da porta fica livre desde o começo.
-pub(super) fn shape(origin: usize, d: &Design) -> (Vec<usize>, Vec<usize>) {
-    let (mut left, mut walls, mut open) = (d.built, vec![], vec![]);
-    for p in &d.pieces {
-        if p.kind == "parede" {
-            walls.extend(cells_of(origin, p, left));
-        } else if passage(&p.kind) {
-            open.extend(cells_of(origin, p, u32::MAX));
-        }
-        left = left.saturating_sub(area(p));
-    }
-    (walls, open)
+/// Quantas casas de parede já estão de pé.
+pub(super) fn wall_count(d: &Design) -> u32 {
+    laid(d).filter(|(p, _)| p.kind == "parede").map(|(_, n)| n).sum()
+}
+/// Paredes já assentadas: linhas cheias e a linha incompleta, no máximo dois retângulos por peça.
+pub(super) fn wall_rects(origin: usize, d: &Design) -> impl Iterator<Item = Rect> + '_ {
+    laid(d)
+        .filter(|(p, n)| p.kind == "parede" && *n > 0)
+        .flat_map(move |(p, n)| {
+            let (x, y, w) = (usize::from(p.x), usize::from(p.y), usize::from(p.w));
+            let (full, rest) = (n as usize / w, n as usize % w);
+            [on_ground(origin, x, y, w, full), on_ground(origin, x, y + full, rest, 1)]
+                .into_iter()
+                .flatten()
+        })
+}
+/// Casas de passagem. O vão da porta fica livre desde o começo.
+pub(super) fn door_rects(origin: usize, d: &Design) -> impl Iterator<Item = Rect> + '_ {
+    d.pieces.iter().filter(|p| passage(&p.kind)).filter_map(move |p| {
+        on_ground(origin, p.x.into(), p.y.into(), p.w.into(), p.h.into())
+    })
 }
 pub(super) fn holes(origin: usize, d: &Design) -> impl Iterator<Item = usize> + '_ {
     d.holes.iter().filter_map(move |&(x, y)| spot(origin, x, y))
@@ -71,7 +96,7 @@ pub(super) fn open_hole(a: &mut Person, q: usize) {
     let hole = |origin: usize, d: &mut Design| {
         let (ox, oy) = xy(origin);
         let at = (x.wrapping_sub(ox) as u16, y.wrapping_sub(oy) as u16);
-        if !d.holes.contains(&at) && shape(origin, d).0.contains(&q) {
+        if !d.holes.contains(&at) && wall_rects(origin, d).any(|r| within(r, x, y)) {
             d.holes.push(at);
         }
     };
@@ -296,12 +321,34 @@ impl Person {
         }
     }
 
-    /// Casas de parede do próximo lote: ali não pode haver ninguém.
+    /// Casas de parede do próximo lote: ali não pode haver ninguém. Olha só o lote.
     fn next_walls(origin: usize, idea: &Design) -> Vec<usize> {
-        let mut next = idea.clone();
-        next.built += batch(&idea.pieces, idea.built).0;
-        let (now, open) = shape(origin, idea);
-        shape(origin, &next).0.into_iter().skip(now.len()).filter(|q| !open.contains(q)).collect()
+        let (mut skip, mut left) = (idea.built, batch(&idea.pieces, idea.built).0);
+        let mut next = Vec::with_capacity(left as usize);
+        for p in &idea.pieces {
+            let here = area(p);
+            if skip >= here {
+                skip -= here;
+                continue;
+            }
+            let take = (here - skip).min(left);
+            if p.kind == "parede" {
+                let w = u32::from(p.w);
+                next.extend(
+                    (skip..skip + take)
+                        .filter_map(|k| spot(origin, p.x + (k % w) as u16, p.y + (k / w) as u16)),
+                );
+            }
+            (skip, left) = (0, left - take);
+            if left == 0 {
+                break;
+            }
+        }
+        next.retain(|&q| {
+            let (x, y) = xy(q);
+            !door_rects(origin, idea).any(|r| within(r, x, y))
+        });
+        next
     }
 
     fn material_held(&self, material: &str) -> u32 {
@@ -533,6 +580,61 @@ mod tests {
             }
         }
         panic!("a obra não terminou");
+    }
+
+    /// A obra casa por casa, como referência para os retângulos.
+    fn naive(origin: usize, d: &Design) -> Vec<usize> {
+        let mut out: Vec<usize> = laid(d)
+            .filter(|(p, _)| p.kind == "parede")
+            .flat_map(|(p, n)| {
+                let w = u32::from(p.w);
+                (0..n).filter_map(move |k| spot(origin, p.x + (k % w) as u16, p.y + (k / w) as u16))
+            })
+            .collect();
+        out.sort_unstable();
+        out
+    }
+    fn giant(kind: &str, built: u32) -> Design {
+        let mut a = builder();
+        a.creation_request("construa uma parede 6x1").unwrap();
+        let mut d = a.business.idea.take().unwrap();
+        d.pieces = vec![piece(kind, 0, 0, WIDE, TALL).unwrap()];
+        d.built = built;
+        d.origin = Some(index(0, 0));
+        d
+    }
+
+    #[test]
+    fn wall_rectangles_match_the_cells() {
+        let mut d = giant("parede", 0);
+        d.pieces = [("chao", 0, 0, 9, 4), ("parede", 60, 3, 11, 7), ("portao", 2, 2, 3, 3), ("parede", 570, 630, 40, 40)]
+            .into_iter()
+            .filter_map(|(k, x, y, w, h)| piece(k, x, y, w, h))
+            .collect();
+        for origin in [index(0, 0), index(100, 200), index(500, 620)] {
+            for built in 0..=cells(&d.pieces) {
+                d.built = built;
+                let mut got: Vec<usize> = wall_rects(origin, &d)
+                    .flat_map(|[x, y, w, h]| (y..y + h).flat_map(move |v| (x..x + w).map(move |u| index(u, v))))
+                    .collect();
+                got.sort_unstable();
+                assert_eq!(got, naive(origin, &d), "{built}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_batch_costs_the_same_in_a_giant_work() {
+        for (kind, walls) in [("parede", BATCH as usize), ("portao", 0)] {
+            let d = giant(kind, 300_000);
+            let origin = d.origin.unwrap();
+            let bytes = crate::heap::allocated(|| {
+                for _ in 0..100 {
+                    assert_eq!(Person::next_walls(origin, &d).len(), walls, "{kind}");
+                }
+            });
+            assert!(bytes < 100 * 512, "{kind}: {bytes} bytes em 100 lotes");
+        }
     }
 
     #[test]
