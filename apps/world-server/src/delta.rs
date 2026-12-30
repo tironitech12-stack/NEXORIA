@@ -9,6 +9,10 @@ use std::{
 /// O mapa fica fora da árvore JSON: um byte por bloco, dividido entre as conexões.
 pub type Tiles = Arc<Vec<u8>>;
 
+/// Partes iguais para todos (obras, construções, civilização), montadas uma vez e divididas
+/// entre as conexões: refeitas a cada pedido, eram o maior gasto de processador.
+pub type Common = Arc<Value>;
+
 /// Devolve a cópia já guardada se o mapa não mudou.
 pub fn share(cache: &mut Tiles, tiles: &[u8]) -> Tiles {
     if cache.as_slice() != tiles {
@@ -93,7 +97,7 @@ fn diff(old: &Value, new: &Value) -> Option<Value> {
 /// reiniciar o servidor sempre recomeça com o estado completo.
 pub struct Link {
     rev: u64,
-    sent: Option<(Value, Option<Tiles>)>,
+    sent: Option<(Value, Option<Tiles>, Option<Common>)>,
 }
 impl Link {
     pub fn new() -> Self {
@@ -105,18 +109,19 @@ impl Link {
         }
     }
     /// `have` é a revisão que o cliente diz ter; `keep` guarda este estado para o próximo envio.
-    /// `tiles` é o mapa, que segue no mesmo lugar do pacote para o cliente.
+    /// `tiles` e `common` seguem no mesmo pacote para o cliente, junto do resto.
     pub fn pack(
         &mut self,
         have: Option<u64>,
         keep: bool,
         mut packet: Value,
         tiles: Option<Tiles>,
+        common: Option<Common>,
     ) -> String {
         let base = self.rev;
         self.rev += 1;
         let text = match &self.sent {
-            Some((sent, old)) if have == Some(base) => {
+            Some((sent, old, before)) if have == Some(base) => {
                 let mut delta = diff(sent, &packet).unwrap_or_else(|| json!({}));
                 let change = match (old, &tiles) {
                     (Some(a), Some(b)) => diff_tiles(a, b),
@@ -127,6 +132,14 @@ impl Link {
                 if let Some(change) = change {
                     delta["tiles"] = change;
                 }
+                // O mesmo bloco de antes não precisa nem ser comparado.
+                if let (Some(a), Some(b)) = (before, &common)
+                    && !Arc::ptr_eq(a, b)
+                    && let Some(Value::Object(changes)) = diff(a, b)
+                    && let Some(all) = delta.as_object_mut()
+                {
+                    all.extend(changes);
+                }
                 json!({"rev":self.rev,"base":base,"delta":delta}).to_string()
             }
             _ => {
@@ -134,6 +147,11 @@ impl Link {
                 let mut full = packet.to_string();
                 if let Some(o) = packet.as_object_mut() {
                     o.remove("rev");
+                }
+                if let Some(common) = &common {
+                    full.pop();
+                    full.push(',');
+                    full.push_str(&common.to_string()[1..]);
                 }
                 if let Some(tiles) = &tiles {
                     full.pop();
@@ -144,7 +162,7 @@ impl Link {
                 full
             }
         };
-        self.sent = keep.then_some((packet, tiles));
+        self.sent = keep.then_some((packet, tiles, common));
         text
     }
 }
@@ -185,7 +203,7 @@ mod tests {
     fn pack(link: &mut Link, have: Option<u64>, keep: bool, mut packet: Value) -> String {
         let tiles = packet.as_object_mut().unwrap().remove("tiles").unwrap();
         let tiles: Vec<u8> = serde_json::from_value(tiles).unwrap();
-        link.pack(have, keep, packet, Some(Arc::new(tiles)))
+        link.pack(have, keep, packet, Some(Arc::new(tiles)), None)
     }
     fn view(w: &mut Land) -> Value {
         let session = Session {
@@ -272,6 +290,20 @@ mod tests {
         }
     }
     #[test]
+    fn shared_parts_reach_the_client_like_the_rest() {
+        let common = |v: Value| Some(Arc::new(v));
+        let mut link = Link::new();
+        let first = common(json!({"creations":[1],"walled":[]}));
+        let full = parse(&link.pack(None, true, json!({"tick":1}), None, first.clone()));
+        assert_eq!((&full["tick"], &full["creations"]), (&json!(1), &json!([1])));
+        let same = parse(&link.pack(rev(&full), true, json!({"tick":1}), None, first));
+        assert_eq!(same["delta"], json!({}));
+        let grown = common(json!({"creations":[1,2],"walled":[]}));
+        let next = parse(&link.pack(rev(&same), true, json!({"tick":2}), None, grown));
+        assert_eq!(apply(&full, &next["delta"])["creations"], json!([1, 2]));
+        assert!(next["delta"].get("walled").is_none());
+    }
+    #[test]
     fn removes_grows_shrinks_and_nulls() {
         let old = json!({"a":1,"b":[1,2,3],"c":{"x":null},"d":[]});
         let new = json!({"b":[1,2],"c":{"x":[]},"d":[1,2,3,4,5,6,7,8,9,10,11,12],"e":null});
@@ -289,12 +321,12 @@ mod tests {
             let mut light = state.clone();
             light.as_object_mut().unwrap().remove("tiles");
             let tiles = share(&mut cache, &w.tiles);
-            a.pack(None, true, light, Some(tiles));
+            a.pack(None, true, light, Some(tiles), None);
         });
         let tiles = share(&mut cache, &w.tiles);
         let (first, second) = (a.sent.as_ref().unwrap(), state.clone());
         assert!(Arc::ptr_eq(first.1.as_ref().unwrap(), &tiles));
-        b.pack(None, true, second, Some(tiles));
+        b.pack(None, true, second, Some(tiles), None);
         println!("memória por conexão: antes {tree} bytes, agora {kept} bytes (mapa incluído)");
         assert!(
             kept < 3_000_000 && tree > 4 * kept,

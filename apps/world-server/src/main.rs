@@ -110,7 +110,7 @@ struct Session {
     room: String,
 }
 /// Estado sem o mapa, e o mapa à parte: convertido em JSON ele pesaria megabytes por pedido.
-type Answer = (serde_json::Value, delta::Tiles);
+type Answer = (serde_json::Value, delta::Tiles, delta::Common);
 type Job = (Session, IpAddr, Request, mpsc::SyncSender<Answer>);
 #[derive(Serialize, Deserialize)]
 struct Room {
@@ -268,7 +268,7 @@ fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>, guard: &Guard, ip: IpAddr
         if tx.send((id, ip, req, out)).is_err() {
             break;
         }
-        let Ok((mut answer, tiles)) = rx.recv() else {
+        let Ok((mut answer, tiles, common)) = rx.recv() else {
             break;
         };
         if creating && answer["error"] != "" {
@@ -277,7 +277,7 @@ fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>, guard: &Guard, ip: IpAddr
         if let Some(why) = refused {
             answer["error"] = json!(why);
         }
-        let text = link.pack(have, keep, answer, Some(tiles));
+        let text = link.pack(have, keep, answer, Some(tiles), Some(common));
         // Estado completo custa banda: quem pede sem parar passa a receber mais devagar.
         if text.len() > 200_000 {
             thread::sleep(guard.delay(ip, Limit::Heavy));
@@ -584,8 +584,58 @@ fn reply(
     room: &str,
 ) -> String {
     let mut view = reply_view(w, accounts, session, req, room);
+    if let (Some(all), serde_json::Value::Object(common)) = (view.as_object_mut(), world_view(w)) {
+        all.extend(common);
+    }
     view["tiles"] = json!(w.tiles);
     view.to_string()
+}
+/// O que todos veem igual: obras, construções, muros e a civilização.
+fn world_view(w: &mut Land) -> serde_json::Value {
+    w.sync_buildings();
+    let creations: Vec<_> = w
+        .people
+        .iter()
+        .flat_map(|a| a.business.creations.iter())
+        .collect();
+    // Obras por peças, prontas ou em andamento.
+    let structures: Vec<_> = w
+        .people
+        .iter()
+        .flat_map(|a| {
+            a.business
+                .creations
+                .iter()
+                .map(|c| (c.pos, &c.design))
+                .chain(a.business.idea.iter().filter_map(|d| Some((d.origin?, d))))
+                .filter(|(_, d)| !d.pieces.is_empty() && d.built > 0)
+                .map(|(pos, d)| json!({"pos":pos,"name":d.name,"material":d.material,"built":d.built,"pieces":d.pieces,"holes":d.holes}))
+        })
+        .collect();
+    json!({"civilization":w.civilization(),"creations":creations,"structures":structures,"walled":w.walled_view(),"buildings":w.buildings})
+}
+/// `world_view` montado no máximo uma vez por ciclo ou ação.
+#[derive(Default)]
+struct Shared {
+    at: Option<usize>,
+    parts: delta::Common,
+}
+impl Shared {
+    fn get(&mut self, w: &mut Land) -> delta::Common {
+        if self.at != Some(w.tick) {
+            let parts = world_view(w);
+            // Igual ao anterior: fica o mesmo bloco, e as conexões nem comparam.
+            if *self.parts != parts {
+                self.parts = parts.into();
+            }
+            self.at = Some(w.tick);
+        }
+        self.parts.clone()
+    }
+    /// Alguém fez alguma coisa: o próximo pedido monta de novo.
+    fn stale(&mut self) {
+        self.at = None;
+    }
 }
 /// Aplica o pedido e monta o estado visto por quem pediu, sem o mapa.
 fn reply_view(
@@ -759,7 +809,6 @@ fn reply_view(
         }
         _ => {}
     }
-    w.sync_buildings();
     let public: Vec<_> = w
         .people
         .iter()
@@ -807,25 +856,6 @@ fn reply_view(
             entry["dialogue"] = serde_json::json!("");
         }
     }
-    let creations: Vec<_> = w
-        .people
-        .iter()
-        .flat_map(|a| a.business.creations.iter())
-        .collect();
-    // Obras por peças, prontas ou em andamento.
-    let structures: Vec<_> = w
-        .people
-        .iter()
-        .flat_map(|a| {
-            a.business
-                .creations
-                .iter()
-                .map(|c| (c.pos, &c.design))
-                .chain(a.business.idea.iter().filter_map(|d| Some((d.origin?, d))))
-                .filter(|(_, d)| !d.pieces.is_empty() && d.built > 0)
-                .map(|(pos, d)| json!({"pos":pos,"name":d.name,"material":d.material,"built":d.built,"pieces":d.pieces,"holes":d.holes}))
-        })
-        .collect();
     let audible = me
         .map(|i| {
             (0..w.people.len())
@@ -833,7 +863,14 @@ fn reply_view(
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
-    let mut view = json!({"audible":audible,"civilization":w.civilization(),"creations":creations,"structures":structures,"walled":w.walled_view(),"v":1,"weather":life::weather(w.tick),"subjects":demo.then_some(&w.people),"error":error,"tick":w.tick,"depth":me.and_then(|i|w.depth.get(&w.people[i].pos)).copied().unwrap_or(0),"animals":w.animals,"animal_kinds":w.animal_kinds,"people":public,"buildings":w.buildings,"plots":w.plots_view(me),"folk":folk,"me":me.map(|i|&w.people[i]),"id":me,"demo":demo,"seed":w.seed,"room":room,"sector":me.map(|i| atlas::pos_name(w.people[i].pos))});
+    // O registro de visitas é enorme e não vai ao cliente: nem chega a ser convertido.
+    let mine = me.map(|i| {
+        let visits = std::mem::take(&mut w.people[i].visits);
+        let mine = json!(&w.people[i]);
+        w.people[i].visits = visits;
+        mine
+    });
+    let mut view = json!({"audible":audible,"v":1,"weather":life::weather(w.tick),"subjects":demo.then_some(&w.people),"error":error,"tick":w.tick,"depth":me.and_then(|i|w.depth.get(&w.people[i].pos)).copied().unwrap_or(0),"animals":w.animals,"animal_kinds":w.animal_kinds,"people":public,"plots":w.plots_view(me),"folk":folk,"me":mine,"id":me,"demo":demo,"seed":w.seed,"room":room,"sector":me.map(|i| atlas::pos_name(w.people[i].pos))});
     if let Some(l) = view
         .get_mut("me")
         .and_then(|a| a.get_mut("life"))
@@ -1245,6 +1282,8 @@ fn main() {
     let mut moderated = Instant::now() - Duration::from_secs(10);
     let mut map = delta::Tiles::default();
     let mut demo_map = delta::Tiles::default();
+    let mut common = Shared::default();
+    let mut demo_common = Shared::default();
     // Desktop and browser have separate identities and independent billing sessions.
     let public_ai = env_flag("NEXORIA_PUBLIC")
         && (advisor::has_key("OPENAI_API_KEY") || advisor::has_key("TYPESAFE_API_KEY"));
@@ -1389,6 +1428,10 @@ fn main() {
                     | Request::Hail { .. }
                     | Request::Appearance { .. }
             );
+            if !matches!(req, Request::Poll { .. } | Request::Hello { .. } | Request::Sprites { .. }) {
+                common.stale();
+                demo_common.stale();
+            }
             let mut session = session;
             session.room = LOCAL_ROOM.into();
             if session.demo {
@@ -1409,7 +1452,8 @@ fn main() {
                     packet["error"] = json!(why);
                 }
                 let tiles = delta::share(&mut demo_map, &land.tiles);
-                pending.push((out, (packet, tiles), blocked));
+                let parts = demo_common.get(&mut land);
+                pending.push((out, (packet, tiles, parts), blocked));
                 meter.add(REQUEST, began.elapsed());
                 continue;
             }
@@ -1592,7 +1636,8 @@ fn main() {
                 packet["ai_status"] = json!(advisor.status);
             }
             let tiles = delta::share(&mut map, &land.tiles);
-            pending.push((out, (packet, tiles), blocked));
+            let parts = common.get(&mut land);
+            pending.push((out, (packet, tiles, parts), blocked));
             meter.add(REQUEST, began.elapsed());
         }
         unsaved |= dirty;
@@ -1647,14 +1692,14 @@ fn main() {
                 std::process::exit(if saved { 0 } else { 1 });
             }
         }
-        for (out, (mut packet, tiles), was_blocked) in pending {
+        for (out, (mut packet, tiles, parts), was_blocked) in pending {
             if blocked || was_blocked {
                 packet["error"] = json!(
                     "Simulação pausada · verifique espaço e acesso ao disco. Tentando salvar novamente."
                 );
             }
             packet["paused"] = json!(blocked || was_blocked);
-            let _ = out.send((packet, tiles));
+            let _ = out.send((packet, tiles, parts));
         }
         meter.add(LAP, lap.elapsed());
         if reported.elapsed() >= Duration::from_secs(60) {
