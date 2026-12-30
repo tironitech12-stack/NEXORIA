@@ -66,6 +66,8 @@ pub const CONNECTION: Rate = rate(60.0, 30.0);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Limit {
     Http,
+    /// Aberturas de partida, contadas antes de ocupar ou pedir uma vaga.
+    Upgrade,
     Messages,
     Actions,
     Chat,
@@ -78,6 +80,8 @@ impl Limit {
     pub fn rate(self) -> Rate {
         match self {
             Limit::Http => rate(150.0, 5.0),
+            // Folga para uma escola inteira reconectar; sem teto, um endereço gira as vagas.
+            Limit::Upgrade => rate(60.0, 2.0),
             Limit::Messages => rate(300.0, 100.0),
             Limit::Actions => rate(30.0, 5.0),
             Limit::Chat => rate(10.0, 1.0 / 3.0),
@@ -111,6 +115,10 @@ struct Client {
 /// Silêncio a partir do qual quem já cumprimentou, mas não tem personagem, pode perder a vaga.
 /// O cliente consulta ao menos uma vez por segundo, também na tela de criação.
 pub const QUIET: Duration = Duration::from_secs(5);
+/// Carência de quem acabou de entrar e ainda não disse nada.
+pub const GRACE: Duration = Duration::from_secs(3);
+/// Conexões despejadas que ainda podem estar encerrando; continuam contadas até saírem.
+pub const LEAVING: usize = 64;
 
 /// Vaga de uma partida aberta.
 struct Seat {
@@ -130,6 +138,8 @@ struct State {
     connections: BTreeSet<u64>,
     /// Conexões que ainda não mandaram o pedido; a mais antiga sai se faltar lugar.
     pending: BTreeMap<u64, TcpStream>,
+    /// Despejadas cuja thread ainda não terminou.
+    evicted: BTreeSet<u64>,
     seats: BTreeMap<u64, Seat>,
     last: u64,
     /// Bloqueios do dono.
@@ -260,16 +270,26 @@ impl State {
         }
         Some(seat)
     }
-    /// Quem cede a vaga: primeiro quem nunca disse nada, depois o calado há mais tempo.
+    /// Quem cede a vaga: do endereço com mais vagas sem personagem, primeiro quem nunca
+    /// disse nada, depois o calado há mais tempo. Todos têm antes uma carência.
     fn spare(&self, only: Option<IpAddr>, now: Instant) -> Option<u64> {
+        let mut unsettled = HashMap::<IpAddr, usize>::new();
+        for s in self.seats.values().filter(|s| !s.settled) {
+            *unsettled.entry(s.ip).or_default() += 1;
+        }
         self.seats
             .iter()
             .filter(|(_, s)| !s.settled && s.stream.is_some())
             .filter(|(_, s)| only.is_none_or(|ip| ip == s.ip))
-            .filter_map(|(&id, s)| Some((s.said, s.waiting?, id)))
-            .filter(|&(said, since, _)| !said || now.saturating_duration_since(since) >= QUIET)
+            .filter_map(|(&id, s)| {
+                let since = s.waiting?;
+                let patience = if s.said { QUIET } else { GRACE };
+                (now.saturating_duration_since(since) >= patience).then(|| {
+                    (std::cmp::Reverse(unsettled[&s.ip]), s.said, since, id)
+                })
+            })
             .min()
-            .map(|(_, _, id)| id)
+            .map(|(.., id)| id)
     }
 }
 #[derive(Clone, Copy)]
@@ -292,8 +312,15 @@ impl Permit {
             self.guard.lock().pending.insert(self.id, stream);
         }
     }
-    pub fn arrived(&self) {
-        self.guard.lock().pending.remove(&self.id);
+    /// O pedido chegou; `false` se a conexão já tinha sido despejada.
+    pub fn arrived(&self) -> bool {
+        let mut state = self.guard.lock();
+        state.pending.remove(&self.id);
+        !state.evicted.contains(&self.id)
+    }
+    /// Perdeu o lugar: quem atende deve encerrar logo.
+    pub fn evicted(&self) -> bool {
+        self.guard.lock().evicted.contains(&self.id)
     }
     fn seat(&self, change: impl FnOnce(&mut Seat)) {
         if let Some(seat) = self.guard.lock().seats.get_mut(&self.id) {
@@ -330,6 +357,7 @@ impl Drop for Permit {
             Kind::Connection => {
                 state.connections.remove(&self.id);
                 state.pending.remove(&self.id);
+                state.evicted.remove(&self.id);
             }
             Kind::Player => {
                 state.unseat(self.id);
@@ -389,11 +417,15 @@ impl Guard {
     /// Teto geral de sockets; a folga deixa a checagem de saúde passar com o servidor cheio.
     pub fn connection(self: &Arc<Self>) -> Option<Permit> {
         let mut state = self.lock();
-        if state.connections.len() >= self.config.max_connections + 32 {
+        if state.connections.len() - state.evicted.len() >= self.config.max_connections + 32 {
+            // A despejada só deixa a conta quando a thread dela termina.
+            if state.evicted.len() >= LEAVING {
+                return None;
+            }
             // Quem abriu e não pediu nada há mais tempo sai; a checagem de saúde entra.
             let (id, stream) = state.pending.pop_first()?;
             let _ = stream.shutdown(Shutdown::Both);
-            state.connections.remove(&id);
+            state.evicted.insert(id);
         }
         state.last += 1;
         let id = state.last;
@@ -403,7 +435,9 @@ impl Guard {
     /// Cheio de pedidos de verdade; quem ainda não pediu nada não conta.
     pub fn crowded(&self) -> bool {
         let state = self.lock();
-        state.connections.len() - state.pending.len() > self.config.max_connections
+        // Despejadas e ainda sem pedido não se sobrepõem: despejar tira da fila de espera.
+        state.connections.len() - state.pending.len() - state.evicted.len()
+            > self.config.max_connections
     }
     fn permit(self: &Arc<Self>, ip: IpAddr, kind: Kind, id: u64) -> Permit {
         Permit {

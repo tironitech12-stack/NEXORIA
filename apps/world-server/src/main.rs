@@ -1018,12 +1018,22 @@ fn serve_http(stream: TcpStream, web: Option<&Path>, public: bool) {
     }
 }
 /// Espia o cabeçalho sem consumir: quem atende depois lê o pedido inteiro.
-fn read_head(stream: &TcpStream) -> Option<String> {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+fn read_head(stream: &TcpStream, evicted: impl Fn() -> bool) -> Option<String> {
+    // Espera curta por vez, para quem foi despejado sair logo.
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
     let start = Instant::now();
     let mut buf = [0; 16384];
     while start.elapsed() < Duration::from_secs(5) {
-        let n = stream.peek(&mut buf).ok()?;
+        if evicted() {
+            return None;
+        }
+        let n = match stream.peek(&mut buf) {
+            Ok(n) => n,
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                continue;
+            }
+            Err(_) => return None,
+        };
         if n == 0 {
             return None;
         }
@@ -1054,10 +1064,12 @@ fn handle(
     tx: mpsc::SyncSender<Job>,
     web: Option<&Path>,
 ) {
-    let Some(head) = read_head(&stream) else {
+    let Some(head) = read_head(&stream, || total.evicted()) else {
         return;
     };
-    total.arrived();
+    if !total.arrived() {
+        return;
+    }
     let public = guard.config.public;
     let target = head.split_whitespace().nth(1).unwrap_or("");
     let upgrade = http_header(&head, "upgrade").eq_ignore_ascii_case("websocket");
@@ -1080,6 +1092,9 @@ fn handle(
         if !guard.config.origin_allowed(&head) {
             guard.strike(ip);
             return refuse(stream, "403 Forbidden");
+        }
+        if !guard.allow(ip, Limit::Upgrade) {
+            return refuse(stream, "429 Too Many Requests");
         }
         let Some(seat) = guard.player(ip) else {
             return refuse(stream, "503 Service Unavailable");
