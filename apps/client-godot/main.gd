@@ -353,7 +353,8 @@ func _process(dt):
 				elif changed:
 					build()
 				refresh()
-		if waiting and timer < -8:
+		# Desistir cedo fazia um servidor lento receber o pedido do mundo inteiro sem parar.
+		if waiting and timer < -45:
 			connect_local()
 		elif timer<=0 and not waiting:
 			send({"op":"Poll","have":rev} if rev>0 else {"op":"Poll"})
