@@ -7,19 +7,68 @@ thread_local! {
     static SOLID: RefCell<Arc<Bits>> = RefCell::default();
 }
 
+/// Colunas de 64 casas que formam a largura do mundo.
+const BLOCKS: usize = crate::sim::WIDTH / 64;
+
+/// As casas da coluna `bx` entre `x0` e `x1`, inclusive.
+pub(super) fn span(bx: usize, x0: usize, x1: usize) -> u64 {
+    let (lo, hi) = (x0.max(bx * 64), x1.min(bx * 64 + 63));
+    if lo > hi {
+        return 0;
+    }
+    (u64::MAX >> (63 - (hi - lo))) << (lo % 64)
+}
+
 /// Uma casa por bit; vazio enquanto não há parede no mundo.
-#[derive(Default)]
+/// Cada palavra guarda 64 casas seguidas de uma linha, então áreas se pintam de 64 em 64.
+#[derive(Default, Clone)]
 pub(super) struct Bits(Vec<u64>);
 
 impl Bits {
     pub(super) fn set(&mut self, p: usize, on: bool) {
-        if self.0.is_empty() {
-            self.0 = vec![0; crate::sim::AREA.div_ceil(64)];
-        }
+        self.grow();
         if on {
             self.0[p / 64] |= 1 << (p % 64);
         } else {
             self.0[p / 64] &= !(1 << (p % 64));
+        }
+    }
+    /// Palavra da coluna `bx` na linha `y`.
+    pub(super) fn word(&self, bx: usize, y: usize) -> u64 {
+        self.0.get(index(bx * 64, y) / 64).copied().unwrap_or(0)
+    }
+    pub(super) fn add(&mut self, bx: usize, y: usize, bits: u64) {
+        if bits == 0 {
+            return;
+        }
+        self.grow();
+        self.0[index(bx * 64, y) / 64] |= bits;
+    }
+    /// Liga um retângulo `[x, y, largura, altura]` dentro do mundo.
+    pub(super) fn fill(&mut self, [x, y, w, h]: [usize; 4]) {
+        for bx in x / 64..=((x + w - 1) / 64).min(BLOCKS - 1) {
+            let bits = span(bx, x, x + w - 1);
+            for row in y..y + h {
+                self.add(bx, row, bits);
+            }
+        }
+    }
+    /// Soma as casas de `on` que não estão em `off`.
+    pub(super) fn merge(&mut self, on: &Bits, off: &Bits) {
+        if on.0.is_empty() {
+            return;
+        }
+        self.grow();
+        for (k, (to, &from)) in self.0.iter_mut().zip(&on.0).enumerate() {
+            *to |= from & !off.0.get(k).copied().unwrap_or(0);
+        }
+    }
+    pub(super) fn clear(&mut self) {
+        self.0.fill(0);
+    }
+    fn grow(&mut self) {
+        if self.0.is_empty() {
+            self.0 = vec![0; crate::sim::AREA.div_ceil(64)];
         }
     }
     pub(super) fn has(&self, p: usize) -> bool {

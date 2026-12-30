@@ -1,7 +1,9 @@
 //! Paredes assentadas: onde ninguém passa, quem ficou fechado sem saída e que áreas estão muradas.
 //! Tudo é recalculado só quando alguma parede muda, e só em volta de quem tem parede.
-use super::navigation::{self, Bits};
+//! As obras entram como retângulos e a busca anda 64 casas por vez: o tamanho delas não pesa.
+use super::navigation::{self, Bits, span};
 use super::*;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Folga em volta das paredes na busca de saída.
@@ -14,6 +16,14 @@ pub struct Walls {
     trapped: Arc<Bits>,
     pub(super) walled: Vec<Walled>,
     sign: u64,
+    /// O que cada dono cerca, guardado para só refazer as contas de quem mudou.
+    known: HashMap<u64, Owner>,
+}
+
+#[derive(Clone, Default)]
+struct Owner {
+    walled: Vec<Walled>,
+    boxes: Vec<Area>,
 }
 
 /// Área fechada por paredes, portas e portões de um dono.
@@ -69,28 +79,143 @@ fn clusters(mut list: Vec<Area>) -> Vec<Area> {
     out
 }
 
-/// Casas da área alcançadas a partir da borda, andando só onde `open` deixa.
-fn reached(a: Area, open: impl Fn(usize) -> bool) -> Vec<bool> {
-    let (w, h) = (a.x1 - a.x0 + 1, a.y1 - a.y0 + 1);
-    let mut seen = vec![false; w * h];
-    let mut stack = vec![];
-    for y in 0..h {
-        for x in 0..w {
-            if (x == 0 || y == 0 || x == w - 1 || y == h - 1) && open(index(a.x0 + x, a.y0 + y)) {
-                seen[y * w + x] = true;
-                stack.push((x, y));
+/// As casas de uma área, uma por bit, linha a linha.
+struct Grid {
+    area: Area,
+    cols: usize,
+    words: Vec<u64>,
+}
+
+impl Grid {
+    /// `word(bx, y)` diz quais casas entram; o que cair fora da área é cortado.
+    fn new(area: Area, word: impl Fn(usize, usize) -> u64) -> Self {
+        let first = area.x0 / 64;
+        let cols = area.x1 / 64 - first + 1;
+        let words = (area.y0..=area.y1)
+            .flat_map(|y| (first..first + cols).map(move |bx| (bx, y)))
+            .map(|(bx, y)| word(bx, y) & span(bx, area.x0, area.x1))
+            .collect();
+        Grid { area, cols, words }
+    }
+
+    /// Coluna do mundo e linha da palavra `k`.
+    fn place(&self, k: usize) -> (usize, usize) {
+        (self.area.x0 / 64 + k % self.cols, self.area.y0 + k / self.cols)
+    }
+
+    /// Casas abertas alcançadas a partir da borda da área.
+    fn reached(&self) -> Vec<u64> {
+        let (cols, open) = (self.cols, &self.words);
+        let rows = open.len() / cols;
+        let (west, east) = (1u64 << (self.area.x0 % 64), 1u64 << (self.area.x1 % 64));
+        let mut seen: Vec<u64> = (0..open.len())
+            .map(|k| {
+                let (r, c) = (k / cols, k % cols);
+                if r == 0 || r == rows - 1 {
+                    return open[k];
+                }
+                let edge = if c == 0 { west } else { 0 } | if c == cols - 1 { east } else { 0 };
+                open[k] & edge
+            })
+            .collect();
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for r in (0..rows).chain((0..rows).rev()) {
+                for c in (0..cols).chain((0..cols).rev()) {
+                    let k = r * cols + c;
+                    let mut from = seen[k];
+                    if r > 0 {
+                        from |= seen[k - cols];
+                    }
+                    if r + 1 < rows {
+                        from |= seen[k + cols];
+                    }
+                    if c > 0 {
+                        from |= seen[k - 1] >> 63;
+                    }
+                    if c + 1 < cols {
+                        from |= seen[k + 1] << 63;
+                    }
+                    let now = spread(from, open[k]);
+                    changed |= now != seen[k];
+                    seen[k] = now;
+                }
             }
         }
+        seen
     }
-    while let Some((x, y)) = stack.pop() {
-        for (u, v) in [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)] {
-            if u < w && v < h && !seen[v * w + u] && open(index(a.x0 + u, a.y0 + v)) {
-                seen[v * w + u] = true;
-                stack.push((u, v));
-            }
+}
+
+/// Espalha `from` pelas vizinhas da mesma palavra, sem atravessar o que está fechado.
+fn spread(from: u64, open: u64) -> u64 {
+    let (mut east, mut west) = (from & open, from & open);
+    let (mut over_east, mut over_west) = (open, open);
+    for step in [1, 2, 4, 8, 16, 32] {
+        east |= over_east & (east << step);
+        over_east &= over_east << step;
+        west |= over_west & (west >> step);
+        over_west &= over_west >> step;
+    }
+    east | west
+}
+
+/// Posições dos bits ligados, da menor para a maior.
+fn ones(mut bits: u64) -> impl Iterator<Item = usize> {
+    std::iter::from_fn(move || {
+        (bits != 0).then(|| {
+            let k = bits.trailing_zeros() as usize;
+            bits &= bits - 1;
+            k
+        })
+    })
+}
+
+/// O que ficou fechado dentro da área, se algo ficou.
+fn enclosed(owner: &str, c: Area, closed: impl Fn(usize, usize) -> u64) -> Option<Walled> {
+    let mut grid = Grid::new(c, |bx, y| !closed(bx, y));
+    let seen = grid.reached();
+    for (word, seen) in grid.words.iter_mut().zip(seen) {
+        *word &= !seen;
+    }
+    let total: usize = grid.words.iter().map(|w| w.count_ones() as usize).sum();
+    // Encostado na borda do mundo não há lado de fora: isso não é cercado.
+    if total == 0 {
+        return None;
+    }
+    let n = (total / 16).clamp(1, 32);
+    let mut spots = Vec::with_capacity(n);
+    let mut before = 0;
+    let mut r: Option<Area> = None;
+    for (k, &word) in grid.words.iter().enumerate() {
+        if word == 0 {
+            continue;
         }
+        let (bx, y) = grid.place(k);
+        let ends = Area {
+            x0: bx * 64 + word.trailing_zeros() as usize,
+            x1: bx * 64 + 63 - word.leading_zeros() as usize,
+            y0: y,
+            y1: y,
+        };
+        match &mut r {
+            Some(r) => r.join(ends),
+            None => r = Some(ends),
+        }
+        let here = word.count_ones() as usize;
+        while spots.len() < n && spots.len() * total / n < before + here {
+            let bit = ones(word).nth(spots.len() * total / n - before).unwrap_or(0);
+            spots.push(index(bx * 64 + bit, y));
+        }
+        before += here;
     }
-    seen
+    let r = r?;
+    Some(Walled {
+        owner: owner.into(),
+        rect: [r.x0, r.y0, r.x1 - r.x0 + 1, r.y1 - r.y0 + 1],
+        area: total,
+        spots,
+    })
 }
 
 fn designs(a: &Person) -> impl Iterator<Item = (usize, &creations::Design)> {
@@ -102,16 +227,66 @@ fn designs(a: &Person) -> impl Iterator<Item = (usize, &creations::Design)> {
         .filter(|(_, d)| !d.pieces.is_empty())
 }
 
-fn signature(people: &[Person]) -> u64 {
-    let mut s = 0u64;
-    for (i, a) in people.iter().enumerate() {
-        for (at, d) in designs(a) {
-            for v in [i, at, d.built as usize, d.pieces.len(), d.holes.len()] {
-                s = s.wrapping_mul(1_099_511_628_211).wrapping_add(v as u64 + 1);
+fn mix(s: u64, v: usize) -> u64 {
+    s.wrapping_mul(1_099_511_628_211).wrapping_add(v as u64 + 1)
+}
+
+/// Marca do que as obras de uma pessoa fecham; `None` sem nenhuma parede de pé.
+/// Assentar chão, teto ou portão não muda nada aqui.
+fn key(i: usize, a: &Person) -> Option<u64> {
+    let mut s = a.name.bytes().fold(mix(0, i), |s, b| mix(s, b.into()));
+    let mut walls = false;
+    for (at, d) in designs(a) {
+        let built = building::wall_count(d);
+        walls |= built > 0;
+        for v in [at, built as usize, d.pieces.len(), d.holes.len()] {
+            s = mix(s, v);
+        }
+        for p in &d.pieces {
+            for v in [p.x, p.y, p.w, p.h] {
+                s = mix(s, v.into());
             }
+            s = p.kind.bytes().fold(s, |s, b| mix(s, b.into()));
         }
     }
-    s
+    walls.then_some(s)
+}
+
+/// Paredes e passagens de uma pessoa, já sem os vãos derrubados.
+fn paint(a: &Person, walls: &mut Bits, doors: &mut Bits) {
+    walls.clear();
+    doors.clear();
+    for (at, d) in designs(a) {
+        building::wall_rects(at, d).for_each(|r| walls.fill(r));
+        building::door_rects(at, d).for_each(|r| doors.fill(r));
+    }
+    // Vão derrubado abre também o que outra obra minha pôs na mesma casa.
+    for (at, d) in designs(a) {
+        for q in building::holes(at, d) {
+            walls.set(q, false);
+            doors.set(q, false);
+        }
+    }
+}
+
+fn survey(a: &Person, walls: &Bits, doors: &Bits) -> Owner {
+    let boxes: Vec<Area> = designs(a)
+        .filter_map(|(at, d)| {
+            building::wall_rects(at, d)
+                .map(|[x, y, w, h]| Area { x0: x, y0: y, x1: x + w - 1, y1: y + h - 1 })
+                .reduce(|mut a, b| {
+                    a.join(b);
+                    a
+                })
+        })
+        .collect();
+    let walled = clusters(boxes.clone())
+        .into_iter()
+        .filter_map(|c| {
+            enclosed(&a.name, c.grown(1), |bx, y| walls.word(bx, y) | doors.word(bx, y))
+        })
+        .collect();
+    Owner { walled, boxes }
 }
 
 impl Walls {
@@ -120,107 +295,49 @@ impl Walls {
     }
 
     pub(super) fn refresh(&mut self, people: &[Person], tiles: &[u8]) {
-        let sign = signature(people);
+        let owners: Vec<(usize, u64)> = people
+            .iter()
+            .enumerate()
+            .filter_map(|(i, a)| Some((i, key(i, a)?)))
+            .collect();
+        let sign = owners.iter().fold(0, |s, &(_, k)| mix(s, k as usize));
         if sign == self.sign {
             return;
         }
         self.sign = sign;
         let mut solid = Bits::default();
-        let mut boxes = vec![];
-        let mut walled = vec![];
-        for a in people {
-            let (mut walls, mut doors) = (Bits::default(), Bits::default());
-            let mut cells = vec![];
-            let mut gates = vec![];
-            let mut own = vec![];
-            for (at, d) in designs(a) {
-                let (built, open) = building::shape(at, d);
-                let mut area: Option<Area> = None;
-                for &q in &built {
-                    match &mut area {
-                        Some(a) => a.join(Area::of(q)),
-                        None => area = Some(Area::of(q)),
-                    }
-                }
-                own.extend(area);
-                cells.extend(built);
-                gates.extend(open);
-            }
-            if cells.is_empty() {
-                continue;
-            }
-            for &q in &gates {
-                doors.set(q, true);
-            }
-            for &q in &cells {
-                walls.set(q, true);
-            }
-            // Vão derrubado abre também o que outra obra minha pôs na mesma casa.
-            for (at, d) in designs(a) {
-                for q in building::holes(at, d) {
-                    walls.set(q, false);
-                    doors.set(q, false);
-                }
-            }
-            for &q in &cells {
-                if walls.has(q) && !doors.has(q) {
-                    solid.set(q, true);
-                }
-            }
-            for c in clusters(own) {
-                let c = c.grown(1);
-                let closed = |q: usize| walls.has(q) || doors.has(q);
-                let seen = reached(c, |q| !closed(q));
-                let w = c.x1 - c.x0 + 1;
-                let inside: Vec<usize> = seen
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, s)| !**s)
-                    .map(|(k, _)| index(c.x0 + k % w, c.y0 + k / w))
-                    .filter(|&q| !closed(q))
-                    .collect();
-                // Encostado na borda do mundo não há lado de fora: isso não é cercado.
-                if inside.is_empty() {
-                    continue;
-                }
-                let mut r = Area::of(inside[0]);
-                for &q in &inside {
-                    r.join(Area::of(q));
-                }
-                let n = (inside.len() / 16).clamp(1, 32);
-                walled.push(Walled {
-                    owner: a.name.clone(),
-                    rect: [r.x0, r.y0, r.x1 - r.x0 + 1, r.y1 - r.y0 + 1],
-                    area: inside.len(),
-                    spots: (0..n).map(|k| inside[k * inside.len() / n]).collect(),
-                });
-            }
-            for (at, d) in designs(a) {
-                let (built, _) = building::shape(at, d);
-                if let Some(&first) = built.first() {
-                    let mut area = Area::of(first);
-                    for q in built {
-                        area.join(Area::of(q));
-                    }
-                    boxes.push(area);
-                }
-            }
+        let (mut walls, mut doors) = (Bits::default(), Bits::default());
+        let mut known = HashMap::with_capacity(owners.len());
+        let (mut walled, mut boxes) = (vec![], vec![]);
+        for (i, key) in owners {
+            let a = &people[i];
+            paint(a, &mut walls, &mut doors);
+            solid.merge(&walls, &doors);
+            let owner = self.known.remove(&key).unwrap_or_else(|| survey(a, &walls, &doors));
+            walled.extend(owner.walled.iter().cloned());
+            boxes.extend_from_slice(&owner.boxes);
+            known.insert(key, owner);
         }
         let mut trapped = Bits::default();
         for c in clusters(boxes) {
-            let c = c.grown(MARGIN);
-            let open = |q: usize| !solid.has(q) && tiles.get(q).is_some_and(|&t| navigation::walkable(t));
-            let seen = reached(c, open);
-            let w = c.x1 - c.x0 + 1;
-            for (k, s) in seen.iter().enumerate() {
-                if !s {
-                    trapped.set(index(c.x0 + k % w, c.y0 + k / w), true);
-                }
+            let grid = Grid::new(c.grown(MARGIN), |bx, y| {
+                let row = index(bx * 64, y);
+                let ground = tiles.get(row..row + 64).map_or(0, |row| {
+                    row.iter()
+                        .enumerate()
+                        .fold(0u64, |w, (k, &t)| w | u64::from(navigation::walkable(t)) << k)
+                });
+                ground & !solid.word(bx, y)
+            });
+            for (k, seen) in grid.reached().into_iter().enumerate() {
+                let (bx, y) = grid.place(k);
+                trapped.add(bx, y, span(bx, grid.area.x0, grid.area.x1) & !seen);
             }
         }
         self.solid = Arc::new(solid);
         self.trapped = Arc::new(trapped);
         self.walled = walled;
+        self.known = known;
     }
 
     /// Há parede entre as duas casas pelos dois caminhos retos em L?
@@ -366,6 +483,111 @@ mod tests {
     fn reaches(w: &Land, from: usize, to: usize) -> bool {
         let _g = navigation::walled(&w.walls);
         navigation::route(from, &w.tiles, |q| q == to).is_some()
+    }
+
+    /// A busca casa por casa, como referência para a de 64 em 64.
+    fn naive(a: Area, open: impl Fn(usize, usize) -> bool) -> Vec<(usize, usize)> {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut stack = vec![];
+        for y in a.y0..=a.y1 {
+            for x in a.x0..=a.x1 {
+                if (x == a.x0 || y == a.y0 || x == a.x1 || y == a.y1) && open(x, y) {
+                    seen.insert((y, x));
+                    stack.push((x, y));
+                }
+            }
+        }
+        while let Some((x, y)) = stack.pop() {
+            for (u, v) in [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)] {
+                if (a.x0..=a.x1).contains(&u) && (a.y0..=a.y1).contains(&v) && open(u, v) && seen.insert((v, u)) {
+                    stack.push((u, v));
+                }
+            }
+        }
+        seen.into_iter().collect()
+    }
+
+    #[test]
+    fn the_fast_search_matches_the_cell_by_cell_one() {
+        let mut seed = 1u64;
+        for round in 0..200 {
+            let mut random = || {
+                seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                (seed >> 33) as usize
+            };
+            let (x0, y0) = (random() % 440, random() % 600);
+            let a = Area { x0, y0, x1: x0 + random() % 130, y1: y0 + random() % 30 };
+            let mut closed = Bits::default();
+            for y in a.y0..=a.y1 {
+                for x in a.x0..=a.x1 {
+                    if random() % 100 < 20 + round % 30 {
+                        closed.set(index(x, y), true);
+                    }
+                }
+            }
+            let grid = Grid::new(a, |bx, y| !closed.word(bx, y));
+            let mut got = vec![];
+            for (k, word) in grid.reached().into_iter().enumerate() {
+                let (bx, y) = grid.place(k);
+                got.extend(ones(word).map(|bit| (y, bx * 64 + bit)));
+            }
+            got.sort_unstable();
+            assert_eq!(got, naive(a, |x, y| !closed.has(index(x, y))), "rodada {round}");
+        }
+    }
+
+    /// Obra gigante já adiantada de cada um dos construtores.
+    fn giants(kind: &str) -> Land {
+        let mut w = land();
+        for k in 1..36u8 {
+            w.add(&format!("Z{}{}", char::from(b'a' + k / 26), char::from(b'a' + k % 26)), 0, 0);
+        }
+        for a in &mut w.people {
+            a.axe = true;
+            a.home = Some(at(1, 1));
+            a.pos = at(1, 1);
+            a.creation_request("construa uma parede 6x1").unwrap();
+            let d = a.business.idea.as_mut().unwrap();
+            d.pieces = building::drawn(&serde_json::json!([{"tipo":kind,"x":0,"y":0,"l":576,"a":640}]));
+            d.built = 576 * 10;
+            d.origin = Some(at(0, 0));
+        }
+        w
+    }
+
+    /// Uma rodada de obra: cada construtor assenta um lote e as paredes são revistas.
+    fn turn(w: &mut Land, t: usize) -> usize {
+        let m = vec![0u8; AREA];
+        let mut worst = 0;
+        for i in 0..w.people.len() {
+            let before = w.people[i].business.idea.as_ref().unwrap().built;
+            worst = worst.max(crate::heap::allocated(|| {
+                let a = &mut w.people[i];
+                a.goods.insert("Tábua".into(), 1000);
+                assert!(a.creation_work(t, &m));
+                a.lay_pieces(t);
+                w.refresh_walls();
+            }));
+            assert!(w.people[i].business.idea.as_ref().unwrap().built > before);
+        }
+        worst
+    }
+
+    #[test]
+    fn giant_works_cost_each_tick_only_their_batch() {
+        for (kind, budget) in [("portao", 64 * 1024), ("parede", 1024 * 1024)] {
+            // Partida salva e reaberta: só as plantas vão para o disco.
+            let saved = serde_json::to_string(&giants(kind)).unwrap();
+            let mut w: Land = serde_json::from_str(&saved).unwrap();
+            w.restore();
+            w.refresh_walls();
+            let start = std::time::Instant::now();
+            let worst = turn(&mut w, 1).max(turn(&mut w, 2));
+            let each = start.elapsed() / 72;
+            // Casa por casa, um só lote passava de alguns megabytes.
+            assert!(worst < budget, "{kind}: {worst} bytes num lote");
+            assert!(each < std::time::Duration::from_millis(250), "{kind}: {each:?} por lote");
+        }
     }
 
     #[test]

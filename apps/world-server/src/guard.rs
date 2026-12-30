@@ -1,9 +1,9 @@
 //! Blindagem da rede: limites de ritmo, tetos de conexão, bloqueio temporário e origem.
 //! Só limita quantidade e tamanho de pedidos; o que se pode criar no jogo não passa por aqui.
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, BTreeSet, HashMap},
     io::{self, Read, Write},
-    net::{IpAddr, Ipv6Addr, TcpStream},
+    net::{IpAddr, Ipv6Addr, Shutdown, TcpStream},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -108,11 +108,30 @@ struct Client {
     until: Option<Instant>,
     seen: Option<Instant>,
 }
+/// Silêncio a partir do qual quem já cumprimentou, mas não tem personagem, pode perder a vaga.
+/// O cliente consulta ao menos uma vez por segundo, também na tela de criação.
+pub const QUIET: Duration = Duration::from_secs(5);
+
+/// Vaga de uma partida aberta.
+struct Seat {
+    ip: IpAddr,
+    /// Para derrubar a conexão que cede a vaga; sem ele a vaga não é cedida.
+    stream: Option<TcpStream>,
+    said: bool,
+    /// Tem personagem: a vaga é dele até a conexão cair.
+    settled: bool,
+    /// Desde quando se espera o próximo pedido; `None` enquanto é atendido.
+    waiting: Option<Instant>,
+}
+
 #[derive(Default)]
 struct State {
     clients: HashMap<IpAddr, Client>,
-    connections: usize,
-    players: usize,
+    connections: BTreeSet<u64>,
+    /// Conexões que ainda não mandaram o pedido; a mais antiga sai se faltar lugar.
+    pending: BTreeMap<u64, TcpStream>,
+    seats: BTreeMap<u64, Seat>,
+    last: u64,
     /// Bloqueios do dono.
     blocked: std::collections::HashSet<IpAddr>,
     /// Bloqueios automáticos ainda não anotados.
@@ -233,6 +252,26 @@ pub struct Guard {
     pub config: Config,
     state: Mutex<State>,
 }
+impl State {
+    fn unseat(&mut self, id: u64) -> Option<Seat> {
+        let seat = self.seats.remove(&id)?;
+        if let Some(c) = self.clients.get_mut(&seat.ip) {
+            c.playing = c.playing.saturating_sub(1);
+        }
+        Some(seat)
+    }
+    /// Quem cede a vaga: primeiro quem nunca disse nada, depois o calado há mais tempo.
+    fn spare(&self, only: Option<IpAddr>, now: Instant) -> Option<u64> {
+        self.seats
+            .iter()
+            .filter(|(_, s)| !s.settled && s.stream.is_some())
+            .filter(|(_, s)| only.is_none_or(|ip| ip == s.ip))
+            .filter_map(|(&id, s)| Some((s.said, s.waiting?, id)))
+            .filter(|&(said, since, _)| !said || now.saturating_duration_since(since) >= QUIET)
+            .min()
+            .map(|(_, _, id)| id)
+    }
+}
 #[derive(Clone, Copy)]
 enum Kind {
     Connection,
@@ -244,17 +283,56 @@ pub struct Permit {
     guard: Arc<Guard>,
     ip: IpAddr,
     kind: Kind,
+    id: u64,
+}
+impl Permit {
+    /// A conexão ainda não mandou o pedido: cede o lugar se o servidor lotar.
+    pub fn pending(&self, stream: &TcpStream) {
+        if let Ok(stream) = stream.try_clone() {
+            self.guard.lock().pending.insert(self.id, stream);
+        }
+    }
+    pub fn arrived(&self) {
+        self.guard.lock().pending.remove(&self.id);
+    }
+    fn seat(&self, change: impl FnOnce(&mut Seat)) {
+        if let Some(seat) = self.guard.lock().seats.get_mut(&self.id) {
+            change(seat);
+        }
+    }
+    /// Partida aberta e ainda sem personagem: a vaga passa a poder ser cedida.
+    pub fn watch(&self, stream: &TcpStream) {
+        let stream = stream.try_clone().ok();
+        self.seat(|s| {
+            s.stream = stream;
+            s.waiting = Some(Instant::now());
+        });
+    }
+    /// Chegou um pedido; enquanto ele é atendido a vaga não é cedida.
+    pub fn heard(&self) {
+        self.seat(|s| {
+            s.said = true;
+            s.waiting = None;
+        });
+    }
+    /// Resposta entregue: a espera pelo próximo pedido começa.
+    pub fn waiting(&self) {
+        self.seat(|s| s.waiting = Some(Instant::now()));
+    }
+    pub fn settle(&self) {
+        self.seat(|s| s.settled = true);
+    }
 }
 impl Drop for Permit {
     fn drop(&mut self) {
         let mut state = self.guard.lock();
         match self.kind {
-            Kind::Connection => state.connections -= 1,
+            Kind::Connection => {
+                state.connections.remove(&self.id);
+                state.pending.remove(&self.id);
+            }
             Kind::Player => {
-                state.players -= 1;
-                if let Some(c) = state.clients.get_mut(&self.ip) {
-                    c.playing = c.playing.saturating_sub(1);
-                }
+                state.unseat(self.id);
             }
             Kind::Address => {
                 if let Some(c) = state.clients.get_mut(&self.ip) {
@@ -311,20 +389,28 @@ impl Guard {
     /// Teto geral de sockets; a folga deixa a checagem de saúde passar com o servidor cheio.
     pub fn connection(self: &Arc<Self>) -> Option<Permit> {
         let mut state = self.lock();
-        if state.connections >= self.config.max_connections + 32 {
-            return None;
+        if state.connections.len() >= self.config.max_connections + 32 {
+            // Quem abriu e não pediu nada há mais tempo sai; a checagem de saúde entra.
+            let (id, stream) = state.pending.pop_first()?;
+            let _ = stream.shutdown(Shutdown::Both);
+            state.connections.remove(&id);
         }
-        state.connections += 1;
-        Some(self.permit(IpAddr::from([0, 0, 0, 0]), Kind::Connection))
+        state.last += 1;
+        let id = state.last;
+        state.connections.insert(id);
+        Some(self.permit(IpAddr::from([0, 0, 0, 0]), Kind::Connection, id))
     }
+    /// Cheio de pedidos de verdade; quem ainda não pediu nada não conta.
     pub fn crowded(&self) -> bool {
-        self.lock().connections > self.config.max_connections
+        let state = self.lock();
+        state.connections.len() - state.pending.len() > self.config.max_connections
     }
-    fn permit(self: &Arc<Self>, ip: IpAddr, kind: Kind) -> Permit {
+    fn permit(self: &Arc<Self>, ip: IpAddr, kind: Kind, id: u64) -> Permit {
         Permit {
             guard: self.clone(),
             ip,
             kind,
+            id,
         }
     }
     pub fn address(self: &Arc<Self>, ip: IpAddr) -> Option<Permit> {
@@ -335,21 +421,37 @@ impl Guard {
             return None;
         }
         c.open += 1;
-        Some(self.permit(ip, Kind::Address))
+        Some(self.permit(ip, Kind::Address, 0))
     }
     pub fn player(self: &Arc<Self>, ip: IpAddr) -> Option<Permit> {
+        self.player_at(ip, Instant::now())
+    }
+    /// Com o vale ou o endereço no teto, quem está sem personagem e calado cede a vaga.
+    pub fn player_at(self: &Arc<Self>, ip: IpAddr, now: Instant) -> Option<Permit> {
         let trusted = self.trusted(ip);
         let mut state = self.lock();
-        if state.players >= self.config.max_players {
-            return None;
+        let playing = Self::client(&mut state, ip, now).playing;
+        let own = !trusted && playing >= self.config.max_players_per_ip;
+        if own || state.seats.len() >= self.config.max_players {
+            let id = state.spare(own.then_some(ip), now)?;
+            if let Some(stream) = state.unseat(id).and_then(|s| s.stream) {
+                let _ = stream.shutdown(Shutdown::Both);
+            }
         }
-        let c = Self::client(&mut state, ip, Instant::now());
-        if !trusted && c.playing >= self.config.max_players_per_ip {
-            return None;
-        }
-        c.playing += 1;
-        state.players += 1;
-        Some(self.permit(ip, Kind::Player))
+        Self::client(&mut state, ip, now).playing += 1;
+        state.last += 1;
+        let id = state.last;
+        state.seats.insert(
+            id,
+            Seat {
+                ip,
+                stream: None,
+                said: false,
+                settled: false,
+                waiting: None,
+            },
+        );
+        Some(self.permit(ip, Kind::Player, id))
     }
     /// Lista de endereços bloqueados pelo dono, relida do banco.
     pub fn set_blocked(&self, ips: impl IntoIterator<Item = IpAddr>) {

@@ -171,7 +171,9 @@ fn screen(req: &mut Request) -> Option<String> {
 const IDLE: Duration = Duration::from_secs(45);
 const TOO_FAST: &str = "Muitos pedidos seguidos. Espere um instante e tente de novo.";
 const TOO_MANY_LIVES: &str = "Muitas vidas criadas deste endereço. Tente de novo mais tarde.";
-fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>, guard: &Guard, ip: IpAddr) {
+/// Silêncio máximo de quem ainda não tem personagem.
+const LOBBY: Duration = Duration::from_secs(15);
+fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>, guard: &Guard, ip: IpAddr, seat: &guard::Permit) {
     // Aperto de mão e Hello têm prazo curto: conexão muda não ocupa vaga.
     let stream = guard::Timed::new(stream, Duration::from_secs(10));
     let mut cfg = tungstenite::protocol::WebSocketConfig::default();
@@ -184,6 +186,7 @@ fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>, guard: &Guard, ip: IpAddr
         return;
     };
     let mut session: Option<Session> = None;
+    let mut settled = false;
     let mut link = delta::Link::new();
     let mut pace = guard::Bucket::new(guard::CONNECTION, Instant::now());
     loop {
@@ -235,6 +238,8 @@ fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>, guard: &Guard, ip: IpAddr
             guard.strike(ip);
             break;
         };
+        seat.heard();
+        let demo = id.demo;
         let limit = match &req {
             Request::Hello { .. } | Request::Poll { .. } | Request::Sprites { .. } => None,
             Request::Connect { .. } | Request::Unlock { .. } => Some(Limit::Auth),
@@ -276,6 +281,10 @@ fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>, guard: &Guard, ip: IpAddr
         if let Some(why) = refused {
             answer["error"] = json!(why);
         }
+        if !settled && !demo && !answer["id"].is_null() {
+            settled = true;
+            seat.settle();
+        }
         let text = link.pack(have, keep, answer, Some(tiles));
         // Estado completo custa banda: quem pede sem parar passa a receber mais devagar.
         if text.len() > 200_000 {
@@ -285,6 +294,10 @@ fn serve(stream: TcpStream, tx: mpsc::SyncSender<Job>, guard: &Guard, ip: IpAddr
         if send_in_parts(&mut ws, text).is_err() {
             break;
         }
+        if !settled {
+            ws.get_mut().deadline = Instant::now() + LOBBY;
+        }
+        seat.waiting();
     }
 }
 /// Manda o texto em fatias. Inteiro, o mapa deixava quase um megabyte reservado em
@@ -1037,12 +1050,14 @@ fn handle(
     peer: IpAddr,
     guard: &Arc<Guard>,
     slot: Option<guard::Permit>,
+    total: &guard::Permit,
     tx: mpsc::SyncSender<Job>,
     web: Option<&Path>,
 ) {
     let Some(head) = read_head(&stream) else {
         return;
     };
+    total.arrived();
     let public = guard.config.public;
     let target = head.split_whitespace().nth(1).unwrap_or("");
     let upgrade = http_header(&head, "upgrade").eq_ignore_ascii_case("websocket");
@@ -1066,10 +1081,11 @@ fn handle(
             guard.strike(ip);
             return refuse(stream, "403 Forbidden");
         }
-        let Some(_player) = guard.player(ip) else {
+        let Some(seat) = guard.player(ip) else {
             return refuse(stream, "503 Service Unavailable");
         };
-        serve(stream, tx, guard, ip);
+        seat.watch(&stream);
+        serve(stream, tx, guard, ip, &seat);
     } else {
         if !guard.allow(ip, Limit::Http) {
             guard.strike(ip);
@@ -1158,12 +1174,12 @@ fn main() {
             } else {
                 None
             };
+            total.pending(&conn);
             let sender = tx.clone();
             let web = web_accept.clone();
             let guard = guard.clone();
             let _ = thread::Builder::new().spawn(move || {
-                let _total = total;
-                handle(conn, peer, &guard, slot, sender, web.as_deref());
+                handle(conn, peer, &guard, slot, &total, sender, web.as_deref());
             });
         }
     });
