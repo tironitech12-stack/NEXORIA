@@ -26,6 +26,9 @@ jobs:
         run: |
           cargo build --locked --release
           python3 scripts/test_memoria.py target/release/world-server 170
+      # A máquina publicada tem 6% de um núcleo: CPU parada e com oito jogadores tem teto.
+      - name: CPU do servidor
+        run: python3 scripts/test_cpu.py target/release/world-server
       - name: Testes do orientador
         env:
           PYTHONDONTWRITEBYTECODE: "1"
