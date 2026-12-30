@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sim::*;
 use std::{
+    sync::atomic::{AtomicBool, Ordering},
     collections::{BTreeMap, HashMap, HashSet},
     fs,
     io::{Read, Write},
@@ -373,6 +374,12 @@ impl Saver {
         self.spare = Some(body);
         Some(saved)
     }
+    /// Espera a gravação em andamento; usado só na hora de encerrar.
+    fn wait(&mut self) -> Option<rusqlite::Result<()>> {
+        let (saved, body) = self.results.recv().ok()?;
+        self.spare = Some(body);
+        Some(saved)
+    }
     fn free(&self) -> bool {
         self.spare.is_some()
     }
@@ -383,6 +390,62 @@ impl Saver {
         serde_json::to_writer(&mut body, data).expect("serialize world");
         let body = String::from_utf8(body).expect("JSON é UTF-8");
         self.send.send(body).is_ok()
+    }
+}
+/// O mundo inteiro é regravado de cada vez, e a cada ciclo de 400 ms isso gastava o
+/// processador da máquina compartilhada (6% de um núcleo). O que o jogador fez é gravado
+/// em seguida; o que o vale fez sozinho espera, e no pior caso se perde numa queda.
+const SAVE_ACTION: Duration = Duration::from_secs(2);
+const SAVE_WORLD: Duration = Duration::from_secs(15);
+/// `since`: tempo desde a última gravação; `None` se ainda não houve nenhuma.
+fn save_due(since: Option<Duration>, unsaved: bool, changed: bool) -> bool {
+    let waited = since.unwrap_or(Duration::MAX);
+    changed && waited >= SAVE_ACTION || (unsaved || changed) && waited >= SAVE_WORLD
+}
+/// A hospedagem avisa antes de desligar: dá tempo de gravar o que falta.
+static STOP: AtomicBool = AtomicBool::new(false);
+fn listen_stop() {
+    #[cfg(unix)]
+    {
+        unsafe extern "C" {
+            fn signal(number: i32, handler: extern "C" fn(i32)) -> usize;
+        }
+        extern "C" fn stop(_: i32) {
+            STOP.store(true, Ordering::SeqCst);
+        }
+        // SIGINT (o padrão do Fly) e SIGTERM.
+        unsafe {
+            signal(2, stop);
+            signal(15, stop);
+        }
+    }
+}
+/// Quanto o laço demorou no último minuto, para enxergar pelos registros da hospedagem.
+#[derive(Default)]
+struct Meter([(u32, Duration, Duration); 5]);
+const TICK: usize = 0;
+const BUILD: usize = 1;
+const WRITE: usize = 2;
+const REQUEST: usize = 3;
+const LAP: usize = 4;
+impl Meter {
+    fn add(&mut self, what: usize, took: Duration) {
+        let (count, total, worst) = &mut self.0[what];
+        *count += 1;
+        *total += took;
+        *worst = (*worst).max(took);
+    }
+    /// Vezes, média e pior de cada parte; zera para o minuto seguinte.
+    fn report(&mut self) -> String {
+        let parts: Vec<_> = ["tick", "montar gravação", "gravar", "pedido", "volta"]
+            .iter()
+            .zip(std::mem::take(&mut self.0))
+            .map(|(name, (count, total, worst))| {
+                let mean = total.as_secs_f64() * 1000. / f64::from(count.max(1));
+                format!("{name} {count}x {mean:.1}/{:.0} ms", worst.as_secs_f64() * 1000.)
+            })
+            .collect();
+        format!("laço (vezes, média/pior): {}", parts.join(" · "))
     }
 }
 /// A glibc guarda para si o que as threads liberam, e cada conexão é uma thread:
@@ -1080,6 +1143,7 @@ fn handle(
 }
 fn main() {
     lean_heap();
+    listen_stop();
     if std::env::args().any(|a| a == "--bench") {
         let mut land = Land::new(519, true);
         let now = Instant::now();
@@ -1205,12 +1269,18 @@ fn main() {
     let mut blocked = false;
     let mut retry = Instant::now();
     let mut changed = false;
-    let mut saved_at = Instant::now();
+    let mut saved_at = None::<Instant>;
+    let mut written_at = Instant::now();
+    let mut meter = Meter::default();
+    let mut reported = Instant::now();
     let mut saver = Saver::new(save_writer(open_db()));
     let mut unsaved = false;
     loop {
+        let lap = Instant::now();
+        let stopping = STOP.load(Ordering::SeqCst);
         let mut dirty = false;
         if let Some(saved) = saver.finished() {
+            meter.add(WRITE, written_at.elapsed());
             if let Err(e) = &saved {
                 if !blocked {
                     eprintln!("Simulação pausada ao salvar: {e}");
@@ -1221,6 +1291,7 @@ fn main() {
         }
         if !blocked && Instant::now() >= next {
             next = Instant::now() + Duration::from_millis(400);
+            let began = Instant::now();
             for room in rooms.values_mut() {
                 room.tick();
             }
@@ -1232,6 +1303,7 @@ fn main() {
             {
                 demo_world.1 = schedule();
             }
+            meter.add(TICK, began.elapsed());
             dirty = true;
         }
         if moderated.elapsed() >= Duration::from_secs(10) {
@@ -1292,6 +1364,7 @@ fn main() {
         }
         let mut pending = vec![];
         for (session, ip, mut req, out) in rx.try_iter().take(32) {
+            let began = Instant::now();
             let id = account_id(&session.key).to_owned();
             // Sem resposta a conexão cai.
             if banned_accounts.contains(&id) || door.banned(ip) {
@@ -1337,6 +1410,7 @@ fn main() {
                 }
                 let tiles = delta::share(&mut demo_map, &land.tiles);
                 pending.push((out, (packet, tiles), blocked));
+                meter.add(REQUEST, began.elapsed());
                 continue;
             }
             let room_code = LOCAL_ROOM.to_string();
@@ -1519,17 +1593,18 @@ fn main() {
             }
             let tiles = delta::share(&mut map, &land.tiles);
             pending.push((out, (packet, tiles), blocked));
+            meter.add(REQUEST, began.elapsed());
         }
-        // Pedidos não forçam mais que cinco gravações por segundo; o tick grava de qualquer forma.
         unsaved |= dirty;
-        if saver.free()
-            && (unsaved
-                || (changed && saved_at.elapsed() >= Duration::from_millis(200))
-                || (blocked && Instant::now() >= retry))
-        {
+        let due = if blocked {
+            Instant::now() >= retry
+        } else {
+            save_due(saved_at.map(|t| t.elapsed()), unsaved, changed)
+        };
+        if saver.free() && (due || stopping) {
             unsaved = false;
             changed = false;
-            saved_at = Instant::now();
+            saved_at = Some(Instant::now());
             // Serialize borrowed state directly, avoiding a JSON tree per tile.
             #[derive(Serialize)]
             struct RoomRef<'a> {
@@ -1562,7 +1637,15 @@ fn main() {
                 retry = Instant::now() + Duration::from_secs(3);
             }
             // A thread só morre se algo muito errado aconteceu: parar é melhor que perder o mundo.
+            let began = Instant::now();
             blocked |= !saver.save(&data);
+            meter.add(BUILD, began.elapsed());
+            written_at = Instant::now();
+            if stopping {
+                let saved = saver.wait().is_some_and(|r| r.is_ok());
+                println!("Encerrando: partida {}", if saved { "gravada" } else { "NÃO gravada" });
+                std::process::exit(if saved { 0 } else { 1 });
+            }
         }
         for (out, (mut packet, tiles), was_blocked) in pending {
             if blocked || was_blocked {
@@ -1572,6 +1655,11 @@ fn main() {
             }
             packet["paused"] = json!(blocked || was_blocked);
             let _ = out.send((packet, tiles));
+        }
+        meter.add(LAP, lap.elapsed());
+        if reported.elapsed() >= Duration::from_secs(60) {
+            reported = Instant::now();
+            println!("{}", meter.report());
         }
         thread::sleep(Duration::from_millis(12))
     }
@@ -1631,6 +1719,17 @@ fn a_big_answer_arrives_whole_in_small_parts() {
     wire.set_position(0);
     let mut client = tungstenite::WebSocket::from_raw_socket(wire, Role::Client, None);
     assert_eq!(client.read().unwrap().into_text().unwrap().as_str(), text);
+}
+#[cfg(test)]
+#[test]
+fn the_world_is_written_now_and_then_and_player_actions_soon() {
+    let secs = |s| Some(Duration::from_secs(s));
+    // Só o vale andando: nada de regravar a cada ciclo.
+    assert!(!save_due(secs(1), true, false) && !save_due(secs(14), true, false));
+    assert!(save_due(secs(15), true, false) && save_due(None, true, false));
+    // Ação de jogador vai para o disco em dois segundos.
+    assert!(!save_due(secs(1), false, true) && save_due(secs(2), false, true));
+    assert!(!save_due(secs(60), false, false));
 }
 #[cfg(test)]
 mod blindage_tests {

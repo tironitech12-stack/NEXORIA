@@ -99,7 +99,7 @@ def main():
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
         folder = Path(temp)
         server = start(binary, folder)
-        time.sleep(15)
+        time.sleep(20)
         stop(server)
         size = furnish(folder)
         print(f"partida: {size / 1e6:.1f} MB de JSON", flush=True)
@@ -117,7 +117,7 @@ def main():
                 time.sleep(3)
                 del times[count:]
                 profile = None
-                if os.environ.get("TESTE_PERF") and count < 2:
+                if os.environ.get("TESTE_PERF") and count != 1:
                     profile = subprocess.Popen(
                         ["perf", "record", "-g", "-F", "499", "-o", f"/tmp/perf-{count}.data",
                          "-p", str(server.pid)],
@@ -140,6 +140,13 @@ def main():
                         f" pior {polls[-1] * 1000:.0f} ms, {len(polls)} respostas"
                     )
                 print(line, flush=True)
+            before = json.loads(body(folder))["rooms"]["LOCAL"]["land"]["tick"]
+            time.sleep(4)
+            server.send_signal(2)
+            code = server.wait(timeout=5)
+            after = json.loads(body(folder))["rooms"]["LOCAL"]["land"]["tick"]
+            print(f"SIGINT: saiu com {code}, tick gravado {before} -> {after}")
+            assert code == 0 and after > before, "o aviso de desligamento não gravou"
         finally:
             stop(server)
 
