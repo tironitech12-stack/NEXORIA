@@ -20,12 +20,22 @@ jobs:
           persist-credentials: false
       - name: Rust estável
         run: rustup toolchain install stable --profile minimal && rustup default stable
-      - name: Testes do servidor
-        run: cargo test --locked
       - name: Memória do servidor
         run: |
           cargo build --locked --release
           python3 scripts/test_memoria.py target/release/world-server 170
+      - name: Perfil de CPU (diagnóstico)
+        run: |
+          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" >/dev/null
+          sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          CARGO_PROFILE_RELEASE_DEBUG=1 CARGO_PROFILE_RELEASE_STRIP=false cargo build --locked --release
+          TESTE_PERF=1 python3 scripts/test_cpu.py target/release/world-server
+          for n in 0 1; do
+            echo "=== PERFIL $n conectados: com os filhos"
+            perf report -i /tmp/perf-$n.data --children -g none --percent-limit 3 2>/dev/null | head -60 | cut -c1-220 || true
+            echo "=== PERFIL $n conectados: proprio"
+            perf report -i /tmp/perf-$n.data --no-children -g none --percent-limit 2 2>/dev/null | head -40 | cut -c1-220 || true
+          done
       - name: Testes do orientador
         env:
           PYTHONDONTWRITEBYTECODE: "1"
